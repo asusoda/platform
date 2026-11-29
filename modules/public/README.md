@@ -16,3 +16,13 @@ Open routes for an org's public pages: leaderboard, member list and stats, and a
 - Jobs: none.
 - Tools: none.
 - Tables: none of its own. It reads `users`, `user_organization_memberships`, `points`, `products` and `orders`.
+
+## Flow
+
+```mermaid
+flowchart LR
+  site[public site] --> route["/api/public/<org>/... public_route"] --> svc[service.py] --> data[(points, users)]
+```
+
+- These routes need no token. An org that is not active still answers, as before.
+- The data comes from points and members; a wrong count is a bug in their tables.

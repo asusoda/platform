@@ -32,4 +32,19 @@ Serves the tools of other modules to apps and agents with a machine token: over 
 - Tables: `oauth_clients`, `oauth_requests`, `oauth_grants`, `oauth_assertions`.
 - Limits: `RATE_LIMITS` (`oauth_rate_limit.py`) for the OAuth routes, by client IP, in each process. `mcp.calls_per_minute` (`runtime.py`), and `tools.live_per_minute`, `tools.costly_per_minute` and `tools.send_per_minute` for the rate classes in `core/tools.py`. Each tool call, also each call in a batch, counts. Over the limit the call returns 429. See [docs/limits.md](../../docs/limits.md).
 
+## Flow
+
+```mermaid
+flowchart LR
+  client[MCP client or app] -->|machine or OAuth token| edge[edges.py: Origin, scope hint]
+  edge --> server["server.py /mcp"] --> rt["runtime.call"]
+  http["/api/tools/<name>"] --> rt
+  rt --> checks[scope, module switch, tool group, input, confirm, rate class]
+  checks --> tool[module tool] --> audit[audit log row]
+```
+
+- Every call, refused or not, writes an audit log row with the tool name and status.
+- A 403 `insufficient_scope` means the token lacks the tool's scope (step-up).
+- A tool missing from the list: check the org's module switch and the token's tool groups (`service.py`).
+
 See [docs/authentication.md](../../docs/authentication.md#oauth-for-mcp-clients) for OAuth and [docs/architecture.md](../../docs/architecture.md#tools-and-the-mcp-server).

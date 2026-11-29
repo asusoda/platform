@@ -34,4 +34,18 @@ Terminate also forgets a pod that was already deleted on RunPod, such as one del
 - Events: `pod.started` and `pod.stopped`, from `act()` and the session schedule; `pod.root_access`, from `connect()` (`connections.py`) for each root certificate. See [docs/alerts.md](../../docs/alerts.md).
 - Tables: `compute_pods`, `compute_keys`, `compute_sessions`, `compute_connections`, `compute_cli_codes`. `connect()` writes a `compute_connections` row for each certificate and deletes the org's rows older than 90 days.
 
+## Flow
+
+```mermaid
+flowchart LR
+  officer[officer route or tool] --> svc[service.py] --> prov[core/hosting RunPod client] --> pod[(compute_pods)]
+  member[Godfather CLI] --> me["/me/pods/<id>/connect"] --> conn[connections.py] --> cert[ssh.py short-lived certificate]
+  conn --> crow[(compute_connections)]
+  sched["godfather.schedule (every 5 min)"] --> start[start before a session, stop after]
+```
+
+- A pod that fails to start: the RunPod error is in the route's message and the pod row keeps its status.
+- `presence.py` reads live sessions with `ps` over root SFTP, so "connected now" needs the pod to be up.
+- Each certificate writes a `compute_connections` row; rows older than 90 days are deleted.
+
 See [docs/modules/godfather.md](../../docs/modules/godfather.md) for setup, `GODFATHER_CLI_NAME`, `GODFATHER_POD_IMAGE`, the org default pod image and the pod image contract.

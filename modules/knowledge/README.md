@@ -39,4 +39,18 @@ Sub-modules:
 - Search reads the org's own sources, public sources, and the shared sources of the sub-modules it has on (`submodule_id`, no org; the subscription rows of `core/submodules.py`). Shared sources are crawled with the deployment's embedder, Firecrawl and chunk settings, and are not in an org's run log.
 - Limits: `knowledge.discovered_per_day` (`discover.py`), `knowledge.sources` and `knowledge.passages` (`service.py`, shared sources not counted), `knowledge.uploads_per_day` and `knowledge.jobs_per_day` (`service.py`), `submodules.subscriptions` (`core/submodules.py`, default 20), `knowledge.embeddings_per_day` (`embedder.py`, each text that an org's embedder embeds), `knowledge.renders_per_day` (`render.py`, each page an org renders in the browser; 0 by default, so an org renders only after the superadmin raises it). `knowledge.reindex` and `knowledge.reembed` run once at a time for each org, `knowledge.crawl_source` once for each source. The crawl of due sources runs one job for each org, and the shared sources take one source of each sub-module in turn. See [docs/limits.md](../../docs/limits.md).
 
+## Flow
+
+```mermaid
+flowchart LR
+  add[upload, writer chunks, or crawl URL] --> src[(knowledge_sources)]
+  due["knowledge.crawl_due (every 10 min)"] --> crawl[crawl.py: fetch, extract, chunk, embed] --> chunks[(knowledge_chunks)]
+  q[search tool or route] --> search[search.py] --> vec[pgvector rank] & fts[full-text rank]
+  vec & fts --> rrf[reciprocal rank fusion] --> res[results]
+```
+
+- Each crawl and upload writes a `knowledge_runs` row with its error. A failed crawl sends `knowledge.crawl_failed`.
+- No results: check the org's sources have chunks, and that the embedder model of the chunks matches the org's (`reembed.py`).
+- Crawl, reindex and reembed run on the heavy queue, one at a time for each org.
+
 See [docs/modules/knowledge.md](../../docs/modules/knowledge.md).
