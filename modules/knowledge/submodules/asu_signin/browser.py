@@ -9,7 +9,7 @@ of the context from Python, so the browser reaches public addresses only.
 from __future__ import annotations
 
 import importlib.util
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -67,7 +67,7 @@ def _reason(error: Exception) -> str:
 
 
 @contextmanager
-def _chromium() -> Iterator[Any]:
+def _chromium() -> Generator[Any]:
     """A headless Chromium from core.browser: the shared browser at BROWSER_URL, else a local one."""
     with sso.api().sync_playwright() as playwright, browsers.open_browser(playwright) as browser:
         yield browser
