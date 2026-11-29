@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Moves the SoDA VPS from SQLite (data/user.db) to Postgres and deploys the Postgres-only commit (#610).
+# Follows docs/operations.md "Move a SQLite server to Postgres".
+#
+# Run as root on the VPS:
+#   bash soda-postgres-cutover.sh --check   # preflight only, changes nothing
+#   bash soda-postgres-cutover.sh           # the cutover
+#
+# Downtime starts at step 4 (writers stop) and ends when make deploy finishes. Expect 10 to 20 minutes,
+# most of it the image build. If a step before the deploy fails, the script puts .env, the checkout and
+# the old containers back. If the deploy itself fails, it prints the manual steps.
+set -euo pipefail
+# Names the failing line, so a failure is never silent
+trap 'echo "[ERR] line $LINENO exited $?: $BASH_COMMAND" >&2' ERR
+# systemd-run and the runner start without HOME; uv and git need it
+export HOME="${HOME:-/root}"
+
+APP_DIR=${APP_DIR:-/var/www/soda-internal-api}
+TARGET_BRANCH=claude/project-thread-6y9tg9-postgres454
+TARGET_SHA=9e4c04bf3108b70c6d27c01ebf109752d125dbcc
+EXPECTED_REVISION=a99eddf1ca19
+WRITERS=(soda-internal-api soda-bot soda-worker soda-mcp)
+STAMP=$(date -u +%Y%m%d-%H%M%S)
+BACKUP_DIR=/root/soda-backups/$STAMP-pre-postgres
+CHECK_ONLY=0
+[ "${1:-}" = "--check" ] && CHECK_ONLY=1
+
+log() { printf '\n[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+die() { printf '\n[FAIL] %s\n' "$*" >&2; exit 1; }
+
+cd "$APP_DIR"
+
+# --- 0. Preflight -----------------------------------------------------------------------------------
+log "0. Preflight"
+for tool in git podman podman-compose uv openssl; do command -v "$tool" >/dev/null || die "$tool is not on PATH"; done
+[ -f data/user.db ] || die "data/user.db not found in $APP_DIR"
+[ -f .env ] || die ".env not found in $APP_DIR"
+if grep -qE '^DATABASE_URL=postgres' .env; then die ".env already has a Postgres DATABASE_URL. Was the cutover already done?"; fi
+
+OLD_SHA=$(git rev-parse HEAD)
+echo "Current checkout: $OLD_SHA"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "The checkout has local changes to tracked files. Look at git status first."
+
+SQLITE_REVISION=$(uv run --no-project python -c 'import sqlite3; print(sqlite3.connect("file:data/user.db?mode=ro", uri=True).execute("select version_num from alembic_version").fetchone()[0])')
+echo "data/user.db revision: $SQLITE_REVISION"
+[ "$SQLITE_REVISION" = "$EXPECTED_REVISION" ] || die "data/user.db is at $SQLITE_REVISION, expected $EXPECTED_REVISION. Deploy current main first."
+
+git fetch -q origin "$TARGET_BRANCH"
+git cat-file -e "$TARGET_SHA^{commit}" || die "Commit $TARGET_SHA not found after fetching $TARGET_BRANCH"
+echo "Target commit: $TARGET_SHA"
+
+if podman volume ls --format '{{.Name}}' | grep -q 'postgres-data$'; then
+  echo "NOTE: a postgres-data volume already exists. If its password differs from POSTGRES_PASSWORD, step 5 fails and the script rolls back."
+fi
+for c in "${WRITERS[@]}"; do
+  podman inspect "$c" >/dev/null 2>&1 && echo "Writer present: $c ($(podman inspect -f '{{.State.Status}}' "$c"))"
+done
+df -h "$APP_DIR" | tail -1
+
+if [ "$CHECK_ONLY" = 1 ]; then log "Preflight passed. Nothing was changed."; exit 0; fi
+
+# --- Rollback for steps 1-6 -------------------------------------------------------------------------
+STOPPED=()
+ENV_CHANGED=0
+CHECKED_OUT=0
+ARMED=1
+restore() {
+  local code=$?
+  [ "$ARMED" = 1 ] && [ "$code" -ne 0 ] || exit "$code"
+  ARMED=0
+  printf '\n[ROLLBACK] Step failed (exit %s). Putting the SQLite setup back.\n' "$code" >&2
+  if [ "$ENV_CHANGED" = 1 ]; then cat "$BACKUP_DIR/.env" > .env && echo "[ROLLBACK] .env restored"; fi
+  if [ "$CHECKED_OUT" = 1 ]; then git checkout -q --detach --force "$OLD_SHA" && echo "[ROLLBACK] checkout back at $OLD_SHA"; fi
+  for c in "${STOPPED[@]}"; do podman start "$c" >/dev/null && echo "[ROLLBACK] started $c"; done
+  echo "[ROLLBACK] Done. data/user.db was not changed. The postgres container may still run; it is harmless." >&2
+  exit "$code"
+}
+trap restore EXIT
+trap 'exit 130' INT TERM
+
+# --- 1. Back up -------------------------------------------------------------------------------------
+log "1. Back up .env, the JWT keys and the deploy records to $BACKUP_DIR"
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+cp -a .env "$BACKUP_DIR/.env"
+cp -a data/jwt_*.pem "$BACKUP_DIR/" 2>/dev/null || echo "No data/jwt_*.pem files"
+[ -d .deploy ] && cp -a .deploy "$BACKUP_DIR/deploy-records"
+
+# --- 2. Check out the target commit and start Postgres ---------------------------------------------
+log "2. Check out $TARGET_SHA and start Postgres"
+git checkout -q --detach --force "$TARGET_SHA"
+CHECKED_OUT=1
+
+if grep -qE '^POSTGRES_PASSWORD=[A-Za-z0-9]+$' .env; then
+  PG_PASSWORD=$(grep -E '^POSTGRES_PASSWORD=' .env | tail -1 | cut -d= -f2-)
+  echo "Using the POSTGRES_PASSWORD already in .env"
+else
+  PG_PASSWORD=$(openssl rand -hex 24)
+fi
+export POSTGRES_PASSWORD="$PG_PASSWORD"
+DB_URL="postgresql://platform:$PG_PASSWORD@127.0.0.1:5432/platform"
+
+# A soda-postgres container left by an earlier try can be stuck or hold another password. Its data is in
+# the postgres-data volume, which stays, so remove the container and let compose make a new one.
+if podman container exists soda-postgres; then
+  echo "Removing the soda-postgres container of an earlier try (the volume stays)"
+  podman rm -f -t 10 soda-postgres >/dev/null 2>&1 || { podman container cleanup soda-postgres >/dev/null 2>&1 || true; podman rm -f -t 0 soda-postgres >/dev/null; }
+  ! podman container exists soda-postgres || die "Could not remove the old soda-postgres container. Run: podman rm -f soda-postgres"
+fi
+podman-compose -f docker-compose.yml up -d --no-deps postgres
+for _ in $(seq 1 45); do podman exec soda-postgres pg_isready -q -U platform -d platform && break; sleep 2; done
+podman exec soda-postgres pg_isready -q -U platform -d platform || die "Postgres is not ready after 90 seconds"
+echo "Postgres is ready"
+# A volume from an earlier run keeps its first password; set the one this run uses over the local socket
+podman exec soda-postgres psql -q -U platform -d platform -c "ALTER USER platform PASSWORD '$PG_PASSWORD'"
+echo "Postgres password set"
+
+# --- 3. Stop the writers ----------------------------------------------------------------------------
+log "3. Stop the writers (downtime starts)"
+for c in "${WRITERS[@]}"; do
+  if [ "$(podman inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" = "true" ]; then
+    podman stop "$c" >/dev/null
+    STOPPED+=("$c")
+    echo "stopped $c"
+  fi
+done
+
+# --- 4. Consistent SQLite copy ----------------------------------------------------------------------
+log "4. Copy data/user.db with the SQLite backup API"
+uv run --no-project python -c 'import sqlite3, sys; s = sqlite3.connect("data/user.db"); d = sqlite3.connect(sys.argv[1]); s.backup(d); d.close(); s.close()' "$BACKUP_DIR/user.db"
+cp -a "$BACKUP_DIR/user.db" "data/backups/user-$STAMP-pre-postgres.db" 2>/dev/null || true
+ls -l "$BACKUP_DIR/user.db"
+
+# --- 5. Write .env and make the schema --------------------------------------------------------------
+log "5. Write POSTGRES_PASSWORD and DATABASE_URL to .env, then alembic upgrade head"
+ENV_CHANGED=1
+# Rewrite in place (cat >) so the owner and mode of .env stay as they are.
+grep -vE '^(POSTGRES_PASSWORD|DATABASE_URL)=' "$BACKUP_DIR/.env" > "$BACKUP_DIR/.env.new" || true
+printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=%s\n' "$PG_PASSWORD" "$DB_URL" >> "$BACKUP_DIR/.env.new"
+cat "$BACKUP_DIR/.env.new" > .env
+rm -f "$BACKUP_DIR/.env.new"
+
+export DATABASE_URL="$DB_URL"
+echo "Running alembic upgrade head"
+uv run alembic upgrade head 2>&1
+PG_REVISION=$(podman exec soda-postgres psql -tA -U platform -d platform -c "select version_num from alembic_version" | tr -d '[:space:]')
+echo "Postgres revision: $PG_REVISION"
+[ "$PG_REVISION" = "$SQLITE_REVISION" ] || die "Postgres is at '$PG_REVISION', SQLite at $SQLITE_REVISION"
+
+# --- 6. Copy the data -------------------------------------------------------------------------------
+log "6. Copy SQLite into Postgres and verify"
+if uv run python deploy/copy_sqlite_to_postgres.py sqlite:///./data/user.db "$DB_URL"; then COPY_EXIT=0; else COPY_EXIT=$?; fi
+if [ "$COPY_EXIT" -ne 0 ]; then
+  [ "$COPY_EXIT" = 3 ] && echo "Exit 3: orphan rows. The DELETE statements are above. Run them on data/user.db, empty the Postgres schema (docs/operations.md step 7) and run this script again." >&2
+  die "copy_sqlite_to_postgres.py exited $COPY_EXIT"
+fi
+
+# --- 7. Deploy --------------------------------------------------------------------------------------
+ARMED=0
+log "7. make deploy DEPLOY_SHA=$TARGET_SHA (builds or pulls images, migrates, recreates the services)"
+if ! make deploy DEPLOY_SHA="$TARGET_SHA"; then
+  cat >&2 <<EOF
+
+[FAIL] make deploy failed. The data is in Postgres and data/user.db is unchanged.
+To go back to SQLite by hand:
+  cd $APP_DIR
+  cat $BACKUP_DIR/.env > .env
+  git checkout --detach --force $OLD_SHA
+  make deploy DEPLOY_SHA=$OLD_SHA
+Writes made on Postgres since step 6 would be lost. Backups: $BACKUP_DIR
+EOF
+  exit 1
+fi
+
+# --- 8. Check ---------------------------------------------------------------------------------------
+log "8. config check and make health"
+podman exec soda-internal-api flask --app main config check
+make health
+uv run python deploy/copy_sqlite_to_postgres.py --verify-only sqlite:///./data/user.db "$DB_URL" || echo "WARNING: verify-only reports a difference. Writes since the deploy can cause this."
+
+log "Done. Platform runs on Postgres at $TARGET_SHA."
+echo "Backups: $BACKUP_DIR (user.db, .env, JWT keys). Keep data/user.db for one week."
+echo "Next: tell the thread it is done, so #610 can merge."
