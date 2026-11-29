@@ -1,6 +1,6 @@
 """Alerts: the org's destinations (outbound webhooks), the events each one gets, and the log of sent messages.
 
-core/webhooks.py has the events. delivery.py sends every message and logs it in deliveries. A URL must match its
+core/events.py has the events. delivery.py sends every message and logs it in deliveries. A URL must match its
 kind and name a public host. It is encrypted with SECRETS_KEY and no route returns it. Feeds post to a
 destination too; the listing names them, so officers see every place that Platform sends to. No Flask here.
 """
@@ -8,10 +8,10 @@ destination too; the listing names them, so officers see every place that Platfo
 from datetime import datetime
 from typing import cast
 
-from core import limits, net, secrets, webhooks
+from core import events, limits, net, secrets
 from core.errors import ServiceError
 from modules.feeds import service as feeds
-from modules.feeds.models import AlertFeed
+from modules.feeds.models import Feed
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
 
@@ -57,11 +57,11 @@ def _dict(row: Destination) -> dict:
     }
 
 
-def events(org: Organization) -> list[dict]:
+def event_choices(org: Organization) -> list[dict]:
     """The events an officer can pick: each event whose module is on for the org."""
     return [
         {"key": e.key, "label": e.label, "description": e.description, "module": e.module}
-        for e in webhooks.EVENTS.values()
+        for e in events.EVENTS.values()
         if e.module is None or organizations.module_enabled(org, e.module)
     ]
 
@@ -86,7 +86,7 @@ def listing(db, org: Organization) -> dict:
     rows = db.query(Destination).filter_by(organization_id=org.id).order_by(Destination.name).all()
     return {
         "webhooks": [_dict(row) for row in rows],
-        "events": events(org),
+        "events": event_choices(org),
         "kinds": [{"key": k.key, "label": k.label, "example": k.example} for k in delivery.KINDS.values()],
         "feeds": _feeds(db, org),
         "secrets_key": secrets.configured(),
@@ -111,7 +111,7 @@ def _events(org: Organization, value: object, saved: object = ()) -> list[str]:
     them."""
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise WebhookError("events must be a list of event keys")
-    known = [e["key"] for e in events(org)]
+    known = [e["key"] for e in event_choices(org)]
     hidden = [key for key in cast(list[str], saved or []) if key not in known]
     unknown = sorted(set(cast(list[str], value)) - set(known) - set(hidden))
     if unknown:
@@ -189,7 +189,7 @@ def update(db, org: Organization, webhook_id: int, body: dict) -> dict:
 def delete(db, org: Organization, webhook_id: int) -> None:
     """Delete a destination. Refuses while a feed posts to it. Commits."""
     row = _find(db, org, webhook_id)
-    used = [key for (key,) in db.query(AlertFeed.key).filter_by(organization_id=org.id, destination_id=webhook_id)]
+    used = [key for (key,) in db.query(Feed.key).filter_by(organization_id=org.id, destination_id=webhook_id)]
     if used:
         raise WebhookError(f"Feeds post here: {', '.join(sorted(used))}. Give them another destination first", 409)
     db.delete(row)
@@ -202,12 +202,12 @@ def send_test(db, org: Organization, webhook_id: int) -> dict:
     target = delivery.target_of(row)
     if target is None:
         return {"ok": False, "message": "The URL cannot be read with SECRETS_KEY. Save the URL again."}
-    labels = {e.key: e.label for e in webhooks.EVENTS.values()}
+    labels = {e.key: e.label for e in events.EVENTS.values()}
     chosen = ", ".join(labels.get(k, k) for k in row.events or [])
-    message = webhooks.Message(
+    message = events.Message(
         title=f"Test from {org.name}",
         text=f"This webhook works. It sends: {chosen}." if chosen else "This webhook works. It gets no events.",
-        color=webhooks.GREEN,
+        color=events.GREEN,
     )
     error = delivery.deliver(db, target, message, "test", "test")
     return {"ok": error is None, "message": error or "Sent. Look for the message in the channel."}

@@ -4,7 +4,8 @@ Syncs an org's Notion events database to a Google Calendar, and serves the org's
 
 ```mermaid
 flowchart LR
-  notion["Notion events database"] --> sync["Sync: POST sync, sync-all or calendar.sync_all"]
+  notion["Notion events database"] --> sync["Sync: the schedule (calendar.sync_due), POST sync or sync-all"]
+  sync -->|fails| failed["calendar.sync_failed: Activity and Alerts"]
   sync --> gcal["Google Calendar"]
   notion --> events["GET /api/calendar/org/events"]
   events --> cache["Cache, 5 minutes"]
@@ -14,11 +15,11 @@ flowchart LR
 
 ## Setup
 
-1. Set the org's calendar settings: `PUT /api/organizations/<org_id>/calendar` with `notion_database_id`, `calendar_sync_enabled` and, optional, `google_calendar_id`.
+1. Set the org's calendar settings on the Calendar page, or with `PUT /api/organizations/<org_id>/calendar`: `notion_database_id`, `calendar_sync_enabled`, and, optional, `google_calendar_id` and `sync_cron`. The first Notion database of an org turns sync on, unless the request sets `calendar_sync_enabled`.
 2. Connect Notion and Google on the Integrations tab of the dashboard Explore page (see [Integrations](../integrations.md)). If an org has no keys, Platform uses the deployment's `NOTION_API_KEY` and `google-secret.json`.
 
 3. Share the Notion database with the Notion integration.
-4. Start a sync: `POST /api/calendar/<org_prefix>/sync`.
+4. Wait for the schedule, or start a sync now: `POST /api/calendar/<org_prefix>/sync`.
 
 If the org has no `google_calendar_id`, the first sync makes a calendar named "<org name> Events" in `TIMEZONE`.
 
@@ -28,7 +29,18 @@ A calendar belongs to the service account that made it. If an org changes to a d
 
 ## Notion properties
 
-The Notion database must have these properties: `Name` (title), `Date` (date), `Location` (select), `Description` (rich text) and `gcal_id` (rich text). If a property has a different name, the sync skips the event and logs a warning.
+Each sync first reads the properties of the Notion database.
+
+| Property | Type | Without it |
+| --- | --- | --- |
+| `Name` | title | The sync fails |
+| `Date` | date | The sync fails |
+| `Published` | checkbox | The sync fails: the sync reads only published pages |
+| `Location` | select | The events have no location |
+| `Description` | rich text | The events have no description |
+| `gcal_id` | rich text | Nothing; the sync does not need it |
+
+A property with another type counts as missing. A failed sync sends `calendar.sync_failed` with the missing properties, shows on Activity, and shows on the Calendar page with the last error. A page with no `Name` or no valid date is skipped with a log line.
 
 ## Sync
 
@@ -37,11 +49,13 @@ The sync gets all pages of the Notion database and all events of the Google Cale
 1. Creates an event for each new page, and updates the events whose content changed.
 2. Deletes Google events that point to the same page as a different event.
 3. Deletes Google events whose Notion page is gone, is not published, or has no valid date.
-4. Sets `last_sync_at` on the org.
+4. Sets `last_sync_at` on the org. Each sync, failed or not, sets `calendar_last_attempt_at`, `calendar_last_error` and `calendar_missing_properties`.
 
 A time with no offset is in the time zone of the Notion date, else in `TIMEZONE`. The last day of an all-day range is part of the Google event.
 
-A sync occurs only when a caller starts it, with `POST /api/calendar/<org_prefix>/sync` or `POST /api/calendar/sync-all`. To sync on a schedule, set `CALENDAR_SYNC_CRON` (for example `0 */2 * * *`). The `calendar.sync_all` job then syncs each org with `calendar_sync_enabled`.
+## Schedule
+
+The `calendar.sync_due` job runs every 15 minutes. It syncs each active org with the `calendar` module on, `calendar_sync_enabled`, a `notion_database_id`, and Notion and Google keys (the org's or the deployment's), whose schedule fired after its last try. The schedule is the org's `sync_cron`, else `CALENDAR_SYNC_CRON`, else `0 6 * * *` (daily at 06:00), in `TIMEZONE`. The Calendar page sets it: daily, every 6 hours, a cron of the officer's own, or off. `POST /api/calendar/<org_prefix>/sync` and `POST /api/calendar/sync-all` sync at once.
 
 ## Events
 

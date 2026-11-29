@@ -1,6 +1,8 @@
-"""HTTP routes for officers to manage the alert destinations of their org, under /api/dashboard/<org_prefix>."""
+"""HTTP routes for officers to manage the alert destinations of their org, under /api/dashboard/<org_prefix>.
 
-from functools import partial
+Each route is at /alerts and also at its older path /webhooks, with the same view and response, for dashboard
+bundles from before the rename.
+"""
 
 from flask import Blueprint, request
 
@@ -12,10 +14,27 @@ from modules.auth.routes import officer_route
 from . import service
 
 alerts_blueprint = Blueprint("alerts", __name__)
-_route = partial(officer_route, alerts_blueprint)
+PATHS = ("/alerts", "/webhooks")
 
 # A test sends a message and changes no settings
-audit_hook.SKIPPED_ROUTES.add("/api/dashboard/<string:org_prefix>/webhooks/<int:webhook_id>/test")
+for _path in PATHS:
+    audit_hook.SKIPPED_ROUTES.add(f"/api/dashboard/<string:org_prefix>{_path}/<int:destination_id>/test")
+
+
+def _route(rule: str, methods: list[str]):
+    """Register the view at /alerts<rule>, and at /webhooks<rule> under the endpoint <view>_old."""
+
+    def decorator(view):
+        officer_route(alerts_blueprint, f"{PATHS[0]}{rule}", methods)(view)
+
+        def old(db, org, **kwargs):
+            return view(db, org, **kwargs)
+
+        old.__name__ = f"{view.__name__}_old"
+        officer_route(alerts_blueprint, f"{PATHS[1]}{rule}", methods)(old)
+        return view
+
+    return decorator
 
 
 def _actor() -> str:
@@ -23,12 +42,12 @@ def _actor() -> str:
     return f"officer:{principal.discord_id}" if principal and principal.discord_id else "officer"
 
 
-@_route("/webhooks", ["GET"])
-def list_webhooks(db, org):
+@_route("", ["GET"])
+def list_destinations(db, org):
     return service.listing(db, org)
 
 
-@_route("/webhooks/deliveries", ["GET"])
+@_route("/deliveries", ["GET"])
 def list_deliveries(db, org):
     args = request.args
     return service.deliveries(
@@ -42,22 +61,22 @@ def list_deliveries(db, org):
     )
 
 
-@_route("/webhooks", ["POST"])
-def create_webhook(db, org):
+@_route("", ["POST"])
+def create_destination(db, org):
     return service.create(db, org, json_body(), _actor()), 201
 
 
-@_route("/webhooks/<int:webhook_id>", ["PUT"])
-def update_webhook(db, org, webhook_id):
-    return service.update(db, org, webhook_id, json_body())
+@_route("/<int:destination_id>", ["PUT"])
+def update_destination(db, org, destination_id):
+    return service.update(db, org, destination_id, json_body())
 
 
-@_route("/webhooks/<int:webhook_id>", ["DELETE"])
-def delete_webhook(db, org, webhook_id):
-    service.delete(db, org, webhook_id)
+@_route("/<int:destination_id>", ["DELETE"])
+def delete_destination(db, org, destination_id):
+    service.delete(db, org, destination_id)
     return {"deleted": True}
 
 
-@_route("/webhooks/<int:webhook_id>/test", ["POST"])
-def test_webhook(db, org, webhook_id):
-    return service.send_test(db, org, webhook_id)
+@_route("/<int:destination_id>/test", ["POST"])
+def test_destination(db, org, destination_id):
+    return service.send_test(db, org, destination_id)

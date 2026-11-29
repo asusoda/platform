@@ -18,7 +18,7 @@ Checks public URLs and the health URLs of Hosting apps on a schedule. Keeps each
 - Routes: `/api/uptime/<org>/monitors` and `/api/uptime/<org>/targets`, behind the `uptime` switch. Officers of the org only.
 - Jobs: `uptime.check_due`, schedule `* * * * *`; `uptime.prune`, schedule `50 3 * * *`.
 - Tools: `uptime.list`, `uptime.get`, `uptime.targets` (scope `uptime:read`); `uptime.save`, `uptime.check`, `uptime.delete` (confirm) (scope `uptime:manage`). Tools marked confirm run only with `confirm=true`.
-- Webhook events: `monitor.down`, `monitor.up`. See [docs/webhooks.md](../../docs/webhooks.md).
+- Events: `monitor.down`, `monitor.up`. See [docs/alerts.md](../../docs/alerts.md).
 - Tables: `uptime_monitors`, `uptime_checks`.
 - Limits: `uptime.monitors` (default 50). The monitor that Hosting adds for a new app is skipped when the org is at the limit. See [docs/limits.md](../../docs/limits.md).
 

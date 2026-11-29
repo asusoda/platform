@@ -190,17 +190,17 @@ def _execute(entry: Job, kwargs: dict) -> None:
 
 def _send_failure(entry: Job, kwargs: dict, error: Exception) -> None:
     """Send the job.failed event when the job ran for one org. An events.* job sends none, so it cannot loop."""
-    from core import webhooks
+    from core import events
 
     org = kwargs.get("org_id") or kwargs.get("org_prefix")
     if isinstance(org, int | str) and not entry.name.startswith("events."):
-        message = webhooks.Message(
+        message = events.Message(
             title=f"Job {entry.name} failed",
             text=f"{type(error).__name__}: {error}"[:500],
             fields=tuple((key, str(value)) for key, value in _audit_args(kwargs).items()),
-            color=webhooks.RED,
+            color=events.RED,
         )
-        webhooks.emit(org, "job.failed", message)
+        events.emit(org, "job.failed", message)
 
 
 def _queueing_lock(entry: Job, kwargs: dict) -> str | None:

@@ -10,7 +10,7 @@ import datetime
 import json
 from typing import Any, Literal, NoReturn, cast
 
-from core import hosting, secrets, webhooks
+from core import events, hosting, secrets
 from core.log import get_logger
 from core.time import utcnow
 from hosting import base, service
@@ -21,7 +21,7 @@ from modules.godfather.models import ComputePod
 
 logger = get_logger(__name__)
 
-webhooks.declare("app.deployed", "App deploys", "An app deploy ends: healthy, or failed with the reason.")
+events.declare("app.deployed", "App deploys", "An app deploy ends: healthy, or failed with the reason.")
 
 HEALTH_TIMEOUT = datetime.timedelta(minutes=15)
 REDACTED = "(secret)"
@@ -29,17 +29,17 @@ FIRST_DEPLOY_RUNS = "The first deploy of this app still runs. Wait for it to fin
 
 
 def announce(app: App, deployment: AppDeployment) -> None:
-    """Send the app.deployed webhook event for a deployment that ended."""
+    """Send the app.deployed event for a deployment that ended."""
     healthy = deployment.status == "healthy"
     fields = [("Tag", str(deployment.tag)), ("By", str(deployment.actor or "-"))]
     if not healthy:
         fields.append(("Error", str(deployment.error or "-")))
-    message = webhooks.Message(
+    message = events.Message(
         title=f"App {app.name} {'is healthy' if healthy else 'deploy failed'}",
         fields=tuple(fields),
-        color=webhooks.GREEN if healthy else webhooks.RED,
+        color=events.GREEN if healthy else events.RED,
     )
-    webhooks.emit(cast(int, app.organization_id), "app.deployed", message)
+    events.emit(cast(int, app.organization_id), "app.deployed", message)
 
 
 def _env(db, org_id: int | None, manifest: dict, redact: bool) -> dict[str, str]:

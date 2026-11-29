@@ -20,6 +20,7 @@ const movedDocs: Record<string, string> = {
   '/docs/modules/runpod-apps': '/docs/modules/hosting',
   '/docs/modules/storefront': '/docs/modules/store',
   '/docs/modules/submodules': '/docs/modules/knowledge',
+  '/docs/codebase/webhooks': '/docs/codebase/alerts',
 };
 
 const config: NextConfig = {

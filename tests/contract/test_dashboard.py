@@ -7,27 +7,25 @@ import pytest
 def clean(app):
     from core.db import db_connect
     from modules.dashboard import ci
-    from modules.feeds.models import AlertFeed
+    from modules.feeds.models import Feed
 
     ci.clear_cache()
     yield
     ci.clear_cache()
     db = db_connect.SessionLocal()
-    db.query(AlertFeed).delete()
+    db.query(Feed).delete()
     db.commit()
     db.close()
 
 
 def test_overview_covers_every_module(client, officer_headers, clean):
     from core.db import db_connect
-    from modules.feeds.models import AlertFeed
+    from modules.feeds.models import Feed
     from modules.organizations.models import Organization
 
     db = db_connect.SessionLocal()
     org = db.query(Organization).filter_by(prefix="soda").one()
-    db.add(
-        AlertFeed(organization_id=org.id, key="jobs", kind="github_jobs", config={}, last_error="README unreachable")
-    )
+    db.add(Feed(organization_id=org.id, key="jobs", kind="github_jobs", config={}, last_error="README unreachable"))
     db.commit()
     db.close()
 

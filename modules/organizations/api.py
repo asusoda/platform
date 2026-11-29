@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 
 from core import secrets
 from core.db import db_connect
+from core.errors import ServiceError
 from core.http.responses import internal_error
 from core.log import get_logger
 from modules.auth import machine_tokens
@@ -198,6 +199,8 @@ def update_organization_calendar_settings(org_id):
 
         calendar.save_calendar_settings(db, org, data)
         return jsonify({"message": "Calendar settings updated successfully"})
+    except ServiceError as e:
+        return jsonify({"error": e.message}), e.status
     except Exception:
         return internal_error("update_organization_calendar_settings")
     finally:

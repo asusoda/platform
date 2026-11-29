@@ -488,7 +488,7 @@ function trends(now: number) {
       series('jobs', 'Job runs', 'runs', 40, 6, 9),
       series('points', 'Points given', 'points', 60, 45),
       series('orders', 'Store orders', 'orders', 3, 3),
-      series('feed_posts', 'Webhook posts', 'posts', 9, 7),
+      series('feed_posts', 'Destination posts', 'posts', 9, 7),
     ],
   };
 }
@@ -1112,6 +1112,7 @@ export function fixtures(now: number = Date.now()) {
     notice('k1', 'knowledge', 'club/sponsor-packet', 'sponsors.robotics.example.org does not resolve', 'knowledge'),
     notice('k2', 'knowledge', 'asu/parking_rates', 'The page answered 503 Service Unavailable', 'knowledge'),
     notice('p1', 'apps', 'match-scout', 'Health check failed after 5 tries: GET /health answered 502', 'apps', -2 * HOUR),
+    notice('c1', 'calendar', 'Calendar sync', 'The Notion database is missing Date (date)', 'calendar'),
   ];
 
   const field = (
@@ -1307,7 +1308,7 @@ export function fixtures(now: number = Date.now()) {
     blocked: null,
     attempt: null,
   };
-  const webhookEvents = [
+  const alertEvents = [
     ['errors', 'Errors', 'A new error, or a resolved error that comes back. At most 30 messages an hour.', null],
     ['job.failed', 'Failed job runs', 'A background job for the org fails, such as a crawl or a reindex.', null],
     ['pod.started', 'Pods started', 'A pod starts or restarts, by an officer, a tool or its schedule.', 'godfather'],
@@ -1320,6 +1321,7 @@ export function fixtures(now: number = Date.now()) {
     ['monitor.up', 'Monitors up', 'An uptime monitor that was down finds its address up again.', 'uptime'],
     ['asu.session_expired', 'ASU sign-in expired', 'The saved ASU sign-in expired. An officer signs in again on the Integrations page.', null],
     ['leetcode.post_failed', 'LeetCode post failures', 'The bot could not post the daily LeetCode question. Sent once a day.', 'bot.leetcode'],
+    ['calendar.sync_failed', 'Calendar sync failures', 'A sync of the Notion events to Google Calendar fails, such as for a missing Notion property.', 'calendar'],
   ].map(([key, label, description, module]) => ({ key, label, description, module }));
   const webhook = (
     id: number,
@@ -1828,8 +1830,13 @@ export function fixtures(now: number = Date.now()) {
     [`/api/organizations/${ORG.id}/calendar` as const]: {
       notion_database_id: orgDetail.notion_database_id,
       google_calendar_id: orgDetail.google_calendar_id,
-      calendar_sync_enabled: false,
+      calendar_sync_enabled: true,
       last_sync_at: orgDetail.last_sync_at,
+      sync_cron: null,
+      default_sync_cron: '0 6 * * *',
+      last_attempt_at: at(-40 * MINUTE),
+      last_error: 'The Notion database is missing Date (date)',
+      missing_properties: ['Date (date)', 'Location (select)'],
     },
     [`/api/organizations/${ORG.id}/leetcode` as const]: {
       settings: { channel_id: '1290000000000000777', role_ping: '1290000000000000778', daily_time: '09:00' },
@@ -1899,19 +1906,22 @@ export function fixtures(now: number = Date.now()) {
     [`/api/feeds/${ORG.prefix}/feeds` as const]: { feeds },
     [`/api/uptime/${ORG.prefix}/monitors` as const]: { monitors },
     [`/api/uptime/${ORG.prefix}/targets` as const]: { apps: appList.map((a) => ({ name: a.name, url: a.url })) },
-    [`/api/dashboard/${ORG.prefix}/webhooks` as const]: {
+    [`/api/dashboard/${ORG.prefix}/alerts` as const]: {
       webhooks,
-      events: webhookEvents,
+      events: alertEvents,
       kinds: [{ key: 'discord', label: 'Discord', example: 'https://discord.com/api/webhooks/...' }],
       feeds: feeds.map(({ key, kind, enabled, destination_id, webhook_set, last_run_at, last_error }) => ({ key, kind, enabled, destination_id, webhook_set, last_run_at, last_error })),
       secrets_key: true,
     },
-    [`/api/dashboard/${ORG.prefix}/webhooks/deliveries` as const]: {
+    [`/api/dashboard/${ORG.prefix}/alerts/deliveries` as const]: {
       deliveries: [
         [6, 1, 'event', 'errors', 'KeyError in points.award', 'sent', null, null, -38 * MINUTE],
         [5, null, 'leetcode', 'org:1', 'Daily LeetCode: Two Sum', 'sent', null, 'https://discord.com/channels/1/2/3', -90 * MINUTE],
         [4, 5, 'feed', 'internships', 'New Job: Acme Robotics', 'sent', null, null, -100 * MINUTE],
         [3, 2, 'event', 'pod.started', 'Pod gpu-1 started', 'sent', null, null, -2 * HOUR - 5 * MINUTE],
+        [12, null, 'leetcode', 'org:1', 'Daily LeetCode: Longest Palindromic Substring', 'sent', null, 'https://discord.com/channels/1/2/4', -1 * DAY - 90 * MINUTE],
+        [10, null, 'leetcode', 'org:1', 'Daily LeetCode: Merge Intervals', 'sent', null, 'https://discord.com/channels/1/2/5', -2 * DAY - 60 * MINUTE],
+        [11, null, 'leetcode', 'org:1', 'Daily LeetCode: Merge Intervals', 'failed', 'DiscordUnavailable: Discord answered 503', null, -2 * DAY - 90 * MINUTE],
         [2, 3, 'event', 'order.created', 'New store order #418', 'failed', 'Discord refused the message with status 404', null, -5 * DAY],
         [1, 3, 'test', 'test', `Test from ${ORG.name}`, 'sent', null, null, -6 * DAY],
       ].map(([id, destination_id, source, ref, title, status, error, message_url, ago]) => ({
@@ -1928,7 +1938,7 @@ export function fixtures(now: number = Date.now()) {
       next: null,
     },
     ...Object.fromEntries(
-      webhooks.map((w) => [`/api/dashboard/${ORG.prefix}/webhooks/${w.id}/test`, { ok: true, message: 'Sent. Look for the message in the channel.' }]),
+      webhooks.map((w) => [`/api/dashboard/${ORG.prefix}/alerts/${w.id}/test`, { ok: true, message: 'Sent. Look for the message in the channel.' }]),
     ),
     [`/api/feeds/${ORG.prefix}/presets` as const]: {
       presets: [

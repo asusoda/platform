@@ -134,7 +134,7 @@ def alerts(app, monkeypatch, sent):
     from core.db import db_connect
     from core.secrets import OrgSecret
     from modules.feeds import service
-    from modules.feeds.models import AlertFeed, AlertPost, AlertRun
+    from modules.feeds.models import Feed, FeedPost, FeedRun
 
     monkeypatch.setattr(service, "POST_GAP_SECONDS", 0)
     state: dict = {"readme": _readme(_row("Acme", "Intern", "https://jobs.acme.com/1")), "sent": sent}
@@ -142,9 +142,9 @@ def alerts(app, monkeypatch, sent):
     monkeypatch.setattr(service, "utcnow", lambda: datetime.datetime(2026, 10, 8, 12))
     yield state
     db = db_connect.SessionLocal()
-    db.query(AlertRun).delete()
-    db.query(AlertPost).delete()
-    db.query(AlertFeed).delete()
+    db.query(FeedRun).delete()
+    db.query(FeedPost).delete()
+    db.query(Feed).delete()
     db.query(OrgSecret).filter(OrgSecret.name.like("alert_webhook_%")).delete(synchronize_session=False)
     db.commit()
     db.close()
@@ -188,7 +188,7 @@ def test_feed_lifecycle(client, officer_headers, alerts):
     assert payload["embeds"][0]["title"] == "New Job: Beta" and payload["embeds"][0]["url"] == "https://beta.io/7"
     assert _run()["posted"] == 0
     # A feed with the older webhook secret logs its posts with no destination
-    log = client.get("/api/dashboard/soda/webhooks/deliveries", headers=officer_headers).get_json()["deliveries"]
+    log = client.get("/api/dashboard/soda/alerts/deliveries", headers=officer_headers).get_json()["deliveries"]
     assert [(d["source"], d["destination_id"], d["status"]) for d in log] == [("feed", None, "sent")]
 
     listed = client.get("/api/feeds/soda/feeds", headers=officer_headers).get_json()["feeds"]
@@ -240,7 +240,7 @@ def test_an_item_another_run_claimed_is_not_posted_again(client, officer_headers
     from core import net
     from core.db import db_connect
     from modules.feeds.github_jobs import fetch, validate
-    from modules.feeds.models import AlertFeed, AlertPost
+    from modules.feeds.models import Feed, FeedPost
 
     _put(client, officer_headers)
     _run()
@@ -255,11 +255,11 @@ def test_an_item_another_run_claimed_is_not_posted_again(client, officer_headers
         alerts["sent"].append((url, json))
         other = db_connect.SessionLocal()
         try:
-            feed_id = other.query(AlertFeed.id).filter_by(key="internships").scalar()
-            known = {k for (k,) in other.query(AlertPost.item_key).filter_by(feed_id=feed_id)}
+            feed_id = other.query(Feed.id).filter_by(key="internships").scalar()
+            known = {k for (k,) in other.query(FeedPost.item_key).filter_by(feed_id=feed_id)}
             for item in listed:
                 if item.key not in known:
-                    other.add(AlertPost(feed_id=feed_id, item_key=item.key, title=item.title, posted=True))
+                    other.add(FeedPost(feed_id=feed_id, item_key=item.key, title=item.title, posted=True))
             other.commit()
         finally:
             other.close()
@@ -371,9 +371,9 @@ def destination(alerts):
     db.add(row)
     db.commit()
     yield row.id
-    from modules.feeds.models import AlertFeed
+    from modules.feeds.models import Feed
 
-    db.query(AlertFeed).delete()
+    db.query(Feed).delete()
     db.query(Destination).filter_by(id=row.id).delete()
     db.commit()
     db.close()
@@ -399,21 +399,21 @@ def test_a_feed_posts_to_its_alert_destination(client, officer_headers, alerts, 
     assert _run()["posted"] == 1
     assert alerts["sent"][0][0] == DESTINATION_URL
     # The post is logged, and the destination shows it on the Alerts page
-    log = client.get("/api/dashboard/soda/webhooks/deliveries", headers=officer_headers).get_json()["deliveries"]
+    log = client.get("/api/dashboard/soda/alerts/deliveries", headers=officer_headers).get_json()["deliveries"]
     assert [(d["source"], d["ref"], d["title"], d["status"], d["destination_id"]) for d in log] == [
         ("feed", "internships", "New Job: Beta", "sent", destination)
     ]
-    hook = client.get("/api/dashboard/soda/webhooks", headers=officer_headers).get_json()["webhooks"][0]
+    hook = client.get("/api/dashboard/soda/alerts", headers=officer_headers).get_json()["webhooks"][0]
     assert hook["last_sent_at"] is not None and hook["last_error"] is None
     embed = alerts["sent"][0][1]["embeds"][0]
     assert embed["timestamp"] == "2026-10-08T12:00:00Z" and "description" not in embed
 
     # A destination that a feed posts to cannot be deleted
-    deleted = client.delete(f"/api/dashboard/soda/webhooks/{destination}", headers=officer_headers)
+    deleted = client.delete(f"/api/dashboard/soda/alerts/{destination}", headers=officer_headers)
     assert deleted.status_code == 409 and "internships" in deleted.get_json()["error"]
 
     # A destination that is off gets nothing, and the run says why
-    client.put(f"/api/dashboard/soda/webhooks/{destination}", json={"enabled": False}, headers=officer_headers)
+    client.put(f"/api/dashboard/soda/alerts/{destination}", json={"enabled": False}, headers=officer_headers)
     assert "destination is off" in _run()["error"]
 
 

@@ -1,17 +1,17 @@
-// Alerts: the org's destinations (outbound webhooks), the events each one gets, and the feeds that post to them.
+// Alerts: the org's destinations (Discord webhooks), the events each one gets, and the feeds that post to them.
 
 import type { Feed } from './feeds';
 
-export type WebhookEvent = {
+export type AlertEvent = {
   key: string;
   label: string;
   description: string;
   module: string | null;
 };
 
-export type WebhookKind = { key: string; label: string; example: string };
+export type AlertKind = { key: string; label: string; example: string };
 
-export type Webhook = {
+export type Destination = {
   id: number;
   name: string;
   kind: string;
@@ -25,18 +25,19 @@ export type Webhook = {
   created_by: string | null;
 };
 
-export type WebhookFeed = Pick<Feed, 'key' | 'kind' | 'enabled' | 'destination_id' | 'webhook_set' | 'last_run_at' | 'last_error'>;
+export type AlertFeed = Pick<Feed, 'key' | 'kind' | 'enabled' | 'destination_id' | 'webhook_set' | 'last_run_at' | 'last_error'>;
 
-export type WebhookList = {
-  webhooks: Webhook[];
-  events: WebhookEvent[];
-  kinds: WebhookKind[];
+export type AlertList = {
+  // The key keeps the table's name, webhooks
+  webhooks: Destination[];
+  events: AlertEvent[];
+  kinds: AlertKind[];
   // The feeds of the org, when the feeds module is on
-  feeds: WebhookFeed[];
+  feeds: AlertFeed[];
   secrets_key: boolean;
 };
 
-export type WebhookTest = { ok: boolean; message: string };
+export type AlertTest = { ok: boolean; message: string };
 
 // One message that Platform sent or tried to send: an event, a feed item, a test or a LeetCode post.
 export type Delivery = {

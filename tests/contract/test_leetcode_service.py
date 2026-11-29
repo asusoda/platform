@@ -252,7 +252,7 @@ def test_turning_leetcode_off_stops_the_orgs_post(db, daily_env, client, officer
 def test_an_orgs_daily_post_is_logged_and_a_failure_is_logged_once_a_day(
     db, daily_env, client, officer_headers, soda, sent, monkeypatch
 ):
-    from core import webhooks
+    from core import events
     from core.config import config
     from core.integrations.discord import DiscordUnavailable
     from modules.bot.submodules.leetcode import daily
@@ -271,13 +271,13 @@ def test_an_orgs_daily_post_is_logged_and_a_failure_is_logged_once_a_day(
     assert daily.post_daily(db, _at(9, 15), lambda: QUESTION, send, lambda *a: None)[scope]["posted"] is True
     sent.wait()
 
-    log = client.get("/api/dashboard/soda/webhooks/deliveries?source=leetcode", headers=officer_headers).get_json()
+    log = client.get("/api/dashboard/soda/alerts/deliveries?source=leetcode", headers=officer_headers).get_json()
     rows = [(d["ref"], d["status"], d["error"], d["message_url"]) for d in log["deliveries"]]
     assert rows == [
         (scope, "sent", None, f"https://discord.com/channels/{soda.guild_id}/999999/1001"),
         (scope, "failed", "DiscordUnavailable: Missing Access", None),
     ]
-    notes = db.query(webhooks.Notification).filter_by(organization_id=soda.id, event="leetcode.post_failed").all()
+    notes = db.query(events.Notification).filter_by(organization_id=soda.id, event="leetcode.post_failed").all()
     assert [n.title for n in notes] == ["The daily LeetCode post failed"]
-    db.query(webhooks.Notification).filter_by(event="leetcode.post_failed").delete()
+    db.query(events.Notification).filter_by(event="leetcode.post_failed").delete()
     db.commit()

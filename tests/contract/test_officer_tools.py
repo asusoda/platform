@@ -298,18 +298,19 @@ def test_child_token_expires_with_its_parent(client):
     assert parent_expiry < utcnow() + datetime.timedelta(days=1)
 
 
-def test_webhook_tools(client, sent):
-    headers = _issue("webhooks:manage")
+def test_alert_tools(client, sent):
+    headers = _issue("alerts:manage", "activity:read")
     url = "https://discord.com/api/webhooks/1/tool-test"
-    hook = _result(client, headers, "access.save_webhook", name="Tools", url=url, events=["member.joined"])["webhook"]
-    assert url not in json.dumps(_result(client, headers, "access.webhooks"))
-    assert _result(client, headers, "access.save_webhook", id=hook["id"], enabled=False)["webhook"]["enabled"] is False
-    assert _result(client, headers, "access.test_webhook", id=hook["id"])["ok"] is True
+    hook = _result(client, headers, "alerts.save", name="Tools", url=url, events=["member.joined"])["webhook"]
+    assert url not in json.dumps(_result(client, headers, "alerts.list"))
+    assert _result(client, headers, "alerts.save", id=hook["id"], enabled=False)["webhook"]["enabled"] is False
+    assert _result(client, headers, "alerts.test", id=hook["id"])["ok"] is True
     assert sent[-1][0] == url
-    assert _call(client, headers, "access.delete_webhook", ids=[hook["id"], 999999], confirm=True).status_code == 404
-    assert _result(client, headers, "access.delete_webhook", ids=[hook["id"]], confirm=True) == {
-        "deleted": [hook["id"]]
-    }
+    history = _result(client, headers, "alerts.history", source="test", limit=5)["deliveries"]
+    assert [(d["destination_id"], d["status"]) for d in history][:1] == [(hook["id"], "sent")]
+    assert _call(client, headers, "alerts.history", source="nope").status_code == 400
+    assert _call(client, headers, "alerts.delete", ids=[hook["id"], 999999], confirm=True).status_code == 404
+    assert _result(client, headers, "alerts.delete", ids=[hook["id"]], confirm=True) == {"deleted": [hook["id"]]}
 
 
 def test_notification_and_error_deletes_need_confirm(client):

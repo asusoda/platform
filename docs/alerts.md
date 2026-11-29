@@ -36,12 +36,13 @@ The Alerts page has two cards. Destinations lists each destination with its stat
 | `monitor.up` | Monitors up | `modules/uptime/service.py` | A check is up after a down check |
 | `asu.session_expired` | ASU sign-in expired | `modules/knowledge/submodules/asu_signin/service.py` | An `asu.*` tool finds that the saved ASU sign-in expired. Sent one time for each sign-in |
 | `leetcode.post_failed` | LeetCode post failures | `modules/bot/submodules/leetcode/daily.py` | The bot cannot post the org's daily question. Sent once a day; the post is tried again every 5 minutes |
+| `calendar.sync_failed` | Calendar sync failures | `modules/calendar/service.py` | A Notion to Google Calendar sync fails. The message names the Notion properties that are missing. See [Calendar](./modules/calendar.md) |
 
-The page lists and sends an event only when its module is on for the org. Pods need `godfather`, orders need `storefront` and monitors need `uptime`. An event of a module that is off stays on the destination, so it is sent again when the module comes back. Uptime checks each Hosting app; `app.deployed` says only how a deploy ended.
+The page lists and sends an event only when its module is on for the org. Pods need `godfather`, orders need `points.store`, monitors need `uptime` and calendar syncs need `calendar`. An event of a module that is off stays on the destination, so it is sent again when the module comes back. Uptime checks each Hosting app; `app.deployed` says only how a deploy ended.
 
 ## Delivery
 
-- `emit()` returns at once. It queues the `events.deliver` job (`core/webhooks.py`). The job saves the notification, then `send_event()` posts to each enabled destination of the org that takes the event. A request never waits for a post. An `emit()` inside that job does nothing, so a failed delivery cannot send an event about itself.
+- `emit()` returns at once. It queues the `events.deliver` job (`core/events.py`). The job saves the notification, then `send_event()` posts to each enabled destination of the org that takes the event. A request never waits for a post. An `emit()` inside that job does nothing, so a failed delivery cannot send an event about itself.
 - An org gets at most 30 messages in an hour for each event (limit `alerts.messages`). The count is in `usage_counters`, so every process shares it. More messages in that hour are dropped, with a log line.
 - Each destination keeps the time and the error of its last message, also for feed posts. The page shows the error in red.
 - "Send test" posts one message now and shows the result.
@@ -60,25 +61,25 @@ To add a kind, such as Slack, add a `Kind` to `KINDS` in `modules/alerts/deliver
 1. Declare it at the top of the module's `service.py` (or the file that sends it):
 
    ```python
-   from core import webhooks
+   from core import events
 
-   webhooks.declare("thing.done", "Things done", "A thing ends.", "things")
+   events.declare("thing.done", "Things done", "A thing ends.", "things")
    ```
 
    The last argument is the optional module that must be on for the org.
 2. Send it where the event happens, after the commit:
 
    ```python
-   webhooks.emit(org_id, "thing.done", webhooks.Message(title=f"Thing {name} done", color=webhooks.GREEN))
+   events.emit(org_id, "thing.done", events.Message(title=f"Thing {name} done", color=events.GREEN))
    ```
 
    `emit()` takes an org id or an org prefix. It never raises.
-3. Add the event to the table on this page and to `webhookEvents` in `dashboard/scripts/fixtures.ts`.
-4. Add a test in `tests/contract/test_webhooks.py`. The `sent` fixture keeps each post and returns 400 for a body Discord would refuse. Reading it waits for the queued `events.deliver` jobs; `sent.wait()` does that alone.
+3. Add the event to the table on this page and to `alertEvents` in `dashboard/scripts/fixtures.ts`.
+4. Add the real action that sends it to `tests/contract/test_alerts_delivery.py`, which checks every declared event against a strict fake Discord. The `sent` fixture keeps each post and returns 400 for a body Discord would refuse. Reading it waits for the queued `events.deliver` jobs; `sent.wait()` does that alone.
 
 ## Routes
 
-All routes are under `/api/dashboard/<org>/webhooks`, for officers of the org. The path keeps the word webhooks: a destination is a row of the `webhooks` table.
+All routes are under `/api/dashboard/<org>/alerts`, for officers of the org. Each one also answers at its older path under `/api/dashboard/<org>/webhooks`, with the same response, for dashboard bundles from before the rename. The listing keeps the key `webhooks`: a destination is a row of the `webhooks` table.
 
 | Route | Does |
 | --- | --- |
@@ -89,10 +90,14 @@ All routes are under `/api/dashboard/<org>/webhooks`, for officers of the org. T
 | `POST /<id>/test` | Posts a test message. Returns `{"ok", "message"}` |
 | `GET /deliveries` | The log, newest first: `{"deliveries": [...], "next"}`. Query `source` (`event`, `feed`, `leetcode`, `test`), `destination_id`, `status` (`sent`, `failed`), `before` (the `next` of the last page) and `limit` (at most 100) |
 
+## Tools
+
+`alerts.list`, `alerts.save`, `alerts.test` and `alerts.delete` (confirm) need the scope `alerts:manage`. `alerts.history` reads the `deliveries` log with the scope `activity:read`. Migration `a99eddf1ca19` changed each stored `webhooks:manage` scope to `alerts:manage`, and added the `alerts` tool group to each org that allows `access`.
+
 ## Feeds and the server webhook
 
 - A feed posts to the Discord destination in its `destination_id`. Pick it in the new feed form on the Job alerts and Hackathons pages. A feed made before migration `c6e8a0b2d4f6` can still post to its own webhook secret `alert_webhook_<key>`. See [Feeds](./modules/feeds.md).
 - `ERROR_WEBHOOK_URL` in `.env` gets every new error of every org and of the server, at most 30 an hour. It goes through `events.deliver` and `deliver()` too, with a log line and no `deliveries` row. It is not an org webhook and does not show on the page.
-- The LeetCode daily post goes out through the bot, because the solve checks need its reaction. Each org post is logged in `deliveries` with a link to the message. The first failure of the day is logged too and sends `leetcode.post_failed`.
+- The LeetCode daily post goes out through the bot, because the solve checks need its reaction. Each org post is logged in `deliveries` with a link to the message, and the LeetCode page shows the last ones. The first failure of the day is logged too and sends `leetcode.post_failed`.
 
 The `webhooks` and `deliveries` tables are in [Data model](./data-model.md). Migration `c6e8a0b2d4f6` made `alerts` from the `event_webhook` module; an org that had that switch off got its destinations turned off. Migration `a1358e0da9ef` moved each org secret `error_webhook_url` to a webhook named Errors that sends `errors`.

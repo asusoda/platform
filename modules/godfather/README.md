@@ -31,7 +31,7 @@ Terminate also forgets a pod that was already deleted on RunPod, such as one del
 - Jobs: `godfather.schedule`, schedule `*/5 * * * *`.
 - Limits: `godfather.pods`, checked before a pod is made. See [docs/limits.md](../../docs/limits.md).
 - Tools, scope `godfather:manage`: `godfather.pods`, `godfather.pod_members`, `godfather.connected`, `godfather.pod_action` (confirm), `godfather.create_pod` (confirm), `godfather.update_pod`, `godfather.settings`, `godfather.update_settings`, `godfather.sessions`, `godfather.add_session` (confirm), `godfather.delete_session`, `godfather.list_files`, `godfather.read_file`, `godfather.write_file` (confirm), `godfather.make_folder`, `godfather.move_file`, `godfather.delete_file` (confirm). Tools marked confirm run only with `confirm=true`.
-- Webhook events: `pod.started` and `pod.stopped`, from `act()` and the session schedule; `pod.root_access`, from `connect()` (`connections.py`) for each root certificate. See [docs/webhooks.md](../../docs/webhooks.md).
+- Events: `pod.started` and `pod.stopped`, from `act()` and the session schedule; `pod.root_access`, from `connect()` (`connections.py`) for each root certificate. See [docs/alerts.md](../../docs/alerts.md).
 - Tables: `compute_pods`, `compute_keys`, `compute_sessions`, `compute_connections`, `compute_cli_codes`. `connect()` writes a `compute_connections` row for each certificate and deletes the org's rows older than 90 days.
 
 See [docs/modules/godfather.md](../../docs/modules/godfather.md) for setup, `GODFATHER_CLI_NAME`, `GODFATHER_POD_IMAGE`, the org default pod image and the pod image contract.

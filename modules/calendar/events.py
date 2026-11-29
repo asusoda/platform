@@ -12,6 +12,29 @@ from .dates import DateParser
 logger = get_logger(__name__)
 
 
+@dataclass(frozen=True)
+class Property:
+    """A Notion property that the sync reads. A sync fails without a required one."""
+
+    name: str
+    type: str
+    required: bool
+
+    def label(self) -> str:
+        return f"{self.name} ({self.type.replace('_', ' ')})"
+
+
+# Published is the filter of the query, so a database without it cannot be read
+PROPERTIES = (
+    Property("Name", "title", True),
+    Property("Date", "date", True),
+    Property("Published", "checkbox", True),
+    Property("Location", "select", False),
+    Property("Description", "rich_text", False),
+    Property("gcal_id", "rich_text", False),
+)
+
+
 def extract_property(properties: dict, name: str, prop_type: str) -> Any | None:
     """The value of the Notion page property name read as prop_type, or None if it is missing or unreadable.
 

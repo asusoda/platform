@@ -13,6 +13,6 @@ export type * from './points';
 export type * from './store';
 export type * from './notifications';
 export type * from './integrations';
-export type * from './webhooks';
+export type * from './alerts';
 export type * from './uptime';
 export type * from './limits';
