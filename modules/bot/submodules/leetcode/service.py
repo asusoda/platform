@@ -59,18 +59,6 @@ def save_settings(db, org, changes: object) -> dict:
     return settings(org)
 
 
-def linked_discord_ids(db) -> list[str]:
-    return [row.discord_id for row in db.query(LeetCodeLink).all()]
-
-
-def links_for(db, discord_ids: list[str]) -> dict[str, str]:
-    """Map of discord_id to LeetCode username for the given members."""
-    if not discord_ids:
-        return {}
-    rows = db.query(LeetCodeLink).filter(LeetCodeLink.discord_id.in_(discord_ids)).all()
-    return {row.discord_id: row.leetcode_username for row in rows}
-
-
 def link(db, discord_id: str, username: str) -> None:
     existing = db.query(LeetCodeLink).filter_by(discord_id=discord_id).first()
     if existing:

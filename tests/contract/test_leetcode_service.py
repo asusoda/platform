@@ -30,7 +30,6 @@ def test_link_solve_and_rank(db):
     service.record_solve(db, "1", "add-two-numbers", day + datetime.timedelta(days=1))
     service.record_solve(db, "2", "two-sum", day)
 
-    assert service.links_for(db, ["1", "2", "3"]) == {"1": "alice_new", "2": "bob_lc"}
     assert service.leaderboard(db) == [("1", "alice_new", 2), ("2", "bob_lc", 1)]
     assert service.stats(db) == {"total_linked": 2, "total_solves": 3, "distinct_solvers": 2}
     assert service.unlink(db, "2") is True

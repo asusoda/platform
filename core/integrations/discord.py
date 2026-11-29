@@ -84,10 +84,6 @@ class DiscordDirectory:
             self._cache[path] = (now + (ttl if ttl is not None else self.ttl_seconds), body)
         return body
 
-    def clear_cache(self) -> None:
-        with self._lock:
-            self._cache.clear()
-
     def identity(self) -> dict:
         """The Discord app that owns the token: {app_id, app_name, bot_name}."""
         app = self._get("/oauth2/applications/@me", ttl=3600) or {}

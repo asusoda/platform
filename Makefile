@@ -471,6 +471,8 @@ check:
 	@uv run ruff format .
 	@echo -e "$(GREEN)[INFO]$(NC) Running ty type checking..."
 	@uv run ty check .
+	@echo -e "$(GREEN)[INFO]$(NC) Checking for dead code..."
+	@uv run vulture
 	@echo -e "$(GREEN)[INFO]$(NC) Running tests on $(TEST_DATABASE_URL), with coverage..."
 	@TEST_DATABASE_URL="$(TEST_DATABASE_URL)" uv run pytest -v --cov --cov-report=term-missing:skip-covered
 	@$(MAKE) --no-print-directory alembic-check
@@ -486,6 +488,8 @@ ci:
 	@uv run ty check .
 	@echo -e "$(GREEN)[INFO]$(NC) Checking module boundaries..."
 	@uv run lint-imports --no-cache
+	@echo -e "$(GREEN)[INFO]$(NC) Checking for dead code..."
+	@uv run vulture
 	@echo -e "$(GREEN)[INFO]$(NC) Running tests on $(TEST_DATABASE_URL), including the API contract tests, with coverage..."
 	@TEST_DATABASE_URL="$(TEST_DATABASE_URL)" uv run pytest -v --cov --cov-report=term-missing:skip-covered --cov-report=xml
 	@$(MAKE) --no-print-directory alembic-check

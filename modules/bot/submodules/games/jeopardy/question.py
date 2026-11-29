@@ -20,7 +20,6 @@ class JeopardyQuestion:
         self.answer = answer
         self.value = value
         self.answered = False
-        self.revealed = False
         self.id = str(uuid.uuid4())
 
     def to_json(self):

@@ -1,6 +1,6 @@
 """A calendar event read from a Notion page, in the formats Google Calendar and the website take."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from sentry_sdk import capture_exception, set_context
@@ -96,7 +96,6 @@ class CalendarEventDTO:
     gcal_id: str | None = None
     location: str | None = None
     description: str | None = None
-    raw_notion_properties: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_notion(cls, notion_event: dict) -> Optional["CalendarEventDTO"]:
@@ -147,7 +146,6 @@ class CalendarEventDTO:
             gcal_id=gcal_id_from_notion,
             location=location,
             description=description,
-            raw_notion_properties=properties,
         )
 
     def to_gcal_format(self) -> dict[str, Any]:

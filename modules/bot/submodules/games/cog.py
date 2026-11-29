@@ -49,7 +49,7 @@ class GameCog(commands.Cog):
         if session is None:
             return False
         signup = await session.setup()
-        self.bot.execute("HelperCog", "add_to_listner", signup, SIGNUP_EMOJI)
+        self.bot.execute("HelperCog", "add_listener", signup, SIGNUP_EMOJI)
         return True
 
     async def clear_game(self, guild_id: int) -> bool:
@@ -58,7 +58,7 @@ class GameCog(commands.Cog):
         if session is None:
             return False
         if session.signup is not None:
-            self.bot.execute("HelperCog", "remove_from_listner", session.signup, SIGNUP_EMOJI)
+            self.bot.execute("HelperCog", "remove_listener", session.signup, SIGNUP_EMOJI)
         await session.clear()
         session.forget()
         logger.info("game cleared org_id=%s guild_id=%s", session.org_id, guild_id)
@@ -104,6 +104,6 @@ class GameCog(commands.Cog):
             self.sessions[guild.id] = session
             session.save()
             if session.signup is not None:
-                self.bot.execute("HelperCog", "add_to_listner", session.signup, SIGNUP_EMOJI)
+                self.bot.execute("HelperCog", "add_listener", session.signup, SIGNUP_EMOJI)
             await session.reattach_views()
             logger.info("game restored org_id=%s guild_id=%s game=%s", org_id, guild.id, session.game.name)

@@ -5,7 +5,7 @@ from typing import cast
 from notion_client import APIResponseError
 from notion_client import Client as NotionClient
 from notion_client.helpers import collect_paginated_api
-from sentry_sdk import capture_exception, set_context, start_transaction
+from sentry_sdk import set_context, start_transaction
 
 from core.config import config
 from core.log import get_logger
@@ -80,55 +80,3 @@ class NotionCalendarClient:
             return None
         found = {name: (prop or {}).get("type") for name, prop in (source.get("properties") or {}).items()}
         return [p for p in PROPERTIES if found.get(p.name) != p.type]
-
-    def update_page_with_gcal_id(
-        self, page_id: str, gcal_id: str, gcal_link: str | None = None, parent_transaction=None
-    ) -> bool:
-        """Update Notion page with Google Calendar ID and optionally the HTML link."""
-        op_name = "update_notion_page_gcal_id"
-        self.error_handler.operation_name = op_name
-
-        current_transaction = parent_transaction or start_transaction(op="notion", name=f"{op_name}_independent")
-
-        with operation_span(
-            current_transaction, op="notion_api", description=op_name, logger=self.logger
-        ) as transaction:
-            context_data = {"notion_page_id": page_id, "gcal_id": gcal_id, "gcal_link": gcal_link}
-            set_context("notion_update", context_data)
-
-            properties_to_update = {"gcal_id": {"rich_text": [{"type": "text", "text": {"content": gcal_id}}]}}
-            if gcal_link:
-                gcal_link_property = getattr(config, "NOTION_GCAL_LINK_PROPERTY", None)
-                if gcal_link_property:
-                    properties_to_update[gcal_link_property] = {"url": gcal_link}
-                else:
-                    self.logger.info(
-                        f"Skipping adding Google Calendar link to Notion page {page_id}: NOTION_GCAL_LINK_PROPERTY not configured"
-                    )
-
-            try:
-                with operation_span(
-                    transaction, op="api_call", description="notion.pages.update", logger=self.logger
-                ) as span:
-                    self.notion.pages.update(page_id=page_id, properties=properties_to_update)
-                    span.set_data("update_success", True)
-                    self.logger.info(
-                        f"Successfully updated Notion page {page_id} with GCAL ID {gcal_id}"
-                        + (f" and link {gcal_link}" if gcal_link else "")
-                    )
-                    return True
-
-            except APIResponseError as e:
-                capture_exception(e)
-                self.logger.error(
-                    f"Notion API error updating page {page_id} with GCAL ID {gcal_id}: {e.code} - {str(e)}"
-                )
-                set_context("notion_error", {"code": e.code, "message": str(e), **context_data})
-                transaction.set_status("internal_error")
-                return False
-            except Exception as e:
-                capture_exception(e)
-                self.logger.error(f"Unexpected error updating Notion page {page_id} with GCAL ID {gcal_id}: {str(e)}")
-                set_context("unexpected_error", {"error": str(e), **context_data})
-                transaction.set_status("internal_error")
-                return False
