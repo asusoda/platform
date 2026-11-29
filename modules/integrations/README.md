@@ -22,4 +22,19 @@ Gives agents the tools of the services an org connects on the Integrations tab o
 - Tools: `github.*`, `runpod.*`, and with a sign-in `notion.*`, `gmail.*`, `drive.*` and `calendar.*`, the tools that those MCP servers list. The read scope gives the read-only tools; the write scope gives the others, which run only with `confirm=true`. GitHub writes also pass `github_guard.py`. Org secret values in results are replaced by `[secret]`. `google.*` and `notion.*`, shown only when the org connected the service. Web search is the `knowledge.web` sub-module. Tools that change something run only with `confirm=true`.
 - Tables: none. Token limits are the `limits` column of `machine_tokens`.
 
+## Flow
+
+```mermaid
+flowchart LR
+  agent[agent tool call] --> mcp[mcp runtime] --> svc[integrations service.py]
+  svc --> check[scope, confirm, repo limits, github_guard]
+  check --> remote[service MCP server with the org's key or sign-in]
+  svc --> direct[google.py / notion.py with the org's key]
+  remote --> mask[mask secrets] --> agent
+```
+
+- A refused call names the check that refused it: scope, confirm, repo limit or the GitHub write rule.
+- An expired sign-in (Notion, Google) fails at the remote server; `oauth.py` refreshes the token first.
+- The agent never sees the keys; secret values in results are `[secret]`.
+
 See [docs/integrations.md](../../docs/integrations.md#tools-for-agents).

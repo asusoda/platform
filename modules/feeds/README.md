@@ -25,4 +25,20 @@ Posts new job listings and hackathons to Discord channels: each feed reads one s
 - Limits: `feeds.feeds` (default 20). See [docs/limits.md](../../docs/limits.md).
 - Switches: `feeds`, `feeds.jobs` and `feeds.hackathons`. Migration `a3c5e7f9b1d3` made `feeds` from the `job_webhook` and `hackathon_webhook` switches: on when either was on. Migration `c5e7a9b1d3f4` turned each sub-module on for an org that subscribed to `careers` or had a feed of its kind.
 
+## Flow
+
+```mermaid
+flowchart LR
+  due["feeds.run_due (every 15 min)"] --> run["service.run(feed)"]
+  btn["POST run route"] --> one[feeds.run_feed job] --> run
+  run --> fetch[kind fetch: github_jobs or hackathons] --> new{item in feed_posts?}
+  new -->|no| row[write feed_posts row] --> post[alerts delivery.deliver]
+  new -->|yes| skip[skip]
+  run --> fr[feed_runs row]
+```
+
+- Each run writes a `feed_runs` row with its counts and error. `GET /feeds/<key>/history` shows them.
+- A source that fails raises `SourceError`; the run keeps the message and posts nothing.
+- The post goes through alerts, so a failed Discord post is in `deliveries`.
+
 See [docs/modules/feeds.md](../../docs/modules/feeds.md).

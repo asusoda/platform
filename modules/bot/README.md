@@ -19,3 +19,17 @@ The `members` intent is privileged. Turn it on for the app in the Discord Develo
 - Jobs: none. The LeetCode post runs as a job in the `bot.leetcode` sub-module, `submodules/leetcode/`.
 - Tools: `discord.server`, `discord.channels`, `discord.messages`, `discord.search`, `discord.pins`, `discord.members` (scope `discord:read`). Each one reads only the org's own server, and only what the bot's Discord permissions let it see. `discord.search` reads recent history, up to 2000 messages, because Discord has no message search for bots. None of them write.
 - Tables: none.
+
+## Flow
+
+```mermaid
+flowchart LR
+  main[bot_main.py or main.py thread] --> factory["create_bot(loop)"]
+  factory --> helper[HelperCog] & games[GameCog] & leet[LeetCodeCog]
+  react[sign-up reaction] --> helper -->|"get_cog('GameCog').add_member"| games
+  api["/api/bot routes"] --> games
+```
+
+- Cogs call each other with `bot.get_cog(name)` and a normal method call, so the call shows up in a code search.
+- Member lookups return nothing when the `members` intent is off in the Discord Developer Portal.
+- The `discord.*` tools use REST with the bot token and work without the gateway.

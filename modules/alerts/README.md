@@ -24,4 +24,19 @@ Sends the org's events, such as a failed job or a site that is down, to its dest
 - Limits: `alerts.destinations` (default 20), `alerts.messages` (30 an hour for each event). See [docs/limits.md](../../docs/limits.md).
 - Migration `c6e8a0b2d4f6` made it from the `event_webhook` module. An org that had that switch off got its destinations turned off. Migration `a99eddf1ca19` renamed the tools' scope `webhooks:manage` to `alerts:manage`.
 
+## Flow
+
+```mermaid
+flowchart LR
+  mod[a module] -->|"events.emit(org, event, message)"| job[events.deliver job]
+  job --> note[notifications row]
+  job --> send[delivery.send_event]
+  send --> dest{destinations whose routes have the event}
+  dest --> post["deliver(): Discord webhook POST"] --> log[deliveries row]
+```
+
+- A missing message: check `deliveries` for the destination. No row means no route has the event; a row with an error has the Discord status.
+- The test route (`/alerts/<id>/test`) sends one message through the same `deliver()` path.
+- `alerts.messages` caps each event at 30 an hour. Over the cap, the worker logs `event over the hourly limit org=... event=...` and posts nothing.
+
 See [docs/alerts.md](../../docs/alerts.md).
