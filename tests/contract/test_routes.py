@@ -52,6 +52,8 @@ REMOVED_ROUTES = [
     ("GET", "/api/dashboard/soda/webhooks"),
     ("GET", "/api/calendar/debug/organizations"),
     ("POST", "/api/calendar/sync-all"),
+    ("GET", "/api/organizations/1/stats"),
+    ("GET", "/api/organizations/1/activity"),
 ]
 
 

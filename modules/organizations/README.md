@@ -1,6 +1,6 @@
 # organizations
 
-Keeps the org record (Discord server, URL prefix, officer role, config) and the officer routes that set it up: module switches, calendar and LeetCode settings, org secrets, machine tokens, stats, activity and the org's audit log. It also shows the org its resource limits (`core/limits.py`), which only the superadmin changes.
+Keeps the org record (Discord server, URL prefix, officer role, config) and the officer routes that set it up: module switches, calendar and LeetCode settings, org secrets, machine tokens and the org's audit log. It also shows the org its resource limits (`core/limits.py`), which only the superadmin changes.
 
 ## Files
 
@@ -25,4 +25,3 @@ Config keys: `modules` (a module name set to false for each module that is off; 
 
 - Views in `api.py` open their own session and query the org. The settings route checks the prefix in the view, not with `PREFIX_PATTERN` in `service.py`. Both refuse two dashes in a row (`--`), which separate the org and the app in a container name on This server, and the prefixes in `RESERVED_PREFIXES` (`admin`, `auth`, `login`, `store`, `godfather`), which are dashboard paths.
 - `PUT /<id>/settings` changes `officer_role_id` and `prefix` only for the superadmin. Its `config` keeps the stored values of the keys that have their own routes. The description goes through `set_settings`.
-- `/stats` and `/activity` return fixed sample data.

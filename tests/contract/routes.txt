@@ -157,7 +157,6 @@
 /api/knowledge/sources/<path:key> OPTIONS,PUT knowledge.put_source
 /api/organizations/ GET,HEAD,OPTIONS organizations.get_organizations
 /api/organizations/<int:org_id> GET,HEAD,OPTIONS organizations.get_organization
-/api/organizations/<int:org_id>/activity GET,HEAD,OPTIONS organizations.get_organization_activity
 /api/organizations/<int:org_id>/audit GET,HEAD,OPTIONS organizations.get_organization_audit
 /api/organizations/<int:org_id>/calendar GET,HEAD,OPTIONS organizations.get_organization_calendar_settings
 /api/organizations/<int:org_id>/calendar OPTIONS,PUT organizations.update_organization_calendar_settings
@@ -170,7 +169,6 @@
 /api/organizations/<int:org_id>/secrets/<string:name> DELETE,OPTIONS organizations.delete_organization_secret
 /api/organizations/<int:org_id>/secrets/<string:name> OPTIONS,PUT organizations.set_organization_secret
 /api/organizations/<int:org_id>/settings OPTIONS,PUT organizations.update_organization_settings
-/api/organizations/<int:org_id>/stats GET,HEAD,OPTIONS organizations.get_organization_stats
 /api/organizations/<int:org_id>/tokens GET,HEAD,OPTIONS organizations.list_machine_tokens
 /api/organizations/<int:org_id>/tokens OPTIONS,POST organizations.create_machine_token
 /api/organizations/<int:org_id>/tokens/<int:token_id> DELETE,OPTIONS organizations.revoke_machine_token
