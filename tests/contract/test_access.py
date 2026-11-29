@@ -210,7 +210,8 @@ def test_officer_cannot_edit_a_member_of_another_org(client):
     from modules.members.models import User, UserOrganizationMembership
 
     body = {"name": "Taken", "email": "bob@asu.edu", "discord_id": "900000000000000077"}
-    assert client.post("/api/points/ais/users", json=body, headers=headers_for(AIS_OFFICER_ID)).status_code in (200, 201)
+    response = client.post("/api/points/ais/users", json=body, headers=headers_for(AIS_OFFICER_ID))
+    assert response.status_code in (200, 201)
     db = db_connect.SessionLocal()
     try:
         bob = db.query(User).filter_by(email="bob@asu.edu").one()
