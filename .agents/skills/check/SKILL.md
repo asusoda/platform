@@ -6,7 +6,7 @@ description: Run the repo's gate (make ci and bandit, plus the site build when d
 Run from the repo root. `make ci` needs the local Postgres that `.agents/setup` starts, at `TEST_DATABASE_URL` (default `postgresql://platform@127.0.0.1:5432/platform_test`). pytest stops at once with a message when it cannot reach it.
 
 ```bash
-make ci                                    # ruff lint, ruff format check, ty, import-linter, pytest with coverage, alembic drift check
+make ci                                    # ruff lint, ruff format check, ty, import-linter, vulture, pytest with coverage, alembic drift check
 uv run bandit -q -c pyproject.toml -r .    # CI runs bandit; make ci does not
 cd dashboard && npm run coverage && npm run build   # only when dashboard/ changed
 cd site && npm run check-diagrams && npm run build  # only when docs/ or site/ changed

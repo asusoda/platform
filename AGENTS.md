@@ -21,7 +21,7 @@ The procedures are in `.agents/skills/` and listed in `.agents/README.md`. The C
 uv sync                          # install dependencies
 make dev                         # start the containers with logs and the reloader
 make up | down | logs | status | shell | build
-make check                       # fix lint and format, then ty, pytest, alembic check
+make check                       # fix lint and format, then ty, vulture, pytest, alembic check
 make ci                          # the same checks with no changes to files; CI runs this
 uv run bandit -q -c pyproject.toml -r .
 uv run pytest tests/contract/test_godfather.py -v
@@ -64,6 +64,7 @@ Modules: alerts, auth, bot, calendar, dashboard, feeds, godfather, integrations,
 - A model change needs an Alembic migration. `make ci` runs `alembic check`.
 - A route change updates `tests/contract/routes.txt` (`UPDATE_ROUTES=1`). A change to a route that a client uses follows the `api-contract` skill.
 - Use `get_logger(__name__)` from `core/log.py`. Do not use `print()`.
+- `make ci` runs vulture for dead code. Delete what it finds. Add to `ignore_names` in `pyproject.toml` only for a name that a library or a string calls.
 - Do not add `# noqa`, `# type: ignore` or `# nosec` to get a green run. `# nosec` is only for a false positive, with the reason.
 - Settings come from `.env` through `core/config.py`. A new setting goes in `.env.template`. Never write a secret in code, docs or commits.
 - ruff (line length 120) and ty check the code. Comments are plain ASCII and say what the code does.

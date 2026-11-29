@@ -44,11 +44,6 @@ WINDOWS = {
 KEEP = datetime.timedelta(days=8)
 MAX_VALUE = 10**12
 UNLIMITED = "unlimited"
-PAID_BY = {
-    "org": "The org's own data and apps",
-    "shared": "Made once by the deployment for every org; counts against no org",
-    "metered": "A shared service the org uses; counts against the org as a rate",
-}
 
 
 class LimitError(ServiceError):
@@ -68,7 +63,8 @@ class Limit:
     unit: str = ""
     # Counts what the org has now. Required for a count limit.
     usage: Callable[[Any, int], int] | None = None
-    # org or metered (see PAID_BY)
+    # org: the org's own data and apps. metered: a shared service the org uses, counted as a rate.
+    # shared: made once by the deployment for every org, counted against no org.
     paid_by: str = "org"
     # Integrations whose deployment default this limit meters, such as ("embeddings",)
     integrations: tuple[str, ...] = ()

@@ -272,7 +272,7 @@ def test_two_orgs_run_games_at_once_and_a_restart_keeps_both(app, caplog):
     assert ais_game.stage is None and ais_game.announcement_channel is not None
     assert [p.id for p in ais_game.game.players] == [7]
     assert "stage=" in caplog.text
-    signups = [args[2] for args in bot.executed if args[1] == "add_to_listner"]
+    signups = [args[2] for args in bot.executed if args[1] == "add_listener"]
     assert soda_game.signup in signups and ais_game.signup in signups
 
     assert asyncio.run(restarted.clear_game(1002))

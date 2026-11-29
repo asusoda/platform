@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from modules.knowledge.content.types import Source
 
-#: Hosts outside asu.edu that a page may live on: student-run sites and the public IT help desk.
-OTHER_HOSTS = frozenset({"asu.my.salesforce-sites.com", "www.asuusgt.org", "www.pitchforkpantry.org"})
-
 
 def _page(key: str, url: str, category: str, every: int = 168) -> Source:
     return Source(key=key, url=url, category=category, fetch_every_hours=every)
