@@ -69,9 +69,14 @@
     "request": "GET /api/organizations/1/calendar",
     "shape": {
       "calendar_sync_enabled": "bool",
+      "default_sync_cron": "string",
       "google_calendar_id": "null",
+      "last_attempt_at": "null",
+      "last_error": "null",
       "last_sync_at": "null",
-      "notion_database_id": "string"
+      "missing_properties": [],
+      "notion_database_id": "string",
+      "sync_cron": "null"
     },
     "status": 200
   },

@@ -258,11 +258,11 @@ def test_officers_get_a_member_certificate_by_default(client, member_client, off
 
 
 def test_root_needs_admin_an_officer_and_pod_admin(client, member_client, officer_headers, runpod, monkeypatch):
-    from core import webhooks
+    from core import events
     from modules.godfather import api
 
     sent = []
-    monkeypatch.setattr(webhooks, "emit", lambda org, event, message: sent.append(event))
+    monkeypatch.setattr(events, "emit", lambda org, event, message: sent.append(event))
     _create(client, officer_headers)
     url = "/api/compute/soda/me/pods/pod1/connect"
     body = {"public_key": _user_key(), "admin": True}

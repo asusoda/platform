@@ -32,7 +32,7 @@ An `app` target on RunPod uses the health URL of the app's pod (`health.port` an
 | `monitor.down` | The first check is down, or a check is down after an up check |
 | `monitor.up` | A check is up after a down check |
 
-Each event shows in Activity > Notifications and goes to the webhooks that take it. See [Webhooks](../webhooks.md).
+Each event shows in Activity > Notifications and goes to the alert destinations that take it. See [Alerts](../alerts.md).
 
 The state of a monitor changes as follows.
 

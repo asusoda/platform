@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import func
 
-from core import webhooks
+from core import events
 from core.errors import ServiceError
 from core.log import get_logger
 from modules.auth import scopes
@@ -18,7 +18,7 @@ from modules.points.submodules.store.models import Order, OrderItem, Product
 
 logger = get_logger(__name__)
 
-webhooks.declare("order.created", "Store orders", "A member places an order in the store.", "points.store")
+events.declare("order.created", "Store orders", "A member places an order in the store.", "points.store")
 scopes.declare("store:read", "Read the store's products and orders, with the name and email of each buyer")
 scopes.declare("store:write", "Add, change and delete products, and change the status of orders or delete them")
 
@@ -158,16 +158,16 @@ def held_points(db, organization_id, order_ids) -> dict[int, float]:
     ids = list(order_ids)
     if not ids:
         return {}
-    events = {purchase_event(i): i for i in ids} | {refund_event(i): i for i in ids}
+    keyed = {purchase_event(i): i for i in ids} | {refund_event(i): i for i in ids}
     rows = (
         db.query(Points.event, func.sum(Points.points))
-        .filter(Points.organization_id == organization_id, Points.event.in_(list(events)))
+        .filter(Points.organization_id == organization_id, Points.event.in_(list(keyed)))
         .group_by(Points.event)
         .all()
     )
     held = dict.fromkeys(ids, 0.0)
     for event, total in rows:
-        held[events[event]] -= float(total or 0)
+        held[keyed[event]] -= float(total or 0)
     return {order_id: points_number(max(value, 0.0)) for order_id, value in held.items()}
 
 
@@ -232,13 +232,13 @@ def create_order(db, order, order_items, organization_id, charge: float | None =
 
 
 def _announce(order, items: int, organization_id) -> None:
-    """Send the order.created webhook event."""
-    message = webhooks.Message(
+    """Send the order.created event."""
+    message = events.Message(
         title=f"New store order #{order.id}",
         fields=(("Items", str(items)), ("Total", f"{float(order.total_amount or 0):g} points")),
-        color=webhooks.GREEN,
+        color=events.GREEN,
     )
-    webhooks.emit(int(organization_id), "order.created", message)
+    events.emit(int(organization_id), "order.created", message)
 
 
 def products(db, organization_id):

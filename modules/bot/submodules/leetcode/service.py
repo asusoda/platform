@@ -7,7 +7,7 @@ from typing import cast
 from sqlalchemy import func
 from sqlalchemy.orm.attributes import flag_modified
 
-from core import webhooks
+from core import events
 from core.log import get_logger
 from modules.bot.submodules.leetcode.models import LeetCodeLink, LeetCodeSolve
 
@@ -18,7 +18,7 @@ HHMM = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 SETTING_KEYS = ("channel_id", "role_ping", "daily_time")
 
 
-webhooks.declare(
+events.declare(
     "leetcode.post_failed",
     "LeetCode post failures",
     "The bot could not post the daily LeetCode question. Sent once a day; the post is tried again every 5 minutes.",

@@ -315,7 +315,7 @@ def sent(app, monkeypatch):
     """Posts to destinations, with events delivered in the test thread. Removes destinations and the log after."""
     from cryptography.fernet import Fernet
 
-    from core import jobs, limits, net, webhooks
+    from core import events, jobs, limits, net
     from core.db import db_connect
     from modules.alerts.models import Delivery, Destination
 
@@ -335,7 +335,7 @@ def sent(app, monkeypatch):
 
     def defer(name, **kwargs):
         thread = real_defer(name, **kwargs)
-        if name == webhooks.DELIVER_JOB and thread is not None:
+        if name == events.DELIVER_JOB and thread is not None:
             posts.jobs.append(thread)
         return thread
 

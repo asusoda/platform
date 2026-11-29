@@ -1,9 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CodeXml } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, CardHeader, ErrorNote, Field, FormActions, Input, PageHeader, SkeletonRows } from '../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Dot,
+  EmptyState,
+  ErrorNote,
+  Field,
+  FormActions,
+  Input,
+  PageHeader,
+  SkeletonRows,
+  Table,
+  Td,
+  Th,
+  Tr,
+} from '../components/ui';
 import { api, send } from '../lib/api';
 import { useCurrentOrg } from '../lib/org';
-import type { LeetCodeSettings } from '../lib/types';
+import type { Delivery, DeliveryList, LeetCodeSettings } from '../lib/types';
 
 // The checks save_settings makes on the server.
 const isSnowflake = (value: string) => !value || /^[0-9]{5,25}$/.test(value);
@@ -68,8 +86,67 @@ function LeetCodeForm({ orgId, saved }: { orgId: number; saved: LeetCodeSettings
   );
 }
 
+const TITLE_PREFIX = 'Daily LeetCode: ';
+
+// The org's last daily posts from the deliveries log: the day, the question, and a link to the message.
+export function DailyPosts({ posts }: { posts: Delivery[] }) {
+  return (
+    <Card>
+      <CardHeader title="Daily posts" />
+      {posts.length ? (
+        <Table>
+          <thead>
+            <tr>
+              <Th className="w-28">Date</Th>
+              <Th>Question</Th>
+              <Th className="w-20 text-right">Status</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {posts.map((d) => {
+              const question = d.title.startsWith(TITLE_PREFIX) ? d.title.slice(TITLE_PREFIX.length) : d.title;
+              const day = d.created_at ? new Date(d.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '-';
+              return (
+                <Tr key={d.id}>
+                  <Td className="text-muted tabular-nums whitespace-nowrap">{day}</Td>
+                  <Td className="max-w-0">
+                    {d.message_url ? (
+                      <a href={d.message_url} target="_blank" rel="noreferrer" className="block truncate underline-offset-2 hover:underline">
+                        {question}
+                      </a>
+                    ) : (
+                      <span className="block truncate">{question}</span>
+                    )}
+                    {d.error ? (
+                      <div className="mt-1 truncate text-xs text-bad" title={d.error}>
+                        {d.error}
+                      </div>
+                    ) : null}
+                  </Td>
+                  <Td className="text-right whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                      <Dot tone={d.status === 'sent' ? 'ok' : 'bad'} />
+                      {d.status === 'sent' ? 'Posted' : 'Failed'}
+                    </span>
+                  </Td>
+                </Tr>
+              );
+            })}
+          </tbody>
+        </Table>
+      ) : (
+        <EmptyState icon={CodeXml} title="No daily posts yet" />
+      )}
+    </Card>
+  );
+}
+
 export function LeetCodePage() {
-  const { org } = useCurrentOrg();
+  const { org, prefix } = useCurrentOrg();
+  const posts = useQuery({
+    queryKey: ['alerts', prefix, 'deliveries', 'leetcode'],
+    queryFn: () => api<DeliveryList>(`/api/dashboard/${prefix}/alerts/deliveries?source=leetcode&limit=10`),
+  });
   const leetcode = useQuery({
     queryKey: ['leetcode-settings', org?.id],
     queryFn: () => api<{ settings: LeetCodeSettings; enabled: boolean }>(`/api/organizations/${org?.id}/leetcode`),
@@ -101,6 +178,7 @@ export function LeetCodePage() {
             <SkeletonRows rows={3} />
           )}
         </Card>
+        {posts.error ? <ErrorNote error={posts.error} /> : posts.data ? <DailyPosts posts={posts.data.deliveries.filter((d) => d.source === 'leetcode')} /> : null}
       </div>
     </>
   );

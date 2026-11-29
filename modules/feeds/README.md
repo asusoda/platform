@@ -21,7 +21,7 @@ Posts new job listings and hackathons to Discord channels: each feed reads one s
 - Routes: `/api/feeds/<org>/feeds` and `/api/feeds/<org>/presets`. Officers of the org only. `GET /feeds/<key>/history` returns the runs and items of a feed. `GET /presets` returns the feeds that the org's feeds sub-modules offer.
 - Jobs: `feeds.run_due`, schedule `*/15 * * * *`; `feeds.run_feed`, started by the run route. While a run of a feed is queued, the run route returns 409. A run writes the row of an item before it posts the item, so two runs at the same time do not post it twice.
 - Tools: `feeds.list`, `feeds.presets`, `feeds.history`, `feeds.save`, `feeds.run`, `feeds.delete` (confirm), all with scope `feeds:manage`. Tools marked confirm run only with `confirm=true`.
-- Tables: `alert_feeds` (with `destination_id`), `alert_posts`, `alert_runs`. Secrets: `alert_webhook_<feed key>`, only for a feed made before migration `c6e8a0b2d4f6`.
+- Tables: `feeds` (with `destination_id`), `feed_posts`, `feed_runs` (`alert_feeds`, `alert_posts` and `alert_runs` before migration `a99eddf1ca19`). Secrets: `alert_webhook_<feed key>`, only for a feed made before migration `c6e8a0b2d4f6`.
 - Limits: `feeds.feeds` (default 20). See [docs/limits.md](../../docs/limits.md).
 - Switches: `feeds`, `feeds.jobs` and `feeds.hackathons`. Migration `a3c5e7f9b1d3` made `feeds` from the `job_webhook` and `hackathon_webhook` switches: on when either was on. Migration `c5e7a9b1d3f4` turned each sub-module on for an org that subscribed to `careers` or had a feed of its kind.
 

@@ -116,8 +116,8 @@ export function Timeline() {
     placeholderData: keepPreviousData,
   });
   const posts = useQuery({
-    queryKey: ['webhooks', prefix, 'deliveries'],
-    queryFn: () => api<DeliveryList>(`/api/dashboard/${prefix}/webhooks/deliveries?limit=20`),
+    queryKey: ['alerts', prefix, 'deliveries'],
+    queryFn: () => api<DeliveryList>(`/api/dashboard/${prefix}/alerts/deliveries?limit=20`),
     enabled: Boolean(prefix),
   });
 

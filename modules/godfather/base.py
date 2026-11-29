@@ -4,7 +4,7 @@ from typing import cast
 
 from sqlalchemy.exc import IntegrityError
 
-from core import hosting, secrets, webhooks
+from core import events, hosting, secrets
 from core.config import config
 from core.errors import ServiceError
 from core.integrations import registry
@@ -13,13 +13,13 @@ from modules.godfather.models import ComputeKey, ComputePod
 
 hosting.load()
 registry.use("runpod", "godfather")
-webhooks.declare(
+events.declare(
     "pod.started", "Pods started", "A pod starts or restarts, by an officer, a tool or its schedule.", "godfather"
 )
-webhooks.declare(
+events.declare(
     "pod.stopped", "Pods stopped", "A pod stops or is terminated, by an officer, a tool or its schedule.", "godfather"
 )
-webhooks.declare(
+events.declare(
     "pod.root_access", "Root on a pod", "An officer gets a one-hour root certificate for a pod.", "godfather"
 )
 
@@ -33,7 +33,7 @@ class GodfatherError(ServiceError):
 
 
 def announce(org_id: int, name: str, pod_id: str, action: str, by: str) -> None:
-    """Send the pod.started or pod.stopped webhook event for an action on a pod."""
+    """Send the pod.started or pod.stopped event for an action on a pod."""
     started = action in ("start", "restart", "recreate")
     verb = {
         "start": "started",
@@ -42,12 +42,12 @@ def announce(org_id: int, name: str, pod_id: str, action: str, by: str) -> None:
         "terminate": "terminated",
         "recreate": "recreated",
     }[action]
-    message = webhooks.Message(
+    message = events.Message(
         title=f"Pod {name} {verb}",
         fields=(("Pod", pod_id), ("By", by)),
-        color=webhooks.GREEN if started else webhooks.AMBER,
+        color=events.GREEN if started else events.AMBER,
     )
-    webhooks.emit(org_id, "pod.started" if started else "pod.stopped", message)
+    events.emit(org_id, "pod.started" if started else "pod.stopped", message)
 
 
 # Hosting providers

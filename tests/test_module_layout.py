@@ -238,7 +238,7 @@ def test_submodule_and_layer_are_documented(name):
 def test_data_model_lists_every_table():
     page = (ROOT / "docs" / "data-model.md").read_text()
     core_tables = [
-        ROOT / "core" / name for name in ("audit.py", "error_log.py", "secrets.py", "submodules.py", "webhooks.py")
+        ROOT / "core" / name for name in ("audit.py", "error_log.py", "events.py", "secrets.py", "submodules.py")
     ]
     models = [*MODULES.glob("*/models.py"), *MODULES.glob("*/submodules/*/models.py"), ROOT / "hosting" / "models.py"]
     for path in [*models, *core_tables]:

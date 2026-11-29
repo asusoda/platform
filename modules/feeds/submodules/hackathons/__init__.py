@@ -1,7 +1,7 @@
 """Upcoming hackathons, as a feed preset and the hackathons kind."""
 
 from core.submodules import Submodule
-from modules.feeds.types import Feed
+from modules.feeds.types import Preset
 
 SUBMODULE = Submodule(
     "feeds",
@@ -13,7 +13,7 @@ SUBMODULE = Submodule(
 
 # The feeds an officer can add from a preset
 FEEDS = (
-    Feed(
+    Preset(
         key="hackathons",
         title="Hackathons",
         description="Upcoming hackathons from Hack Club, Euro-Hackathons and Hackalist.",

@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
-from core import secrets, webhooks
+from core import events, secrets
 from core.config import config
 from core.db import session
 from core.errors import ServiceError
@@ -40,7 +40,7 @@ ASU = "knowledge.asu"
 SIGNIN = "knowledge.asu_signin"
 
 secrets.declare(SECRET, "ASU: the browser cookies of the officer who signed in to ASU")
-webhooks.declare(
+events.declare(
     "asu.session_expired",
     "ASU sign-in expired",
     "The saved ASU sign-in expired. An officer signs in again on the Integrations tab of Explore.",
@@ -242,14 +242,14 @@ def _expire(db, org_id: int, org_prefix: str) -> None:
         saved["expired_at"] = _now()
         _save(db, org_id, saved, saved.get("signed_in_by"))
     link = f"{config.DASHBOARD_URL}/{org_prefix}/explore?tab=shared" if config.DASHBOARD_URL and org_prefix else None
-    message = webhooks.Message(
+    message = events.Message(
         title="ASU sign-in expired",
         text="Agents cannot read Sun Devil Central. Sign in again on the ASU card of Explore, Shared.",
         url=link,
-        color=webhooks.AMBER,
+        color=events.AMBER,
         footer="Shared",
     )
-    webhooks.emit(org_id, "asu.session_expired", message)
+    events.emit(org_id, "asu.session_expired", message)
     logger.info("asu session expired org=%s", org_id)
 
 

@@ -37,6 +37,13 @@ class Organization(Base):
     # Whether calendar sync is enabled
     calendar_sync_enabled: Mapped[bool | None] = mapped_column(Boolean, default=False)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Last successful sync timestamp
+    # The org's sync schedule in TIMEZONE. Null is CALENDAR_SYNC_CRON, else daily at 06:00
+    calendar_sync_cron: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    calendar_last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # The reason the last sync failed, null after a sync that worked
+    calendar_last_error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # The Notion properties that the last sync found missing or of another type, such as ["Date (date)"]
+    calendar_missing_properties: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
     def __repr__(self):
         return f"<Organization(name='{self.name}', guild_id='{self.guild_id}')>"

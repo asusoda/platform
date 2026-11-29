@@ -47,6 +47,7 @@ def test_no_gateway_without_tools_behind_it(client, token_for):
         "activity.errors",
         "activity.log",
         "activity.notifications",
+        "alerts.history",
         "batch",
         "guide",
         "org.overview",

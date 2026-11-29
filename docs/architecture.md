@@ -216,7 +216,8 @@ flowchart TD
 | `org.overview`, `org.trends`, `activity.notifications`, `activity.errors`, `activity.log`, `activity.ci_runs` | `activity:read` | dashboard |
 | `activity.resolve_notification`, `activity.reopen_notification`, `activity.delete_notification` (confirm), `activity.resolve_error`, `activity.reopen_error`, `activity.delete_error` (confirm) | `settings:write` | dashboard |
 | `connections.list`, `connections.save` (confirm), `connections.test`, `connections.disconnect` (confirm) | `integrations:manage` | dashboard |
-| `access.webhooks`, `access.save_webhook`, `access.test_webhook`, `access.delete_webhook` (confirm) | `webhooks:manage` | alerts |
+| `alerts.list`, `alerts.save`, `alerts.test`, `alerts.delete` (confirm) | `alerts:manage` | alerts |
+| `alerts.history` | `activity:read` | alerts |
 | `calendar.events`, `calendar.settings` | `calendar:read` | calendar |
 | `calendar.update_settings`, `calendar.sync`, `calendar.setup` | `calendar:manage` | calendar |
 | `points.leaderboard` | `points:read` | points |
@@ -269,7 +270,7 @@ A tool marked confirm changes or deletes something that is hard to undo. It runs
 | `normal` | only `mcp.calls_per_minute` | most tools |
 | `live` | `tools.live_per_minute` | calls to outside sources: `search`, `knowledge.web_search`, `connections.test` |
 | `costly` | `tools.costly_per_minute` | jobs, deploys and pods, and writes of a connected service |
-| `send` | `tools.send_per_minute` | messages that leave Platform: `google.gmail_send`, `access.test_webhook` |
+| `send` | `tools.send_per_minute` | messages that leave Platform: `google.gmail_send`, `alerts.test` |
 
 An org can let its tokens reach only some tool groups. A group is the part of a tool name before the first dot, such as `points` or `github`. Officers set the list with `PUT /api/dashboard/<org>/tool-groups` (`{"groups": [...]}`, or `null` for every group); `GET` gives it with each group's layer. No list means every group. A list is closed: a group that a new module adds is off until an officer adds it. `batch`, `guide` and the modules gateway are always allowed, and each tool they run is checked. A token reaches a tool only when its scopes allow it and its org allows the group.
 
@@ -303,5 +304,5 @@ Each call, allowed or refused, is a row in `audit_log` with `action=tool <name>`
 | RunPod | Godfather pods and app deploys, through the hosting provider registry in `core/hosting/` | `core/hosting/runpod.py` |
 | LeetCode GraphQL | The daily question and solve checks | `modules/bot/submodules/leetcode/client.py` |
 | Error log | Errors of each process and the dashboard, grouped in `error_groups`, shown on Activity, Errors | `core/error_log.py`, `modules/dashboard/errors.py` |
-| Webhooks | Org events (errors, failed jobs, pods, deploys, orders, new members, failed crawls) posted to the org's alert destinations | `core/webhooks.py`, `modules/alerts/` |
+| Webhooks | Org events (errors, failed jobs, pods, deploys, orders, new members, failed crawls) posted to the org's alert destinations | `core/events.py`, `modules/alerts/` |
 | Sentry | Optional: errors, logs and sampled traces if `SENTRY_DSN` is set | `core/log.py` |

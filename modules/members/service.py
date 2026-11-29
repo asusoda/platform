@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from sqlalchemy.exc import IntegrityError
 
-from core import webhooks
+from core import events
 from core.config import config
 from core.db import db_connect
 from core.errors import ServiceError
@@ -26,7 +26,7 @@ class MemberError(ServiceError):
     pass
 
 
-webhooks.declare(
+events.declare(
     "member.joined",
     "New members",
     "A person joins the org at sign-in, through a form or a CSV import. A Discord member sync does not send it.",
@@ -234,10 +234,10 @@ def _recover_duplicate_email(db, organization_id, email):
 
 
 def _announce_join(organization_id, user: User) -> None:
-    """Send the member.joined webhook event. The message has the name and username, not the email."""
+    """Send the member.joined event. The message has the name and username, not the email."""
     fields = (("Username", str(user.username or "-")),)
-    message = webhooks.Message(title=f"{user.name or 'A new member'} joined", fields=fields, color=webhooks.GREEN)
-    webhooks.emit(int(organization_id), "member.joined", message)
+    message = events.Message(title=f"{user.name or 'A new member'} joined", fields=fields, color=events.GREEN)
+    events.emit(int(organization_id), "member.joined", message)
 
 
 def manage_user_in_organization(

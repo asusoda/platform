@@ -98,7 +98,7 @@ def test_dashboard_report(client, officer_headers):
 def test_webhook_alerts_new_errors_once(client, officer_headers, sent):
     assert _open(client, officer_headers)["webhook_set"] is False
     hook = client.post(
-        "/api/dashboard/ais/webhooks",
+        "/api/dashboard/ais/alerts",
         json={"name": "Errors", "url": WEBHOOK, "events": ["errors"]},
         headers=officer_headers,
     )

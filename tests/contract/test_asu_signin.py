@@ -239,7 +239,7 @@ def test_signed_in_results_are_not_indexed(client, officer_headers, soda, fake):
 
 
 def test_an_expired_session_gives_an_error_and_one_notification(client, officer_headers, soda, fake, sent):
-    from core import webhooks
+    from core import events
     from core.db import db_connect
 
     _sign_in(client, officer_headers)
@@ -255,9 +255,9 @@ def test_an_expired_session_gives_an_error_and_one_notification(client, officer_
         assert status["signed_in"] is False and status["expired_at"]
         sent.wait()
         db = db_connect.SessionLocal()
-        rows = db.query(webhooks.Notification).filter_by(organization_id=soda, event="asu.session_expired").all()
+        rows = db.query(events.Notification).filter_by(organization_id=soda, event="asu.session_expired").all()
         db.close()
-        assert len(rows) == 1 and rows[0].color == webhooks.AMBER
+        assert len(rows) == 1 and rows[0].color == events.AMBER
         notices = client.get("/api/dashboard/soda/notifications", headers=officer_headers).get_json()
         expired = [n for n in notices["notifications"] if n["subject"] == "ASU sign-in expired"]
         assert len(expired) == 1 and expired[0]["link"] == "explore?tab=shared"
@@ -265,7 +265,7 @@ def test_an_expired_session_gives_an_error_and_one_notification(client, officer_
         assert client.get(BASE, headers=officer_headers).get_json()["signed_in"] is True
     finally:
         db = db_connect.SessionLocal()
-        db.query(webhooks.Notification).delete()
+        db.query(events.Notification).delete()
         db.commit()
         db.close()
 

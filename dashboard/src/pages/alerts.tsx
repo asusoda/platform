@@ -30,12 +30,12 @@ import {
 import { api, send } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { useCurrentOrg } from '../lib/org';
-import type { Delivery, DeliveryList, Webhook, WebhookList, WebhookTest } from '../lib/types';
+import type { Delivery, DeliveryList, Destination, AlertList, AlertTest } from '../lib/types';
 
 type Draft = { name: string; kind: string; url: string; events: string[] };
 
 // The form to add a destination, or to change one. When it changes one, an empty URL keeps the saved URL.
-function WebhookForm({ prefix, list, hook, onDone }: { prefix: string; list: WebhookList; hook: Webhook | null; onDone: () => void }) {
+function DestinationForm({ prefix, list, hook, onDone }: { prefix: string; list: AlertList; hook: Destination | null; onDone: () => void }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<Draft>({
     name: hook?.name ?? '',
@@ -51,14 +51,14 @@ function WebhookForm({ prefix, list, hook, onDone }: { prefix: string; list: Web
         ...(draft.url.trim() ? { url: draft.url.trim() } : {}),
       };
       return hook
-        ? send(`/api/dashboard/${prefix}/webhooks/${hook.id}`, 'PUT', body)
-        : send(`/api/dashboard/${prefix}/webhooks`, 'POST', {
+        ? send(`/api/dashboard/${prefix}/alerts/${hook.id}`, 'PUT', body)
+        : send(`/api/dashboard/${prefix}/alerts`, 'POST', {
             ...body,
             kind: draft.kind,
           });
     },
     onSuccess: () => {
-      client.invalidateQueries({ queryKey: ['webhooks', prefix] });
+      client.invalidateQueries({ queryKey: ['alerts', prefix] });
       onDone();
     },
   });
@@ -91,7 +91,7 @@ function WebhookForm({ prefix, list, hook, onDone }: { prefix: string; list: Web
         </Field>
       </div>
       <Field
-        label={`${kind?.label ?? 'Webhook'} webhook URL`}
+        label={`${kind?.label ?? 'Destination'} webhook URL`}
         hint="Never shown again after you save."
       >
         <Input
@@ -124,22 +124,22 @@ function WebhookForm({ prefix, list, hook, onDone }: { prefix: string; list: Web
   );
 }
 
-function WebhookRow({ prefix, hook, labels, onEdit }: { prefix: string; hook: Webhook; labels: Map<string, string>; onEdit: () => void }) {
+function DestinationRow({ prefix, hook, labels, onEdit }: { prefix: string; hook: Destination; labels: Map<string, string>; onEdit: () => void }) {
   const client = useQueryClient();
-  const refresh = () => client.invalidateQueries({ queryKey: ['webhooks', prefix] });
+  const refresh = () => client.invalidateQueries({ queryKey: ['alerts', prefix] });
   const toggle = useMutation({
     mutationFn: () =>
-      send(`/api/dashboard/${prefix}/webhooks/${hook.id}`, 'PUT', {
+      send(`/api/dashboard/${prefix}/alerts/${hook.id}`, 'PUT', {
         enabled: !hook.enabled,
       }),
     onSuccess: refresh,
   });
   const test = useMutation({
-    mutationFn: () => send<WebhookTest>(`/api/dashboard/${prefix}/webhooks/${hook.id}/test`, 'POST'),
+    mutationFn: () => send<AlertTest>(`/api/dashboard/${prefix}/alerts/${hook.id}/test`, 'POST'),
     onSuccess: refresh,
   });
   const remove = useMutation({
-    mutationFn: () => send(`/api/dashboard/${prefix}/webhooks/${hook.id}`, 'DELETE'),
+    mutationFn: () => send(`/api/dashboard/${prefix}/alerts/${hook.id}`, 'DELETE'),
     onSuccess: refresh,
   });
   const error = toggle.error ?? test.error ?? remove.error;
@@ -247,7 +247,7 @@ export function RecentMessages({ deliveries, names }: { deliveries: Delivery[]; 
 }
 
 // Each event and feed, and the destinations it goes to. Events with no destination show only in Activity.
-function RoutesCard({ list }: { list: WebhookList }) {
+function RoutesCard({ list }: { list: AlertList }) {
   const on = list.webhooks.filter((h) => h.enabled);
   const names = new Map(list.webhooks.map((h) => [h.id, h.name]));
   const rows = [
@@ -287,14 +287,14 @@ function RoutesCard({ list }: { list: WebhookList }) {
 
 export function AlertsPage() {
   const { prefix } = useCurrentOrg();
-  const [editing, setEditing] = useState<Webhook | 'new' | null>(null);
+  const [editing, setEditing] = useState<Destination | 'new' | null>(null);
   const list = useQuery({
-    queryKey: ['webhooks', prefix],
-    queryFn: () => api<WebhookList>(`/api/dashboard/${prefix}/webhooks`),
+    queryKey: ['alerts', prefix],
+    queryFn: () => api<AlertList>(`/api/dashboard/${prefix}/alerts`),
   });
   const recent = useQuery({
-    queryKey: ['webhooks', prefix, 'deliveries'],
-    queryFn: () => api<DeliveryList>(`/api/dashboard/${prefix}/webhooks/deliveries?limit=20`),
+    queryKey: ['alerts', prefix, 'deliveries'],
+    queryFn: () => api<DeliveryList>(`/api/dashboard/${prefix}/alerts/deliveries?limit=20`),
   });
   const data = list.data;
   const labels = new Map((data?.events ?? []).map((e) => [e.key, e.label]));
@@ -325,7 +325,7 @@ export function AlertsPage() {
           {list.isLoading ? (
             <SkeletonRows />
           ) : hooks.length ? (
-            hooks.map((h) => <WebhookRow key={h.id} prefix={prefix} hook={h} labels={labels} onEdit={() => setEditing(h)} />)
+            hooks.map((h) => <DestinationRow key={h.id} prefix={prefix} hook={h} labels={labels} onEdit={() => setEditing(h)} />)
           ) : (
             <EmptyState icon={Megaphone} title="No destinations">
               Add a Discord channel webhook.
@@ -343,7 +343,7 @@ export function AlertsPage() {
         wide
       >
         {data && editing !== null ? (
-          <WebhookForm
+          <DestinationForm
             key={editing === 'new' ? 'new' : editing.id}
             prefix={prefix}
             list={data}
