@@ -13,7 +13,7 @@ import pytest
 import sqlalchemy as sa
 
 ROOT = Path(__file__).resolve().parent.parent
-REVISION = "cd5b737f15ca"
+REVISION = "a99eddf1ca19"
 
 
 def _script():

@@ -99,7 +99,7 @@ stop_postgres() {
 # One pg_dump -Fc file, then the oldest ones past PG_BACKUP_KEEP (default 14) go
 backup_postgres() {
   local file
-  mkdir -p -m 700 "$BACKUPS"
+  mkdir -p "$BACKUPS" && chmod 700 "$BACKUPS"
   file="$BACKUPS/platform-$(date -u +%Y%m%d-%H%M%S).dump"
   if (umask 077 && as_postgres "$PG_BIN/pg_dump" -h "$PG_SOCKET" -Fc platform > "$file.tmp"); then
     mv "$file.tmp" "$file"

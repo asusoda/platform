@@ -186,7 +186,8 @@ def main(argv: list[str] | None = None) -> int:
         if broken:
             print("These SQLite rows point at a row that does not exist. Nothing was copied. Delete them, then copy:")
             for table, rowid, parent in broken:
-                print(f"  {table} rowid {rowid} (missing {parent} row): DELETE FROM {table} WHERE rowid = {rowid};")
+                hint = f"DELETE FROM {table} WHERE rowid = {rowid};"  # nosec B608 - printed for the operator, never run
+                print(f"  {table} rowid {rowid} (missing {parent} row): {hint}")
             return 3
         copy(source, target, source_meta, target_meta)
     if verify(source, target, source_meta, target_meta):

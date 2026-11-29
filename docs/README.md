@@ -13,7 +13,7 @@ Platform is shared infrastructure for student orgs. One deployment serves many o
 | [Integrations](./integrations.md) | Connect Notion, Google, GitHub, RunPod; add an integration |
 | [API contract](./api-contract.md) | Change a route that a live client uses |
 | [Writing a module](./writing-a-module.md) | Add a module and register it |
-| [Operations](./operations.md) | Deploy, roll back, move to Postgres, turn off routes |
+| [Operations](./operations.md) | Deploy, back up the database, roll back, move a SQLite server to Postgres, turn off routes |
 | [Frontends](./frontends.md) | Work on the dashboard and the member store (`dashboard/`) |
 | [Alerts](./alerts.md) | Send org events and feeds to Discord destinations; add an event |
 | [Limits](./limits.md) | Read and change what each org may use; add a limit to a module |

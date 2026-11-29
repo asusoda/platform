@@ -3,7 +3,7 @@ name: check
 description: Run the repo's gate (make ci and bandit, plus the site build when docs or site/ changed) and fix what it reports. Use before every commit and after any code change.
 ---
 
-Run from the repo root:
+Run from the repo root. `make ci` needs the local Postgres that `.agents/setup` starts, at `TEST_DATABASE_URL` (default `postgresql://platform@127.0.0.1:5432/platform_test`). pytest stops at once with a message when it cannot reach it.
 
 ```bash
 make ci                                    # ruff lint, ruff format check, ty, import-linter, pytest, alembic drift check
