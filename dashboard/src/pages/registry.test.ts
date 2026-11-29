@@ -38,6 +38,28 @@ function switchKeys(): string[] {
   return [...modules, ...subs];
 }
 
+// The test file of each org page, by its path. A new page needs its test, and a line here.
+const PAGE_TESTS: Record<string, string> = {
+  '': 'overview.test.tsx',
+  explore: 'explore/explore.test.tsx',
+  'explore/:module': 'explore/module.test.tsx',
+  points: 'points/points.test.tsx',
+  store: 'store/store.test.tsx',
+  knowledge: 'knowledge/knowledge.test.tsx',
+  'knowledge/sources/*': 'knowledge/knowledge.test.tsx',
+  'job-alerts': 'feeds.test.tsx',
+  hackathons: 'feeds.test.tsx',
+  calendar: 'calendar.test.tsx',
+  uptime: 'uptime.test.tsx',
+  leetcode: 'leetcode.test.tsx',
+  godfather: 'godfather/pods.test.tsx',
+  hosting: 'hosting/hosting.test.tsx',
+  alerts: 'alerts.test.tsx',
+  connections: 'connections.test.tsx',
+  activity: 'activity/activity.test.tsx',
+  settings: 'settings/settings.test.tsx',
+};
+
 const entries = [...PAGES.map((p) => ({ space: 'org', ...p })), ...ADMIN_PAGES.map((p) => ({ space: 'admin', ...p }))];
 
 describe('page registry', () => {
@@ -60,6 +82,12 @@ describe('page registry', () => {
     for (const page of PAGES) {
       for (const module of [page.module ?? []].flat()) expect(keys, page.path).toContain(module);
     }
+  });
+
+  it.each(PAGES.map((p) => [p.path || 'home', p] as const))('%s has a test file', (_, page) => {
+    const file = PAGE_TESTS[page.path];
+    expect(file, `add the test of ${page.path || 'home'} to PAGE_TESTS`).toBeTruthy();
+    expect(existsSync(resolve(__dirname, file)), file).toBe(true);
   });
 
   it('gives each sidebar page one short line of description', () => {

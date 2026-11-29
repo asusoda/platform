@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p scripts",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "screenshots": "vite build && node scripts/screenshots.ts",
     "demo-video": "vite build && node scripts/demo-video.ts",
     "perf": "vite build && node scripts/perf.ts"
@@ -31,6 +32,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "^5.1.0",
     "jsdom": "^31.0.1",
     "playwright": "^1.65.1",
     "tailwindcss": "^4.3.3",

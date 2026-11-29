@@ -1,6 +1,7 @@
 """Pods on an org's RunPod account: officers manage them, members connect with short-lived certificates."""
 
 import datetime
+import functools
 from types import TracebackType
 
 import pytest
@@ -1299,3 +1300,76 @@ def test_put_member_setup_writes_and_removes_the_files():
     assert written == {f"{MEMBER_SETUP_DIR}/repo": "https://github.com/example/workshop.git\n"}
     assert commands[0].startswith(f"mkdir -p {MEMBER_SETUP_DIR} && chmod 700 /workspace/.godfather ")
     assert commands[1] == f"rm -f -- {MEMBER_SETUP_DIR}/script"
+
+
+def _godfather_tool(client, headers, tool, /, **arguments):
+    response = client.post(f"/api/tools/{tool}", json=arguments, headers=headers)
+    assert response.status_code == 200, (tool, response.get_json())
+    return response.get_json()["result"]
+
+
+@pytest.fixture
+def godfather_agent(app, restore_soda_config, clear_tool_rates):
+    from core.db import db_connect
+    from modules.auth import machine_tokens
+
+    db = db_connect.SessionLocal()
+    try:
+        org_id = _soda_id(db)
+        value, _ = machine_tokens.issue(
+            db, organization_id=org_id, name="gf-agent", kind="agent", scopes=["godfather:manage"]
+        )
+    finally:
+        db.close()
+    return {"Authorization": f"Bearer {value}"}
+
+
+def test_the_godfather_tools_manage_pods_sessions_and_settings(client, godfather_agent, runpod):
+    call = functools.partial(_godfather_tool, client, godfather_agent)
+    pod = call("godfather.create_pod", confirm=True, name="workshop", is_public=False)["pod"]
+    assert pod["id"] == "pod1" and pod["created_by"].startswith("agent:gf-agent#")
+    assert [p["id"] for p in call("godfather.pods")["pods"]] == ["pod1"]
+
+    updated = call("godfather.update_pod", pod_id="pod1", allowed_users=[MEMBER_DISCORD_ID])["pod"]
+    assert updated["allowed_users"] == [MEMBER_DISCORD_ID]
+    assert MEMBER_DISCORD_ID in [
+        m["discord_id"] for m in call("godfather.pod_members", pod_id="pod1")["access"]["allowed"]
+    ]
+
+    call("godfather.pod_action", confirm=True, pod_id="pod1", action="stop")
+    assert runpod.pods["pod1"]["status"] == "EXITED"
+
+    session = call(
+        "godfather.add_session",
+        confirm=True,
+        pod_id="pod1",
+        start_at="2099-10-09T00:00:00Z",
+        stop_at="2099-10-09T02:00:00Z",
+    )["session"]
+    assert [s["id"] for s in call("godfather.sessions", pod_id="pod1")["sessions"]] == [session["id"]]
+    assert call("godfather.delete_session", pod_id="pod1", session_id=session["id"]) == {"deleted": session["id"]}
+    assert call("godfather.sessions", pod_id="pod1")["sessions"] == []
+
+    image = "ghcr.io/theaisocietyasu/godfather-base:2.4.0"
+    assert call("godfather.update_settings", pod_image=image)["settings"]["pod_image"] == image
+    assert call("godfather.settings")["settings"]["pod_image"] == image
+    assert call("godfather.update_settings", pod_image=None)["settings"]["pod_image"] is None
+
+
+def test_the_godfather_file_tools_work_on_a_running_pod(client, godfather_agent, pod_fs):
+    sftp, ssh, _ = pod_fs
+    call = functools.partial(_godfather_tool, client, godfather_agent)
+    call("godfather.create_pod", confirm=True, name="workshop")
+    listed = call("godfather.list_files", pod_id="pod1")
+    assert listed["path"] == "/workspace" and [f["name"] for f in listed["files"]] == ["data", "train.py"]
+    assert call("godfather.read_file", pod_id="pod1", path="/workspace/train.py")["content"] == "print('hi')\n"
+    call("godfather.write_file", confirm=True, pod_id="pod1", path="/workspace/a.txt", content="hello")
+    assert sftp.files["/workspace/a.txt"] == b"hello"
+    assert call("godfather.make_folder", pod_id="pod1", path="/workspace/out") == {"path": "/workspace/out"}
+    assert "/workspace/out" in sftp.dirs
+    call("godfather.move_file", pod_id="pod1", old_path="/workspace/a.txt", new_path="/workspace/b.txt")
+    assert "/workspace/b.txt" in sftp.files and "/workspace/a.txt" not in sftp.files
+    assert call("godfather.delete_file", confirm=True, pod_id="pod1", path="/workspace/b.txt") == {
+        "deleted": "/workspace/b.txt"
+    }
+    assert ssh.commands == ["rm -rf -- /workspace/b.txt"]

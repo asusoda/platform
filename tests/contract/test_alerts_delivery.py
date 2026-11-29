@@ -278,3 +278,77 @@ def test_a_rate_limit_waits_once_then_sends(destination, sent):
         assert row.status == "sent"
     finally:
         db.close()
+
+
+def requests_error():
+    import requests
+
+    return requests.ConnectionError("refused")
+
+
+def not_public():
+    from core import net
+
+    return net.NotPublic("10.0.0.5 is private")
+
+
+class _Answer:
+    """A response whose json() raises when body is an exception."""
+
+    def __init__(self, status_code, body=None):
+        self.status_code = status_code
+        self.body = body
+
+    def json(self):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+
+@pytest.mark.parametrize(
+    ("answers", "error"),
+    [
+        ([_Answer(204)], None),
+        ([_Answer(429, {"retry_after": "soon"}), _Answer(204)], None),
+        ([_Answer(429, ValueError()), _Answer(429, {})], "Discord rate limited the message twice (status 429)"),
+        (
+            [_Answer(404, {"message": "Unknown Webhook"})],
+            "Discord refused the message with status 404: Unknown Webhook",
+        ),
+        ([_Answer(500, ValueError("not json"))], "Discord refused the message with status 500"),
+        ([requests_error()], "Could not reach Discord: ConnectionError"),
+        ([not_public()], "The Discord host is not a public address"),
+    ],
+)
+def test_post_reports_each_kind_of_failure(monkeypatch, answers, error):
+    from core import events, net
+    from modules.alerts import delivery
+
+    queue = list(answers)
+
+    def fake_post(url, json, **kwargs):
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(net, "post", fake_post)
+    monkeypatch.setattr(delivery.time, "sleep", lambda seconds: None)
+    assert delivery.post("discord", "https://discord.com/api/webhooks/1/x", events.Message(title="Hi")) == error
+
+
+def test_post_refuses_an_unknown_kind():
+    from core import events
+    from modules.alerts import delivery
+
+    assert delivery.post("pager", "https://example.org", events.Message(title="Hi")) == "Unknown destination kind pager"
+
+
+def test_a_destination_that_cannot_be_read_has_no_target(monkeypatch):
+    from core import secrets
+    from modules.alerts import delivery
+    from modules.alerts.models import Destination
+
+    monkeypatch.setattr(secrets, "decrypt", lambda value: None)
+    row = Destination(id=1, organization_id=1, kind="discord", url_ciphertext="x")
+    assert delivery.target_of(row) is None

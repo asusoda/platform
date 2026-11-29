@@ -21,7 +21,6 @@ TEST_HOME = Path(tempfile.mkdtemp(prefix="platform-tests-"))
 atexit.register(shutil.rmtree, TEST_HOME, ignore_errors=True)
 
 sys.path.insert(0, str(REPO_ROOT))
-os.chdir(TEST_HOME)
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or DEFAULT_URL
 os.environ.setdefault("IS_PROD", "false")
 # A periodic job would change rows between the steps of a test
@@ -29,8 +28,13 @@ os.environ["JOBS_PERIODIC"] = "false"
 
 
 def pytest_configure(config):
-    """Stop with a clear message when the test database is not reachable."""
+    """Move to the temporary directory, and stop with a clear message when the test database is not reachable.
+
+    The move waits until here so that pytest finds testpaths from the directory it started in.
+    """
     import sqlalchemy as sa
+
+    os.chdir(TEST_HOME)
 
     engine = sa.create_engine(os.environ["DATABASE_URL"])
     try:

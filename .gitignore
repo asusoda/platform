@@ -9,6 +9,7 @@ venv/
 .ruff_cache/
 .import_linter_cache/
 .coverage
+coverage.xml
 htmlcov/
 
 # Node: builds and caches. dashboard/ and site/ keep package-lock.json
