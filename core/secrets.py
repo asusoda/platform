@@ -15,6 +15,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstr
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base
+from core.errors import ServiceError
 from core.log import get_logger
 
 logger = get_logger("secrets")
@@ -25,7 +26,7 @@ KNOWN: dict[str, str] = {}
 PREFIXES: dict[str, str] = {}
 
 
-class SecretsError(ValueError):
+class SecretsError(ServiceError, ValueError):
     pass
 
 

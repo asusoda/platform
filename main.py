@@ -14,6 +14,7 @@ from core.config import config
 from core.http.audit_hook import register_audit
 from core.http.cached import register_cache_invalidation
 from core.http.request_log import register_request_logging
+from core.http.responses import register_error_responses
 from core.integrations.discord import DiscordDirectory
 from core.log import get_logger, init_sentry
 from modules.auth.tokens import token_manager
@@ -111,6 +112,8 @@ def health():
 
 
 register_request_logging(app, token_manager)
+
+register_error_responses(app)
 
 register_audit(app, token_manager)
 
