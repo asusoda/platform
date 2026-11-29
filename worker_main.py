@@ -1,10 +1,14 @@
-"""Run the background job worker (Postgres only).
+"""Run the background job worker.
 
 Runs every job modules declare in their jobs.py, including periodic ones, with retries and run
-history in the procrastinate_jobs table. On SQLite there is no queue and the API runs jobs
-itself, so this exits.
+history in the procrastinate_jobs table. One process runs two worker loops: the default queue with
+WORKER_CONCURRENCY jobs at a time, and the heavy queue with WORKER_HEAVY_CONCURRENCY, so long
+crawls cannot take every slot from the light jobs. SIGTERM and SIGINT stop both loops and let the
+running jobs end.
 """
 
+import asyncio
+import signal
 import sys
 
 from core import jobs
@@ -16,17 +20,42 @@ from modules.manifest import load_jobs
 logger = get_logger(__name__)
 
 
+async def run(concurrency: dict[str, int]) -> None:
+    app = jobs.procrastinate_app()
+    async with app.open_async():
+        workers = [
+            asyncio.create_task(
+                app.run_worker_async(queues=[queue], concurrency=slots, name=queue, install_signal_handlers=False),
+                name=f"worker-{queue}",
+            )
+            for queue, slots in concurrency.items()
+        ]
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, lambda: [worker.cancel() for worker in workers])
+        results = await asyncio.gather(*workers, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                raise result
+    logger.info("job worker stopped")
+
+
 def main() -> int:
     init_sentry(config.SENTRY, "worker")
     error_alerts.setup("worker")
-    if jobs.queue_backend() != "procrastinate":
-        logger.error("The job worker needs Postgres (DATABASE_URL=postgresql://...); on SQLite the API runs jobs")
+    try:
+        concurrency = jobs.worker_concurrency()
+    except ValueError as e:
+        logger.error("job worker not started: %s", e)
         return 1
     load_jobs()
-    app = jobs.procrastinate_app()
-    logger.info("Starting job worker jobs=%s", ",".join(sorted(jobs.JOBS)))
-    with app.open():
-        app.run_worker(install_signal_handlers=True)
+    logger.info(
+        "Starting job worker concurrency=%s heavy_concurrency=%s jobs=%s",
+        concurrency[jobs.DEFAULT_QUEUE],
+        concurrency[jobs.HEAVY_QUEUE],
+        ",".join(sorted(jobs.JOBS)),
+    )
+    asyncio.run(run(concurrency))
     return 0
 
 

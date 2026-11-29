@@ -1,17 +1,13 @@
-"""Jobs run inline on SQLite and through the Procrastinate queue on Postgres."""
+"""Jobs go through the Procrastinate queue: heavy jobs take a per-org lock, and periodic jobs pass the module gate."""
 
 import io
 import threading
+import time
 
 import pytest
+from sqlalchemy.orm.attributes import flag_modified
 
-from tests.contract.conftest import MEMBER_EMAIL
-
-
-def _wait_for_jobs():
-    for thread in threading.enumerate():
-        if thread.name.startswith("job-") and thread.name != "job-scheduler":
-            thread.join(timeout=10)
+from tests.contract.conftest import MEMBER_EMAIL, run_queued_jobs
 
 
 def test_modules_register_their_jobs(app):
@@ -20,20 +16,16 @@ def test_modules_register_their_jobs(app):
     assert jobs.JOBS["auth.cleanup_tokens"].cron == "0 * * * *"
     assert jobs.JOBS["points.import_event_csv"].cron is None
     assert "calendar.sync_all" in jobs.JOBS
-
-
-def test_inline_defer_runs_the_job():
-    from core import jobs
-
-    seen = []
-    jobs.job("test.inline")(lambda value: seen.append(value))
-    try:
-        thread = jobs.defer("test.inline", value=3)
-        assert thread is not None
-        thread.join(timeout=5)
-    finally:
-        jobs.JOBS.pop("test.inline")
-    assert seen == [3]
+    heavy = {name for name, entry in jobs.JOBS.items() if entry.heavy}
+    assert heavy == {
+        "knowledge.crawl_org",
+        "knowledge.crawl_source",
+        "knowledge.reindex",
+        "knowledge.reembed",
+        "hosting.check_org_deployments",
+    }
+    assert jobs.JOBS["leetcode.post_daily"].module == "bot.leetcode"
+    assert jobs.JOBS["uptime.prune"].always
 
 
 def _csv_points():
@@ -51,7 +43,7 @@ def _csv_points():
         db.close()
 
 
-def test_csv_upload_awards_points_through_a_job(client, officer_headers):
+def test_csv_upload_awards_points_through_a_job(client, officer_headers, run_jobs):
     csv_body = f"First Name,Last Name,Email,Checked-In Date\nAlice,A,{MEMBER_EMAIL},2026-10-01\n"
     response = client.post(
         "/api/points/soda/uploadEventCSV",
@@ -60,94 +52,170 @@ def test_csv_upload_awards_points_through_a_job(client, officer_headers):
         content_type="multipart/form-data",
     )
     assert response.status_code == 202, response.get_data(as_text=True)
-    _wait_for_jobs()
+    assert _csv_points() == 0
+    run_jobs()
     assert _csv_points() == 4
 
 
-@pytest.fixture
-def procrastinate_backend(monkeypatch):
-    from core.db import db_connect
-
-    if db_connect.engine.dialect.name != "postgresql":
-        pytest.skip("Procrastinate needs Postgres (set TEST_DATABASE_URL)")
+def test_queued_job_runs_in_the_worker(app, run_jobs):
     from core import jobs
 
-    monkeypatch.setenv("JOBS_BACKEND", "procrastinate")
-    monkeypatch.setattr(jobs, "_app", None)
-    monkeypatch.setattr(jobs, "_app_open", False)
-    yield jobs
-    if jobs._app is not None:
-        jobs._app.close()
-
-
-def test_queued_job_runs_in_the_worker(procrastinate_backend):
-    jobs = procrastinate_backend
     seen = []
     jobs.job("test.queued", retry=1)(lambda value: seen.append(value))
     try:
-        app = jobs.procrastinate_app()
-        jobs._open_app()
-        app.schema_manager.apply_schema()
-        jobs.defer("test.queued", value=7)
-        app.run_worker(wait=False, install_signal_handlers=False, listen_notify=False)
+        assert jobs.defer("test.queued", value=7) is None
+        assert seen == []
+        run_jobs()
     finally:
         jobs.JOBS.pop("test.queued")
     assert seen == [7]
 
 
-def test_periodic_jobs_do_not_wait_for_each_other():
-    from datetime import UTC, datetime, timedelta
+@pytest.fixture
+def uptime_off_everywhere(app):
+    """Every org has uptime off. The old configs come back after the test."""
+    from core.db import db_connect
+    from modules.organizations.models import Organization
 
+    db = db_connect.SessionLocal()
+    saved = {}
+    for org in db.query(Organization).all():
+        saved[org.id] = org.config
+        modules = dict((org.config or {}).get("modules") or {}) | {"uptime": False}
+        org.config = dict(org.config or {}) | {"modules": modules}
+        flag_modified(org, "config")
+    db.commit()
+
+    def turn_on(prefix: str) -> None:
+        org = db.query(Organization).filter_by(prefix=prefix).one()
+        config = dict(org.config or {})
+        org.config = config | {"modules": dict(config.get("modules") or {}) | {"uptime": True}}
+        flag_modified(org, "config")
+        db.commit()
+
+    yield turn_on
+    for org in db.query(Organization).all():
+        org.config = saved[org.id]
+        flag_modified(org, "config")
+    db.commit()
+    db.close()
+
+
+def _periodic(name: str, **options):
+    """Register a periodic test job that records its runs, and return the runs and the job's task."""
     from core import jobs
 
-    release = threading.Event()
-    fast_ran = threading.Event()
-    slow_runs = []
+    runs: list[int] = []
+    jobs.job(name, cron="* * * * *", audit=False, **options)(lambda: runs.append(1))
+    return runs, jobs.JOBS[name].task
 
-    def slow():
-        slow_runs.append(1)
-        release.wait(timeout=10)
 
-    slow_entry = jobs.Job(name="test.slow", func=slow, cron="* * * * *", retry=0, audit=False)
-    fast_entry = jobs.Job(name="test.fast", func=fast_ran.set, cron="* * * * *", retry=0, audit=False)
-    periodic = [(slow_entry, "* * * * *"), (fast_entry, "* * * * *")]
-    past = datetime.now(UTC) - timedelta(minutes=1)
-    due = {"test.slow": past, "test.fast": past}
-    active: dict[str, threading.Thread] = {}
+def test_a_periodic_job_runs_only_while_an_org_has_its_module_on(uptime_off_everywhere):
+    from core import jobs
+
+    runs, task = _periodic("uptime.test_gate")
+    core_runs, core_task = _periodic("audit.test_gate")
+    always_runs, always_task = _periodic("uptime.test_always", always=True)
     try:
-        jobs._start_due(periodic, due, active)
-        assert fast_ran.wait(timeout=5)
-        # The slow job is due again while its first run still runs; no second run starts
-        due["test.slow"] = past
-        jobs._start_due(periodic, due, active)
-        assert len(slow_runs) == 1
+        for each in (task, core_task, always_task):
+            each(timestamp=0)
+        assert runs == []  # no org has uptime on
+        assert core_runs == [1]  # a Core module is always on
+        assert always_runs == [1]
+        uptime_off_everywhere("soda")
+        task(timestamp=0)
+        assert runs == [1]
     finally:
-        release.set()
-        for thread in active.values():
-            thread.join(timeout=10)
+        for name in ("uptime.test_gate", "audit.test_gate", "uptime.test_always"):
+            jobs.JOBS.pop(name)
 
 
-def test_scheduler_starts_when_the_api_serves_not_on_import(tmp_path):
-    import os
-    import subprocess  # nosec B404 - runs this repo's Python in a child process
-    import sys
-    from pathlib import Path
+def test_heavy_jobs_of_one_org_run_one_at_a_time_and_other_orgs_go_on(app):
+    from core import jobs
 
-    root = Path(__file__).resolve().parents[2]
-    script = (
-        "import sys, threading\n"
-        f"sys.path.insert(0, {str(root)!r})\n"
-        "import main\n"
-        "names = lambda: [t.name for t in threading.enumerate()]\n"
-        "print('import', 'job-scheduler' in names())\n"
-        "main.app.test_client().get('/health')\n"
-        "print('serve', 'job-scheduler' in names())\n"
-    )
-    env = {**os.environ, "JOBS_SCHEDULER": "true", "JOBS_BACKEND": "inline"}
-    env["DATABASE_URL"] = f"sqlite:///{tmp_path / 'user.db'}"
-    result = subprocess.run(  # nosec B603 - fixed arguments, no user input
-        [sys.executable, "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120
-    )
-    assert result.returncode == 0, result.stderr
-    assert "import False" in result.stdout
-    assert "serve True" in result.stdout
+    spans: list[tuple[int | None, float, float]] = []
+    lock = threading.Lock()
+
+    def heavy(org_id: int | None, n: int) -> None:
+        start = time.monotonic()
+        time.sleep(0.5)
+        with lock:
+            spans.append((org_id, start, time.monotonic()))
+
+    jobs.job("test.heavy", heavy=True, audit=False)(heavy)
+    try:
+        jobs.defer("test.heavy", org_id=1, n=1)
+        jobs.defer("test.heavy", org_id=1, n=2)
+        jobs.defer("test.heavy", org_id=2, n=1)
+        jobs.defer("test.heavy", org_id=None, n=1)
+        run_queued_jobs(concurrency=4)
+    finally:
+        jobs.JOBS.pop("test.heavy")
+
+    assert sorted(org for org, _, _ in spans if org is not None) == [1, 1, 2]
+    (a_start, a_end), (b_start, b_end) = sorted((s, e) for org, s, e in spans if org == 1)
+    assert b_start >= a_end  # the second job of org 1 waited for the first
+    others = [(s, e) for org, s, e in spans if org != 1]
+    assert len(others) == 2 and all(s < a_end and e > a_start for s, e in others)  # org 2 and shared ran meanwhile
+
+
+def test_heavy_jobs_use_the_heavy_queue_and_an_org_lock(app):
+    from sqlalchemy import text
+
+    from core import jobs
+    from core.db import db_connect
+
+    jobs.job("test.heavy_row", heavy=True, audit=False)(lambda org_id: None)
+    try:
+        jobs.defer("test.heavy_row", org_id=5)
+        jobs.defer("test.heavy_row", org_id=None)
+    finally:
+        jobs.JOBS.pop("test.heavy_row")
+    with db_connect.engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT queue_name, lock FROM procrastinate_jobs WHERE task_name = 'test.heavy_row' ORDER BY id")
+        ).all()
+    assert [tuple(row) for row in rows] == [("heavy", "org:5"), ("heavy", "org:shared")]
+
+
+@pytest.mark.parametrize(
+    ("env", "value"),
+    [({}, {"default": 4, "heavy": 2}), ({"WORKER_CONCURRENCY": "8", "WORKER_HEAVY_CONCURRENCY": "1"}, None)],
+)
+def test_worker_concurrency_comes_from_the_environment(monkeypatch, env, value):
+    from core import jobs
+
+    monkeypatch.delenv("WORKER_CONCURRENCY", raising=False)
+    monkeypatch.delenv("WORKER_HEAVY_CONCURRENCY", raising=False)
+    for key, raw in env.items():
+        monkeypatch.setenv(key, raw)
+    assert jobs.worker_concurrency() == (value or {"default": 8, "heavy": 1})
+
+
+@pytest.mark.parametrize("raw", ["0", "-2", "many"])
+def test_worker_concurrency_below_one_is_refused(monkeypatch, raw):
+    import worker_main
+    from core import jobs
+
+    monkeypatch.setenv("WORKER_CONCURRENCY", raw)
+    with pytest.raises(ValueError, match="WORKER_CONCURRENCY"):
+        jobs.worker_concurrency()
+    assert worker_main.main() == 1
+
+
+def test_running_lists_the_jobs_that_run_now(app):
+    from sqlalchemy import text
+
+    from core import jobs
+    from core.db import db_connect
+
+    jobs.job("test.running", audit=False)(lambda org_id: None)
+    try:
+        jobs.defer("test.running", org_id=3)
+    finally:
+        jobs.JOBS.pop("test.running")
+    with db_connect.engine.begin() as conn:
+        conn.execute(text("UPDATE procrastinate_jobs SET status = 'doing' WHERE task_name = 'test.running'"))
+    with db_connect.SessionLocal() as db:
+        assert {"name": "test.running", "org_id": 3, "count": 1} in jobs.running(db)
+        assert jobs.queue_counts(db).get("doing", 0) >= 1

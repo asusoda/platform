@@ -9,7 +9,7 @@ import datetime
 import hashlib
 import os
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from sqlalchemy import or_, select
 
@@ -216,13 +216,22 @@ def index_text(
     return {"key": source.key, "changed": True, "chunks": len(rows)}
 
 
+# An org id, None for the sources of shared submodules, or "all" for every source
+Owner = int | None | Literal["all"]
+
+
 def due(
-    db, now: datetime.datetime | None = None, limit: int = 20, skip: set[int] | None = None
+    db,
+    now: datetime.datetime | None = None,
+    limit: int = 20,
+    skip: set[int] | None = None,
+    only: Owner = "all",
 ) -> list[KnowledgeSource]:
     """Enabled crawled sources whose schedule has come round, never-tried ones first, of orgs not in skip.
 
     A shared submodule's sources are due only while an org subscribes to it. The batch takes one source of
-    each org, and of each submodule, in turn, so one with many due sources does not fill it.
+    each org, and of each submodule, in turn, so one with many due sources does not fill it. only limits the
+    sources to one org, or to the shared submodules when it is None.
     """
     now = now or utcnow()
     query = (
@@ -236,6 +245,10 @@ def due(
             )
         )
     )
+    if only is None:
+        query = query.filter(KnowledgeSource.organization_id.is_(None))
+    elif only != "all":
+        query = query.filter(KnowledgeSource.organization_id == only)
     skip = {org_id for org_id in skip or () if org_id is not None}  # NOT IN with a NULL matches no row
     if skip:
         query = query.filter(
@@ -259,19 +272,36 @@ def due(
     return batch
 
 
-def crawl_due(db, embedder_for: Callable[[int | None], Embedder | None], now: datetime.datetime | None = None) -> dict:
-    """Crawl every due source with its org's embedder, one host at a time per KNOWLEDGE_CRAWL_GAP_SECONDS. Commits.
-
-    embedder_for(None) gives the embedder of a shared submodule's sources: the deployment's.
-    """
-    pacer = fetch.HostPacer(_setting("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
-    results = []
-    off = {
+def _orgs_off(db) -> set[int]:
+    """The orgs whose sources are not crawled: inactive, or with knowledge off."""
+    return {
         cast(int, o.id)
         for o in db.query(Organization).all()
         if not o.is_active or not organizations.module_enabled(o, "knowledge")
     }
-    for source in due(db, now, limit=_setting("KNOWLEDGE_CRAWL_BATCH", 20), skip=off):
+
+
+def due_owners(db, now: datetime.datetime | None = None) -> list[int | None]:
+    """The orgs with a due source, and None when a shared submodule has one. knowledge.crawl_due queues one
+    knowledge.crawl_org job for each."""
+    owners = {source.organization_id for source in due(db, now, limit=10**6, skip=_orgs_off(db))}
+    return sorted(owners, key=lambda owner: (owner is not None, owner or 0))
+
+
+def crawl_due(
+    db,
+    embedder_for: Callable[[int | None], Embedder | None],
+    now: datetime.datetime | None = None,
+    only: Owner = "all",
+) -> dict:
+    """Crawl every due source with its org's embedder, one host at a time per KNOWLEDGE_CRAWL_GAP_SECONDS. Commits.
+
+    embedder_for(None) gives the embedder of a shared submodule's sources: the deployment's. only limits the run
+    to one org, or to the shared submodules when it is None.
+    """
+    pacer = fetch.HostPacer(_setting("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
+    results = []
+    for source in due(db, now, limit=_setting("KNOWLEDGE_CRAWL_BATCH", 20), skip=_orgs_off(db), only=only):
         started = runs.Timer()
         try:
             results.append(crawl(db, source, embedder_for(source.organization_id), pacer=pacer))

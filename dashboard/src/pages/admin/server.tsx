@@ -18,13 +18,11 @@ export function useServerHealth() {
   });
 }
 
-// The jobs line: the count of each status, or the backend when the queue is in each process.
+// The jobs line: the count of each status in the queue.
 export const queueText = (s: ServerHealth) =>
-  s.jobs.queue
-    ? Object.entries(s.jobs.queue)
-        .map(([status, n]) => `${n} ${status}`)
-        .join(', ') || 'Queue empty'
-    : `${s.jobs.backend}, in each process`;
+  Object.entries(s.jobs.queue)
+    .map(([status, n]) => `${n} ${status}`)
+    .join(', ') || 'Queue empty';
 
 // One line of a facts list: an icon and label on the left, the value on the right.
 export function Fact({ label, icon: Icon, children }: { label: string; icon: ComponentType<{ className?: string }>; children: ReactNode }) {

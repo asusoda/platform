@@ -21,8 +21,8 @@ def test_loader_maps_every_model_in_a_new_process(loader):
     assert result.returncode == 0, result.stderr[-2000:]
 
 
-# Each process starts its own way. Each one must load every job and the events.deliver handler, because on the
-# inline queue a job runs in the process that queued it.
+# Each process starts its own way. Each one must load every job and the events.deliver handler, because defer()
+# queues a job by its registered name.
 STARTS = {
     "bot": "import bot_main\nbot_main.main()\n",
     "mcp": "import mcp_main, uvicorn\nuvicorn.run = lambda *args, **kwargs: None\nmcp_main.main()\n",
@@ -42,9 +42,7 @@ def test_each_process_registers_every_job_and_the_event_handler(process, tmp_pat
     )
     env = {
         **os.environ,
-        "DATABASE_URL": f"sqlite:///{tmp_path / 'start.db'}",
-        "JOBS_BACKEND": "inline",
-        "JOBS_SCHEDULER": "false",
+        "JOBS_PERIODIC": "false",
         "BOT_TOKEN": "",
         "RUN_BOT_IN_API": "false",
         "PYTHONPATH": str(ROOT),

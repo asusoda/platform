@@ -9,6 +9,7 @@ import pytest
 
 from core import events
 from core.db import db_connect
+from tests.contract.conftest import run_queued_jobs
 
 URL = "https://discord.com/api/webhooks/3333333333/e2e-TOKEN"
 LONG = "x" * 5000
@@ -39,9 +40,8 @@ def _job_failed(org_id: int) -> None:
 
     jobs.job("test.e2e_fails")(fails)
     try:
-        thread = jobs.defer("test.e2e_fails", org_prefix="ais")
-        assert thread is not None
-        thread.join(timeout=10)
+        jobs.defer("test.e2e_fails", org_prefix="ais")
+        run_queued_jobs()
     finally:
         jobs.JOBS.pop("test.e2e_fails")
 

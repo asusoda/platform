@@ -227,14 +227,11 @@ def _content_hash(rows: list[dict]) -> str:
 
 
 def _drop_versions(db, source_id: Any, keep: Any = None) -> None:
-    """Delete a source's versions and their chunks, except `keep`. Explicit, since SQLite may not cascade."""
-    versions = db.query(KnowledgeVersion.id).filter(KnowledgeVersion.source_id == source_id)
+    """Delete a source's versions, except `keep`. The foreign key deletes their chunks."""
+    versions = db.query(KnowledgeVersion).filter(KnowledgeVersion.source_id == source_id)
     if keep is not None:
         versions = versions.filter(KnowledgeVersion.id != keep)
-    ids = [row[0] for row in versions.all()]
-    if ids:
-        db.query(KnowledgeChunk).filter(KnowledgeChunk.version_id.in_(ids)).delete(synchronize_session=False)
-        db.query(KnowledgeVersion).filter(KnowledgeVersion.id.in_(ids)).delete(synchronize_session=False)
+    versions.delete(synchronize_session=False)
 
 
 def put_source(db, org_id: int, org_prefix: str, key: str, data: dict, embedder: Embedder | None) -> dict:

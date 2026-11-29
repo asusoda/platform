@@ -50,14 +50,13 @@ def test_reads_and_refused_writes_are_not_recorded(client, officer_headers, soda
     assert entries() == []
 
 
-def test_job_runs_are_recorded(entries):
+def test_job_runs_are_recorded(entries, run_jobs):
     from core import jobs
 
     jobs.job("test.audited")(lambda org_prefix, blob: None)
     try:
-        thread = jobs.defer("test.audited", org_prefix="soda", blob="x" * 500)
-        assert thread is not None
-        thread.join(timeout=5)
+        jobs.defer("test.audited", org_prefix="soda", blob="x" * 500)
+        run_jobs()
     finally:
         jobs.JOBS.pop("test.audited")
     [entry] = entries()

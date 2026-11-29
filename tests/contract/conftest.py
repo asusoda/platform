@@ -174,6 +174,57 @@ def fake_registry(reference):
     return image.ImageInfo(image.parse(reference).pinned(digest), digest, POD_IMAGES[reference])
 
 
+def run_queued_jobs(concurrency: int = 1) -> None:
+    """Run every queued job on both queues in this process, as the worker does, until none is due.
+
+    A worker with wait=False stops when it finds no job it can take, also while a job waits for the lock of a
+    running one, so this starts it again until the queue has no due job.
+    """
+    from sqlalchemy import text
+
+    from core import jobs
+    from core.db import db_connect
+
+    due = text(
+        "SELECT count(*) FROM procrastinate_jobs WHERE status = 'todo' AND coalesce(scheduled_at, now()) <= now()"
+    )
+    for _ in range(20):
+        jobs.procrastinate_app().run_worker(
+            queues=[jobs.DEFAULT_QUEUE, jobs.HEAVY_QUEUE],
+            concurrency=concurrency,
+            wait=False,
+            install_signal_handlers=False,
+            listen_notify=False,
+        )
+        with db_connect.engine.connect() as conn:
+            if not conn.execute(due).scalar():
+                return
+    raise AssertionError("Jobs are still queued after 20 worker runs")
+
+
+def clear_queue() -> None:
+    from sqlalchemy import text
+
+    from core.db import db_connect
+
+    with db_connect.engine.begin() as conn:
+        conn.execute(text("DELETE FROM procrastinate_jobs"))
+
+
+@pytest.fixture
+def run_jobs(app):
+    """A function that runs the queued jobs, for a test that checks what a job did."""
+    return run_queued_jobs
+
+
+@pytest.fixture(autouse=True)
+def empty_queue(app):
+    """Each test starts and ends with no queued jobs, so one test's jobs never run in another."""
+    clear_queue()
+    yield
+    clear_queue()
+
+
 @pytest.fixture(autouse=True)
 def stubs(app, monkeypatch):
     """Replace Clerk, Notion and the image registry with local stand-ins so no test reaches the network.
@@ -275,7 +326,7 @@ class Sent(list):
     """Messages posted to destinations, as (url, payload). status is the status code the next post gets.
 
     statuses, when set, gives the status of each next post in turn. A body that Discord would refuse gets 400.
-    Each events.deliver job runs in a thread, as on the inline queue; reading the list waits for those jobs first.
+    Reading the list runs the queued jobs first, so each events.deliver job has posted.
     """
 
     status = 204
@@ -285,12 +336,10 @@ class Sent(list):
         self.statuses: list[int] = []
         self.refused: list[list[str]] = []
         self.kwargs: list[dict] = []
-        self.jobs: list = []
 
     def wait(self) -> "Sent":
-        """Wait for every queued events.deliver job to end."""
-        while self.jobs:
-            self.jobs.pop(0).join(timeout=30)
+        """Run every queued job, so each events.deliver job has posted."""
+        run_queued_jobs()
         return self
 
     def __len__(self) -> int:
@@ -315,7 +364,7 @@ def sent(app, monkeypatch):
     """Posts to destinations, with events delivered in the test thread. Removes destinations and the log after."""
     from cryptography.fernet import Fernet
 
-    from core import events, jobs, limits, net
+    from core import limits, net
     from core.db import db_connect
     from modules.alerts.models import Delivery, Destination
 
@@ -331,16 +380,7 @@ def sent(app, monkeypatch):
         status = posts.statuses.pop(0) if posts.statuses else posts.status
         return WebhookResponse(status, {"retry_after": 0} if status == 429 else None)
 
-    real_defer = jobs.defer
-
-    def defer(name, **kwargs):
-        thread = real_defer(name, **kwargs)
-        if name == events.DELIVER_JOB and thread is not None:
-            posts.jobs.append(thread)
-        return thread
-
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
-    monkeypatch.setattr(jobs, "defer", defer)
     monkeypatch.setattr(net, "post", post)
     monkeypatch.setattr(net, "check_public", lambda url: None)
     yield posts
@@ -386,28 +426,3 @@ def clean_submodules(app):
         flag_modified(org, "config")
     db.commit()
     db.close()
-
-
-@pytest.fixture(params=["sqlite", "postgresql"])
-def database_url(request, tmp_path):
-    """An empty database for a migration test: SQLite, then Postgres when TEST_DATABASE_URL is a Postgres URL."""
-    import sqlalchemy as sa
-
-    from tests.contract.migrations import postgres_url
-
-    if request.param == "sqlite":
-        yield f"sqlite:///{tmp_path / 'migration.db'}"
-        return
-    server = postgres_url()
-    if server is None:
-        pytest.skip("TEST_DATABASE_URL is not a Postgres URL")
-    name = f"migration_{uuid.uuid4().hex[:12]}"
-    admin = sa.create_engine(server, isolation_level="AUTOCOMMIT")
-    with admin.connect() as conn:
-        conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
-    try:
-        yield sa.engine.make_url(server).set(database=name).render_as_string(hide_password=False)
-    finally:
-        with admin.connect() as conn:
-            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-        admin.dispose()

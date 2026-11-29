@@ -36,7 +36,8 @@ class Config:
             # <ACCOUNTS_BASE_URL>/mcp. Set it when the MCP server has its own host
             self.MCP_PUBLIC_URL = os.environ.get("MCP_PUBLIC_URL", "").strip().rstrip("/")
 
-            self.DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./data/user.db")
+            # Required: a postgresql:// URL. core/db/session.py refuses any other value
+            self.DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
             self.BOT_TOKEN = os.environ.get("BOT_TOKEN")
 

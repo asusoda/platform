@@ -1,7 +1,6 @@
 """CSV imports of event check-ins: a run row with progress, counts and the error of each failed row."""
 
 import io
-import threading
 
 import pytest
 
@@ -9,12 +8,6 @@ from tests.contract.conftest import MEMBER_EMAIL
 
 UPLOAD = "/api/points/soda/uploadEventCSV"
 EVENT = "Import check"
-
-
-def _wait_for_jobs():
-    for thread in threading.enumerate():
-        if thread.name.startswith("job-") and thread.name != "job-scheduler":
-            thread.join(timeout=10)
 
 
 @pytest.fixture
@@ -43,13 +36,13 @@ CSV = (
 )
 
 
-def test_an_upload_returns_a_run_that_ends_with_counts_and_row_errors(client, officer_headers, cleanup):
+def test_an_upload_returns_a_run_that_ends_with_counts_and_row_errors(client, officer_headers, cleanup, run_jobs):
     response = _upload(client, officer_headers, CSV)
     assert response.status_code == 202
     body = response.get_json()
     assert body["message"] == "File is being processed in the background."
     import_id = body["import_id"]
-    _wait_for_jobs()
+    run_jobs()
 
     run = client.get(f"/api/points/soda/imports/{import_id}", headers=officer_headers).get_json()
     assert run["status"] == "done"
@@ -87,19 +80,13 @@ def test_a_run_of_another_org_is_not_found(client, officer_headers, cleanup):
     assert client.get(f"/api/points/ais/imports/{run_id}", headers=officer_headers).status_code == 200
 
 
-def test_a_run_cannot_be_queued_twice(app, monkeypatch):
+def test_a_run_cannot_be_queued_twice(app):
     from core import jobs
 
-    monkeypatch.setattr(jobs, "_running", {"points.import_event_csv:import_id=99"})
+    args = {"file_content": "", "event_name": EVENT, "event_points": 1, "org_prefix": "soda", "import_id": 99}
+    jobs.defer("points.import_event_csv", **args)
     with pytest.raises(jobs.JobBusy):
-        jobs.defer(
-            "points.import_event_csv",
-            file_content="",
-            event_name=EVENT,
-            event_points=1,
-            org_prefix="soda",
-            import_id=99,
-        )
+        jobs.defer("points.import_event_csv", **args)
 
 
 def test_a_job_queued_before_the_runs_existed_still_runs(app, cleanup):
@@ -112,11 +99,11 @@ def test_a_job_queued_before_the_runs_existed_still_runs(app, cleanup):
         assert db.query(Points).filter_by(event=EVENT).count() == 1
 
 
-def test_the_imports_tool_lists_the_runs(client, officer_headers, cleanup):
+def test_the_imports_tool_lists_the_runs(client, officer_headers, cleanup, run_jobs):
     from tests.contract.test_officer_tools import _issue, _result
 
     import_id = _upload(client, officer_headers, CSV).get_json()["import_id"]
-    _wait_for_jobs()
+    run_jobs()
     runs = _result(client, _issue("members:read"), "points.imports")["imports"]
     run = next(r for r in runs if r["id"] == import_id)
     assert run["status"] == "done" and run["awarded"] == 1 and len(run["errors"]) == 1

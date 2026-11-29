@@ -1,15 +1,18 @@
-"""Background jobs.
+"""Background jobs, on the Procrastinate queue in Postgres.
 
-Modules declare jobs with @job in their jobs.py and start them with defer(). On Postgres the
-jobs go through Procrastinate: defer() writes a row and the worker process (worker_main.py)
-runs it, with retries and run history in the procrastinate_jobs table. On SQLite there is no
-queue: defer() runs the job in a thread of the calling process and periodic jobs run from a
-scheduler thread in the API, which is how the platform behaved before the queue existed. At most JOB_THREADS
-(default 4) of those threads run a job at the same time; the others wait.
+Modules declare jobs with @job in their jobs.py and start them with defer(). defer() writes a row to
+procrastinate_jobs, and the worker process (worker_main.py) runs it, with retries and run history.
 
 A job made with once names the arguments that make a run unique, such as ("org_id",), or () for one
-run at a time. While a run with the same values is queued (or, on SQLite, running), defer() raises
-JobBusy, so one org cannot queue the same heavy job again and again.
+run at a time. While a run with the same values is queued, defer() raises JobBusy, so one org cannot
+queue the same job again and again.
+
+A heavy job (crawl, reindex, re-embed, deploy check) goes to the heavy queue and takes the lock
+org:<org_id> (org:shared with no org). The worker runs one job of a lock at a time and takes other
+jobs past it, so the heavy jobs of one org run one after the other and other orgs go on.
+
+Each job belongs to a module: the part of its name before the first dot, or the module that @job names.
+A periodic job of a module that no org has on does not run (set_module_gate). always=True runs it anyway.
 """
 
 import contextvars
@@ -18,33 +21,24 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, cast
-
-from croniter import croniter
 
 from core.errors import ServiceError
 from core.log import get_logger
 
 logger = get_logger("jobs")
 
-
-def _database_url() -> str:
-    return os.environ.get("DATABASE_URL", "sqlite:///./data/user.db")
-
-
-def queue_backend() -> str:
-    """'procrastinate' on Postgres, 'inline' otherwise. JOBS_BACKEND overrides it."""
-    configured = os.environ.get("JOBS_BACKEND")
-    if configured:
-        return configured
-    return "procrastinate" if _database_url().startswith("postgresql") else "inline"
+DEFAULT_QUEUE = "default"
+HEAVY_QUEUE = "heavy"
+BUSY = "This job is already queued for these arguments. Wait for it to finish"
 
 
 def _conninfo() -> str:
-    url = _database_url()
-    scheme, _, rest = url.partition("://")
-    return "postgresql://" + rest if scheme.startswith("postgresql") else url
+    """DATABASE_URL as a libpq URL. Procrastinate's psycopg connector does not read SQLAlchemy driver names."""
+    from core.config import config
+
+    _, _, rest = config.DATABASE_URL.partition("://")
+    return "postgresql://" + rest
 
 
 @dataclass
@@ -56,10 +50,15 @@ class Job:
     audit: bool = True
     task: object | None = None
     once: tuple[str, ...] | None = None
+    heavy: bool = False
+    # The module that owns the job, for the module gate
+    module: str = ""
+    # Runs on schedule also when no org has the module on
+    always: bool = False
 
 
 class JobBusy(ServiceError):
-    """The same job with the same arguments is already queued or running."""
+    """The same job with the same arguments is already queued."""
 
 
 JOBS: dict[str, Job] = {}
@@ -67,10 +66,12 @@ JOBS: dict[str, Job] = {}
 current_job: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_job", default=None)
 
 _app = None
+# fn(module) -> bool: whether any org has the module on. None runs every periodic job.
+_module_gate: Callable[[str], bool] | None = None
 
 
 def procrastinate_app():
-    """The Procrastinate app, created on first use. Only valid with the procrastinate backend."""
+    """The Procrastinate app, created on first use."""
     global _app
     if _app is None:
         import procrastinate
@@ -79,33 +80,75 @@ def procrastinate_app():
     return _app
 
 
-def job(name: str, *, cron: str | None = None, retry: int = 0, audit: bool = True, once: tuple[str, ...] | None = None):
+def set_module_gate(gate: Callable[[str], bool] | None) -> None:
+    """Set the check that a periodic job runs before its body. modules/manifest.load_jobs() sets it."""
+    global _module_gate
+    _module_gate = gate
+
+
+def _periodic_enabled() -> bool:
+    """JOBS_PERIODIC=false registers periodic jobs without a schedule. The tests set it."""
+    return os.environ.get("JOBS_PERIODIC", "true").strip().lower() != "false"
+
+
+def job(
+    name: str,
+    *,
+    cron: str | None = None,
+    retry: int = 0,
+    audit: bool = True,
+    once: tuple[str, ...] | None = None,
+    heavy: bool = False,
+    module: str | None = None,
+    always: bool = False,
+):
     """Register a job. `cron` makes it periodic; `retry` is how many times a failure is retried;
     `audit` records each run in the audit log (turn it off for frequent housekeeping);
-    `once` names the arguments that make a run unique (see the module docstring)."""
+    `once` names the arguments that make a run unique; `heavy` puts it on the heavy queue with a per-org lock;
+    `module` names the module that owns it; `always` skips the module gate (see the module docstring)."""
 
     def register(func: Callable) -> Callable:
-        entry = Job(name=name, func=func, cron=cron, retry=retry, audit=audit, once=once)
-        if queue_backend() == "procrastinate":
-            app = procrastinate_app()
-            if cron:
+        entry = Job(
+            name=name,
+            func=func,
+            cron=cron,
+            retry=retry,
+            audit=audit,
+            once=once,
+            heavy=heavy,
+            module=module or name.partition(".")[0],
+            always=always,
+        )
+        app = procrastinate_app()
+        queue = HEAVY_QUEUE if heavy else DEFAULT_QUEUE
+        if cron:
 
-                def periodic(timestamp: int) -> None:
+            def periodic(timestamp: int) -> None:
+                if gate_open(entry):
                     _execute(entry, {})
 
-                task = app.task(name=name, retry=retry, queueing_lock=name)(periodic)
+            task = app.task(name=name, retry=retry, queue=queue, queueing_lock=name)(periodic)
+            if _periodic_enabled():
                 app.periodic(cron=cron, periodic_id=name)(task)
-            else:
+        else:
 
-                def queued(**kwargs) -> None:
-                    _execute(entry, kwargs)
+            def queued(**kwargs) -> None:
+                _execute(entry, kwargs)
 
-                task = app.task(name=name, retry=retry)(queued)
-            entry.task = task
+            task = app.task(name=name, retry=retry, queue=queue)(queued)
+        entry.task = task
         JOBS[name] = entry
         return func
 
     return register
+
+
+def gate_open(entry: Job) -> bool:
+    """Whether a periodic run of the job goes on. False when no org has the job's module on."""
+    if entry.always or _module_gate is None or _module_gate(entry.module):
+        return True
+    logger.info("job skipped name=%s module=%s no org has it on", entry.name, entry.module)
+    return False
 
 
 def _audit_args(kwargs: dict) -> dict:
@@ -147,149 +190,108 @@ def _execute(entry: Job, kwargs: dict) -> None:
 
 def _send_failure(entry: Job, kwargs: dict, error: Exception) -> None:
     """Send the job.failed event when the job ran for one org. An events.* job sends none, so it cannot loop."""
-    from core import webhooks
+    from core import events
 
     org = kwargs.get("org_id") or kwargs.get("org_prefix")
     if isinstance(org, int | str) and not entry.name.startswith("events."):
-        message = webhooks.Message(
+        message = events.Message(
             title=f"Job {entry.name} failed",
             text=f"{type(error).__name__}: {error}"[:500],
             fields=tuple((key, str(value)) for key, value in _audit_args(kwargs).items()),
-            color=webhooks.RED,
+            color=events.RED,
         )
-        webhooks.emit(org, "job.failed", message)
+        events.emit(org, "job.failed", message)
 
 
-def _run(entry: Job, kwargs: dict) -> None:
-    """Inline backend: nothing retries, so a failure ends here after it is logged."""
-    try:
-        _execute(entry, kwargs)
-    except Exception:
-        logger.debug("job %s ended with an error, already logged", entry.name)
-
-
-_slots = threading.BoundedSemaphore(max(1, int(os.environ.get("JOB_THREADS", "4"))))
-_running: set[str] = set()
-_running_lock = threading.Lock()
-BUSY = "This job is already queued or running for these arguments. Wait for it to finish"
-
-
-def _lock_key(entry: Job, kwargs: dict) -> str | None:
+def _queueing_lock(entry: Job, kwargs: dict) -> str | None:
     if entry.once is None:
         return None
     return entry.name + ":" + ":".join(f"{name}={kwargs.get(name)}" for name in entry.once)
 
 
-def _run_in_slot(entry: Job, kwargs: dict, lock: str | None) -> None:
-    try:
-        with _slots:
-            _run(entry, kwargs)
-    finally:
-        if lock is not None:
-            with _running_lock:
-                _running.discard(lock)
+def org_lock(org_id: object) -> str:
+    """The lock of a heavy job: one heavy job of an org runs at a time."""
+    return f"org:{org_id if org_id is not None else 'shared'}"
 
 
-def defer(name: str, **kwargs) -> threading.Thread | None:
-    """Queue a job by name. Returns the thread running it with the inline backend, else None.
+def defer(name: str, **kwargs) -> None:
+    """Queue a job by name.
 
-    Raises JobBusy when the job has once and a run with the same arguments is queued or running.
+    Raises JobBusy when the job has once and a run with the same arguments is queued.
     """
-    entry = JOBS[name]
-    lock = _lock_key(entry, kwargs)
-    if entry.task is not None:
-        _open_app()
-        task = cast(Any, entry.task)
-        if lock is None:
-            task.defer(**kwargs)
-        else:
-            from procrastinate.exceptions import AlreadyEnqueued
+    from procrastinate.exceptions import AlreadyEnqueued
 
-            try:
-                task.configure(queueing_lock=lock).defer(**kwargs)
-            except AlreadyEnqueued as e:
-                raise JobBusy(BUSY, 409) from e
-        logger.info("job queued name=%s", name)
-        return None
-    if lock is not None:
-        with _running_lock:
-            if lock in _running:
-                raise JobBusy(BUSY, 409)
-            _running.add(lock)
-    thread = threading.Thread(target=_run_in_slot, args=(entry, kwargs, lock), name=f"job-{name}", daemon=True)
-    thread.start()
-    return thread
+    entry = JOBS[name]
+    _open_app()
+    options: dict[str, Any] = {}
+    queueing_lock = _queueing_lock(entry, kwargs)
+    if queueing_lock is not None:
+        options["queueing_lock"] = queueing_lock
+    if entry.heavy:
+        options["lock"] = org_lock(kwargs.get("org_id"))
+    task = cast(Any, entry.task)
+    try:
+        (task.configure(**options) if options else task).defer(**kwargs)
+    except AlreadyEnqueued as e:
+        raise JobBusy(BUSY, 409) from e
+    logger.info("job queued name=%s", name)
 
 
 _open_lock = threading.Lock()
-_app_open = False
 
 
 def _open_app() -> None:
-    """Open the app's sync connection once per process, for defer() calls from web requests."""
-    global _app_open
-    with _open_lock:
-        if not _app_open:
-            procrastinate_app().open()
-            _app_open = True
+    """Open the app's sync pool for defer() calls from web requests and the CLI. The pool opens once and stays.
 
-
-def _start_due(periodic: list[tuple[Job, str]], due: dict[str, datetime], active: dict[str, threading.Thread]) -> None:
-    """Start each due periodic job in its own thread. A run that is due while the last run still runs is skipped."""
-    now = datetime.now(UTC)
-    for entry, cron in periodic:
-        if due[entry.name] > now:
-            continue
-        due[entry.name] = croniter(cron, now).get_next(datetime)
-        last = active.get(entry.name)
-        if last is not None and last.is_alive():
-            logger.info("periodic job skipped name=%s, the last run still runs", entry.name)
-            continue
-        thread = threading.Thread(target=_run_in_slot, args=(entry, {}, None), name=f"job-{entry.name}", daemon=True)
-        active[entry.name] = thread
-        thread.start()
-
-
-_scheduler: threading.Thread | None = None
-_scheduler_lock = threading.Lock()
-
-
-def start_inline_scheduler() -> threading.Thread | None:
-    """Run periodic jobs from a thread in this process, once per process. Only for the inline backend.
-
-    The API calls it when it serves its first request, so CLI commands that import main start no scheduler.
-    JOBS_SCHEDULER=false turns it off; the tests set it, so no periodic job runs between their steps.
+    In the worker the async pool is open and sync calls go through it, so nothing opens here. After the async pool
+    closes, the next defer() opens a new sync pool.
     """
-    global _scheduler
-    if _scheduler is not None:
-        return _scheduler
-    if queue_backend() != "inline" or os.environ.get("JOBS_SCHEDULER", "true").lower() == "false":
-        return None
-    periodic = [(entry, entry.cron) for entry in JOBS.values() if entry.cron]
-    if not periodic:
-        return None
-
-    def loop() -> None:
-        now = datetime.now(UTC)
-        due = {entry.name: croniter(cron, now).get_next(datetime) for entry, cron in periodic}
-        active: dict[str, threading.Thread] = {}
-        while True:
-            _start_due(periodic, due, active)
-            time.sleep(30)
-
-    with _scheduler_lock:
-        if _scheduler is None:
-            _scheduler = threading.Thread(target=loop, name="job-scheduler", daemon=True)
-            _scheduler.start()
-            logger.info("inline job scheduler started jobs=%s", ",".join(entry.name for entry, _ in periodic))
-    return _scheduler
+    app = procrastinate_app()
+    with _open_lock:
+        connector = app.connector.get_sync_connector()
+        if connector is not app.connector:
+            connector.open()
 
 
-def queue_counts(db) -> dict[str, int] | None:
-    """Jobs in the queue by status on Procrastinate, such as {"todo": 3, "doing": 1}. None with the inline backend."""
-    if queue_backend() != "procrastinate":
-        return None
+def _positive(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip() or str(default)
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a whole number, not {raw!r}") from None
+    if value < 1:
+        raise ValueError(f"{name} must be 1 or more, not {value}")
+    return value
+
+
+def worker_concurrency() -> dict[str, int]:
+    """How many jobs the worker runs at the same time on each queue: WORKER_CONCURRENCY (default 4) and
+    WORKER_HEAVY_CONCURRENCY (default 2). Raises ValueError for a value below 1."""
+    return {
+        DEFAULT_QUEUE: _positive("WORKER_CONCURRENCY", 4),
+        HEAVY_QUEUE: _positive("WORKER_HEAVY_CONCURRENCY", 2),
+    }
+
+
+def queue_counts(db) -> dict[str, int]:
+    """Jobs in the queue by status, such as {"todo": 3, "doing": 1}."""
     from sqlalchemy import text
 
     rows = db.execute(text("SELECT status, count(*) FROM procrastinate_jobs GROUP BY status")).all()
     return {str(status): int(count) for status, count in rows}
+
+
+def running(db) -> list[dict]:
+    """The jobs that run now, by task name and org_id, such as [{"name": "knowledge.reindex", "org_id": 3, "count": 1}]."""
+    from sqlalchemy import text
+
+    rows = db.execute(
+        text(
+            "SELECT task_name, args->>'org_id' AS org_id, count(*) FROM procrastinate_jobs"
+            " WHERE status = 'doing' GROUP BY task_name, args->>'org_id' ORDER BY task_name, org_id"
+        )
+    ).all()
+    return [
+        {"name": str(name), "org_id": int(org_id) if org_id is not None else None, "count": int(count)}
+        for name, org_id, count in rows
+    ]

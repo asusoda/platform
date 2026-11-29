@@ -117,6 +117,14 @@ def module_enabled(org: Organization, name: str) -> bool:
     return settings.get(name, True) is not False
 
 
+def any_org_uses(db, name: str) -> bool:
+    """Whether an active org has the module or sub-module on. True for a module that no org can turn off."""
+    load_submodules()
+    if name not in OPTIONAL_MODULES and name not in submodules.SUBMODULES:
+        return True
+    return any(module_enabled(org, name) for org in db.query(Organization).filter_by(is_active=True))
+
+
 def module_states(org: Organization) -> list[dict]:
     """Each switch and whether it is on. A sub-module row names its parent and is on only when the parent is on."""
     load_submodules()

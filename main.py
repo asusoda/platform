@@ -9,7 +9,7 @@ import discord
 from flask import Flask, abort, jsonify, request
 from flask_cors import CORS
 
-from core import cache, jobs
+from core import cache
 from core.config import config
 from core.http.audit_hook import register_audit
 from core.http.cached import register_cache_invalidation
@@ -118,14 +118,8 @@ register_cache_invalidation(app)
 
 
 @app.before_request
-def start_job_scheduler():
-    """Start the inline job scheduler when the API serves. Importing main for a CLI command starts nothing."""
-    jobs.start_inline_scheduler()
-
-
-@app.before_request
 def start_cache_listener():
-    """Start the thread that drops cached reads when another process writes (Postgres only)."""
+    """Start the thread that drops cached reads when another process writes."""
     cache.start_listener()
 
 
@@ -139,8 +133,7 @@ def refuse_disabled_routes():
 register_modules(app)
 load_tools()
 
-# On Postgres the worker process (worker_main.py) runs the jobs. On SQLite a thread here runs the periodic
-# jobs; start_job_scheduler starts it at the first request.
+# The API only queues jobs; the worker process (worker_main.py) runs them.
 load_jobs()
 
 # `flask --app main org|jobs|config ...`
