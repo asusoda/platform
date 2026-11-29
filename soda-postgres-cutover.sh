@@ -48,6 +48,22 @@ echo "data/user.db revision: $SQLITE_REVISION"
 git fetch -q origin "$TARGET_BRANCH"
 git cat-file -e "$TARGET_SHA^{commit}" || die "Commit $TARGET_SHA not found after fetching $TARGET_BRANCH"
 echo "Target commit: $TARGET_SHA"
+echo "$(uv --version)"
+
+# Dry run of the migrations at the target commit in a separate worktree, against a closed port. A good run
+# imports everything, reads .env and stops at "Connection refused". Any other failure is the real error.
+CHECK_TREE="$APP_DIR/.deploy/cutover-check"
+mkdir -p "$APP_DIR/.deploy"
+git worktree remove --force "$CHECK_TREE" >/dev/null 2>&1 || rm -rf "$CHECK_TREE"
+git worktree prune
+git worktree add -q --detach "$CHECK_TREE" "$TARGET_SHA"
+DRY_LOG=$(cd "$CHECK_TREE" && DATABASE_URL=postgresql://check:check@127.0.0.1:1/check uv run --frozen alembic upgrade head 2>&1) || true
+git worktree remove --force "$CHECK_TREE"
+if ! grep -q 'Connection refused' <<<"$DRY_LOG"; then
+  echo "$DRY_LOG" | tail -60 >&2
+  die "The migration dry run at $TARGET_SHA failed before it tried to connect. Output above."
+fi
+echo "Migration dry run at the target commit: OK (imports, .env and env.py load)"
 
 if podman volume ls --format '{{.Name}}' | grep -q 'postgres-data$'; then
   echo "NOTE: a postgres-data volume already exists. If its password differs from POSTGRES_PASSWORD, step 5 fails and the script rolls back."
@@ -71,7 +87,17 @@ restore() {
   printf '\n[ROLLBACK] Step failed (exit %s). Putting the SQLite setup back.\n' "$code" >&2
   if [ "$ENV_CHANGED" = 1 ]; then cat "$BACKUP_DIR/.env" > .env && echo "[ROLLBACK] .env restored"; fi
   if [ "$CHECKED_OUT" = 1 ]; then git checkout -q --detach --force "$OLD_SHA" && echo "[ROLLBACK] checkout back at $OLD_SHA"; fi
-  for c in "${STOPPED[@]}"; do podman start "$c" >/dev/null && echo "[ROLLBACK] started $c"; done
+  # podman start fails on a container stuck in a bad state; then recreate the services from the old checkout
+  local failed=0
+  for c in "${STOPPED[@]}"; do
+    if podman start "$c" >/dev/null 2>&1; then echo "[ROLLBACK] started $c"; else failed=1; fi
+  done
+  if [ "$failed" = 1 ]; then
+    echo "[ROLLBACK] podman start failed; recreating api, bot, dashboard and mcp with compose"
+    podman rm -f --depend soda-internal-api >/dev/null 2>&1 || true
+    podman-compose -f docker-compose.yml up -d api bot dashboard mcp >/dev/null 2>&1 || echo "[ROLLBACK] compose up failed. Run: cd $APP_DIR && podman-compose -f docker-compose.yml up -d api bot dashboard mcp" >&2
+    podman ps --format '{{.Names}} {{.Status}}' | grep -E 'soda-(internal-api|bot|mcp|dashboard) ' || true
+  fi
   echo "[ROLLBACK] Done. data/user.db was not changed. The postgres container may still run; it is harmless." >&2
   exit "$code"
 }
@@ -142,7 +168,12 @@ rm -f "$BACKUP_DIR/.env.new"
 
 export DATABASE_URL="$DB_URL"
 echo "Running alembic upgrade head"
-uv run alembic upgrade head 2>&1
+if uv run --frozen alembic upgrade head > "$BACKUP_DIR/alembic.log" 2>&1; then ALEMBIC_EXIT=0; else ALEMBIC_EXIT=$?; fi
+tail -40 "$BACKUP_DIR/alembic.log"
+if [ "$ALEMBIC_EXIT" -ne 0 ]; then
+  [ -s "$BACKUP_DIR/alembic.log" ] || echo "alembic wrote no output" >&2
+  die "alembic upgrade head exited $ALEMBIC_EXIT. Full output: $BACKUP_DIR/alembic.log"
+fi
 PG_REVISION=$(podman exec soda-postgres psql -tA -U platform -d platform -c "select version_num from alembic_version" | tr -d '[:space:]')
 echo "Postgres revision: $PG_REVISION"
 [ "$PG_REVISION" = "$SQLITE_REVISION" ] || die "Postgres is at '$PG_REVISION', SQLite at $SQLITE_REVISION"
