@@ -12,7 +12,7 @@ BROWSER_MAX_PAGES browsers are open at one time in a process; the others wait.
 """
 
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 
 from core import browser as browsers
@@ -122,7 +122,7 @@ def _meter(db, org_id: int) -> Callable[[], bool]:
 
 
 @contextmanager
-def scope(db, org_id: int | None) -> Iterator[None]:
+def scope(db, org_id: int | None) -> Generator[None]:
     """fetch() inside the block renders thin pages in the browser, counted against org_id when it is set."""
     server = browser_url()
     if not server:

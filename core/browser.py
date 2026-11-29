@@ -14,7 +14,7 @@ import importlib
 import json
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlsplit
@@ -73,7 +73,7 @@ def api() -> Any:
 
 
 @contextmanager
-def open_browser(playwright: Any, server: str | None = None) -> Iterator[Any]:
+def open_browser(playwright: Any, server: str | None = None) -> Generator[Any]:
     """A headless Chromium: the shared browser at server (default BROWSER_URL), else a local one.
 
     Raises BrowserConfigError when the server URL has no secret path, and the Playwright error when it
