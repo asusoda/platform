@@ -114,7 +114,7 @@ class MultiOrgCalendarService:
             info = None
         if not isinstance(info, dict):
             # A broken key fails the sync instead of writing with the instance account
-            self.logger.error(f"Organization {org.id} google_service_account secret is not a JSON object")
+            self.logger.error("Organization %s google_service_account secret is not a JSON object", org.id)
             info = {}
         return GoogleCalendarClient(self.logger, service_account_info=info)
 

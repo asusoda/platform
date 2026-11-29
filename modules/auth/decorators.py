@@ -68,50 +68,57 @@ def dual_auth_required(f):
 
     @wraps(f)
     def wrapper(*args, **kwargs):
-        token = bearer_token()
-
-        if token:
-            try:
-                result = clerk.verify_clerk_token(token)
-                if result:
-                    email, clerk_user = result
-                    logger.debug(f"Dual auth: Clerk authentication successful for {email}")
-                    g.clerk_user_email = email
-                    g.clerk_user = clerk_user
-                    return f(*args, **kwargs)
-                logger.debug("Dual auth: Clerk token verification failed, trying Discord OAuth")
-            except Exception as e:
-                logger.debug(f"Dual auth: Clerk verification error: {e}, trying Discord OAuth")
-
-        if session.get("token"):
-            try:
-                refusal = _session_refusal()
-                if refusal:
-                    return refusal
-                username = token_manager.retrieve_username(session["token"])
-                if username:
-                    g.clerk_user_email = username
-                return f(*args, **kwargs)
-            except Exception as e:
-                logger.debug(f"Dual auth: Session authentication error: {e}")
-                session.pop("token", None)
-
-        if not token:
-            return _refuse("Authentication required!", 401)
-
-        try:
-            problem = _token_problem(token)
-            if problem:
-                return _refuse(*_HEADER_REFUSALS[problem])
-            username = token_manager.retrieve_username(token)
-            if username:
-                g.clerk_user_email = username
-            return f(*args, **kwargs)
-        except Exception as e:
-            logger.debug(f"Dual auth: Discord OAuth token authentication error: {e}")
-            return _refuse("Authentication failed due to an internal error.", 401)
+        refusal = _dual_auth_refusal()
+        if refusal:
+            return refusal
+        return f(*args, **kwargs)
 
     return wrapper
+
+
+def _dual_auth_refusal():
+    """None when the request has a Clerk token or a platform token, and sets g. Else the refusal response.
+
+    The view runs outside this check, so an error in the view is not answered as an auth failure.
+    """
+    token = bearer_token()
+    if token:
+        try:
+            result = clerk.verify_clerk_token(token)
+        except Exception as e:
+            result = None
+            logger.debug("dual auth: clerk check failed, trying platform token: %s", e)
+        if result:
+            g.clerk_user_email, g.clerk_user = result
+            return None
+
+    if session.get("token"):
+        try:
+            refusal = _session_refusal()
+            if refusal:
+                return refusal
+            username = token_manager.retrieve_username(session["token"])
+        except Exception as e:
+            logger.debug("dual auth: session check failed: %s", e)
+            session.pop("token", None)
+        else:
+            if username:
+                g.clerk_user_email = username
+            return None
+
+    if not token:
+        return _refuse("Authentication required!", 401)
+    try:
+        problem = _token_problem(token)
+        if problem:
+            return _refuse(*_HEADER_REFUSALS[problem])
+        username = token_manager.retrieve_username(token)
+    except Exception as e:
+        logger.debug("dual auth: platform token check failed: %s", e)
+        return _refuse("Authentication failed due to an internal error.", 401)
+    if username:
+        g.clerk_user_email = username
+    return None
 
 
 def auth_required(f):
@@ -138,7 +145,7 @@ def auth_required(f):
             if problem:
                 return _refuse(*_HEADER_REFUSALS[problem])
         except Exception as e:
-            logger.debug(f"Token check error: {e}")
+            logger.debug("Token check error: %s", e)
             return _refuse("Authentication failed due to an internal error.", 401)
         return _with_org_scope(f, *args, **kwargs)
 
@@ -219,39 +226,35 @@ def member_required(f):
 
     @wraps(f)
     def wrapper(*args, **kwargs):
+        org_prefix = kwargs.get("org_prefix") or (args[0] if args else None)
+        if not org_prefix:
+            return _refuse("Organization prefix is required", 400)
+
+        user_discord_id = session.get("discord_id")
+        if not user_discord_id:
+            return _refuse("Discord authentication required", 401)
+
         try:
-            org_prefix = kwargs.get("org_prefix") or (args[0] if args else None)
-            if not org_prefix:
-                return _refuse("Organization prefix is required", 400)
-
-            user_discord_id = session.get("discord_id")
-            if not user_discord_id:
-                return _refuse("Discord authentication required", 401)
-
-            try:
-                with db_connect.SessionLocal() as db:
-                    organization = organizations.find_by_prefix(db, org_prefix, active_only=True)
-            except Exception:
-                return internal_error("member_required", key="message")
-            if not organization:
-                return _refuse("Organization not found", 404)
-
-            try:
-                directory = discord_directory()
-                if directory is None or not directory.is_ready():
-                    return _refuse("Discord bot not available", 503)
-                if not directory.check_user_membership(int(user_discord_id), int(organization.guild_id)):
-                    return _refuse("You must be a member of this organization to access this resource", 403)
-                kwargs["user_discord_id"] = user_discord_id
-                kwargs["organization"] = organization
-                return f(*args, **kwargs)
-            except Exception:
-                logger.exception("Error checking guild membership")
-                return _refuse("Error verifying membership", 500)
-
+            with db_connect.SessionLocal() as db:
+                organization = organizations.find_by_prefix(db, org_prefix, active_only=True)
         except Exception:
-            logger.exception("General error in member_required")
-            return _refuse("Internal server error", 500)
+            return internal_error("member_required", key="message")
+        if not organization:
+            return _refuse("Organization not found", 404)
+
+        try:
+            directory = discord_directory()
+            if directory is None or not directory.is_ready():
+                return _refuse("Discord bot not available", 503)
+            is_member = directory.check_user_membership(int(user_discord_id), int(organization.guild_id))
+        except Exception:
+            logger.exception("member check failed org=%s", org_prefix)
+            return _refuse("Error verifying membership", 500)
+        if not is_member:
+            return _refuse("You must be a member of this organization to access this resource", 403)
+        kwargs["user_discord_id"] = user_discord_id
+        kwargs["organization"] = organization
+        return f(*args, **kwargs)
 
     return wrapper
 

@@ -32,7 +32,7 @@ def internal_error(where: str, key: str = "error", **fields: str):
 
 
 def error_handler(f):
-    """Turn a ServiceError into its message and status, and any other exception into internal_error."""
+    """Turn a ServiceError into its message and status. The app handler answers any other exception."""
 
     @functools.wraps(f)
     def wrapper(*args, **kwargs):
@@ -40,8 +40,6 @@ def error_handler(f):
             return f(*args, **kwargs)
         except ServiceError as e:
             return error(e.message, e.status)
-        except Exception:
-            return internal_error(f.__name__)
 
     return wrapper
 

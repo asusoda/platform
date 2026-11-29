@@ -5,8 +5,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import discord
+import pytest
 
 from modules.bot.cogs.helper import HelperCog
+from modules.bot.submodules.games.cog import GameCog
 
 
 class _Interaction:
@@ -16,7 +18,7 @@ class _Interaction:
         channel = SimpleNamespace(delete=self._delete("channel"))
         category = SimpleNamespace(name="Jeopardy", channels=[channel], delete=self._delete("category"))
         role = SimpleNamespace(name="Team 1", delete=self._delete("role"))
-        self.guild = SimpleNamespace(categories=[category], roles=[role])
+        self.guild = SimpleNamespace(id=1, categories=[category], roles=[role])
         self.user = SimpleNamespace(name="officer", guild_permissions=permissions)
         self.response = SimpleNamespace(send_message=self._send, defer=self._nothing)
         self.followup = SimpleNamespace(send=self._send)
@@ -57,9 +59,12 @@ def test_clear_refuses_without_manage_channels_and_roles():
     assert done.deleted == ["channel", "category", "role"]
 
 
-def test_sign_up_reaction_adds_the_member_to_the_game_of_its_server():
+def test_sign_up_reaction_adds_the_member_to_the_game_of_its_server(monkeypatch: pytest.MonkeyPatch):
     executed: list[tuple] = []
-    bot = SimpleNamespace(user=SimpleNamespace(id=1), execute=lambda *args: executed.append(args))
+    bot = SimpleNamespace(user=SimpleNamespace(id=1))
+    games = GameCog(cast(Any, bot))
+    monkeypatch.setattr(games, "add_member", lambda guild_id, member: executed.append((guild_id, member)))
+    bot.get_cog = lambda name: games if name == "GameCog" else None
     cog = HelperCog(cast(Any, bot))
     cog.add_listener(cast(Any, SimpleNamespace(id=50)), "✅")
     member = SimpleNamespace(id=7)
@@ -73,4 +78,4 @@ def test_sign_up_reaction_adds_the_member_to_the_game_of_its_server():
     reaction(7, emoji="❌")
     assert executed == []
     reaction(7)
-    assert executed == [("GameCog", "add_member", 1001, member)]
+    assert executed == [(1001, member)]

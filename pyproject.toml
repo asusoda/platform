@@ -28,7 +28,6 @@ dependencies = [
     "jinja2==3.1.6",
     "markupsafe==3.0.4",
     "multidict>=6.3.2",
-    "nest-asyncio==1.6.0",
     "oauthlib==4.0.1",
     "py-cord>=2.7.2",
     "pyjwt>=2.12.1",
@@ -163,8 +162,6 @@ ignore_names = [
     "key_hash", "post_date", "posted_at", "class_standing",
     # Read by name: flask.g, sub-module __init__.py values, test resets
     "clerk_user_email", "request_started", "FEEDS", "clear_cache",
-    # GameCog calls these through bot.execute
-    "add_listener", "remove_listener",
 ]
 
 [tool.ty.src]

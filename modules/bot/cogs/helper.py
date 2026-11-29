@@ -3,6 +3,7 @@ from discord.ext import commands
 
 from core.log import get_logger
 from modules.bot.bot import BotFork
+from modules.bot.submodules.games.cog import GameCog
 
 logger = get_logger("bot.helpercog")
 
@@ -24,7 +25,7 @@ class HelperCog(commands.Cog):
         entry = {"message_id": message.id, "emoji": emoji}
         if entry not in self.message_listen_for:
             self.message_listen_for.append(entry)
-        logger.debug(f"Added message {message.id} to reaction listener with emoji {emoji}")
+        logger.debug("listening message_id=%s emoji=%s", message.id, emoji)
 
     def remove_listener(self, message: discord.Message, emoji: str) -> bool:
         """Stop listening for this emoji on the message. False when it was not listened for."""
@@ -32,8 +33,13 @@ class HelperCog(commands.Cog):
         if entry not in self.message_listen_for:
             return False
         self.message_listen_for.remove(entry)
-        logger.debug(f"Removed message {message.id} from reaction listener with emoji {emoji}")
+        logger.debug("stopped listening message_id=%s emoji=%s", message.id, emoji)
         return True
+
+    def _games(self) -> GameCog | None:
+        """The GameCog, or None when the games sub-module is not loaded."""
+        cog = self.bot.get_cog("GameCog")
+        return cog if isinstance(cog, GameCog) else None
 
     def _listened(self, payload: discord.RawReactionActionEvent) -> bool:
         """Whether the reaction is a listened emoji on a listened message, from someone other than the bot."""
@@ -45,10 +51,17 @@ class HelperCog(commands.Cog):
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
         """Add the member who reacted to the game of the server. Raw events also come for messages not in the cache."""
-        if not self._listened(payload) or payload.member is None:
+        if not self._listened(payload) or payload.member is None or payload.guild_id is None:
             return
-        logger.info(f"Sign-up reaction by {payload.user_id} on message {payload.message_id} guild={payload.guild_id}")
-        self.bot.execute("GameCog", "add_member", payload.guild_id, payload.member)
+        logger.info(
+            "sign-up reaction added user_id=%s message_id=%s guild_id=%s",
+            payload.user_id,
+            payload.message_id,
+            payload.guild_id,
+        )
+        games = self._games()
+        if games is not None:
+            games.add_member(payload.guild_id, payload.member)
 
     @commands.Cog.listener()
     async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent):
@@ -58,10 +71,14 @@ class HelperCog(commands.Cog):
         guild = self.bot.get_guild(payload.guild_id)
         member = guild.get_member(payload.user_id) if guild is not None else None
         if member is None:
-            logger.info(f"Sign-up reaction removed by {payload.user_id}, who is not in guild {payload.guild_id}")
+            logger.info(
+                "sign-up reaction removed user_id=%s guild_id=%s: not a member", payload.user_id, payload.guild_id
+            )
             return
-        logger.info(f"Sign-up reaction removed by {payload.user_id} on message {payload.message_id}")
-        self.bot.execute("GameCog", "remove_member", payload.guild_id, member)
+        logger.info("sign-up reaction removed user_id=%s message_id=%s", payload.user_id, payload.message_id)
+        games = self._games()
+        if games is not None:
+            games.remove_member(payload.guild_id, member)
 
     @discord.slash_command(
         name="clear",
@@ -93,5 +110,5 @@ class HelperCog(commands.Cog):
             if role.name.startswith("Team"):
                 await role.delete()
 
-        logger.info(f"Game environment cleared by {interaction.user.name}")
+        logger.info("game environment cleared guild_id=%s by=%s", guild.id, interaction.user.name)
         await interaction.followup.send("Cleared the game environment.")

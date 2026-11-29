@@ -57,11 +57,11 @@ class DateParser:
                 )
                 return None
             except Exception as e_iso:
-                logger.error(f"Unexpected error parsing ISO date string: {str(e_iso)}")
+                logger.error("Unexpected error parsing ISO date string: %s", e_iso)
                 capture_exception(e_iso)
                 return None
         except Exception as e_date:
-            logger.error(f"Unexpected error parsing date string: {str(e_date)}")
+            logger.error("Unexpected error parsing date string: %s", e_date)
             capture_exception(e_date)
             return None
 
@@ -85,7 +85,7 @@ class DateParser:
         if end_date_dict and ("date" in end_date_dict or "dateTime" in end_date_dict):
             return end_date_dict
 
-        logger.debug(f"End date missing or invalid. Calculating based on start: {start_date_dict}")
+        logger.debug("End date missing or invalid. Calculating based on start: %s", start_date_dict)
 
         if "date" in start_date_dict:
             try:
@@ -94,7 +94,7 @@ class DateParser:
                 end_date_obj = start_date_obj + timedelta(days=1)
                 return {"date": end_date_obj.strftime("%Y-%m-%d")}
             except ValueError as e:
-                logger.error(f"Error calculating end date for all-day event starting {start_date_dict['date']}: {e}")
+                logger.error("Error calculating end date for all-day event starting %s: %s", start_date_dict["date"], e)
                 capture_exception(e)
                 return start_date_dict.copy()
 
@@ -113,7 +113,7 @@ class DateParser:
                         logger.error("Invalid timezone provided when localizing datetime. Using start as end.")
                         return start_date_dict.copy()
                     except Exception as tz_err:
-                        logger.error(f"Error applying provided timezone when localizing datetime: {tz_err}")
+                        logger.error("Error applying provided timezone when localizing datetime: %s", tz_err)
                         capture_exception(tz_err)
                         return start_date_dict.copy()
 

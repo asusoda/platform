@@ -225,7 +225,7 @@ The decorators are in `modules/auth/decorators.py`. `officer_route`, `machine_ro
 | `member_required` | A Discord session (`session["discord_id"]`) of a member of the org's server |
 | `machine_scope_required(scope)` | A machine token with the scope. It sets `g.machine_caller` |
 
-`error_handler` from `core/http/responses.py` changes an unhandled error into `{"error": str(e)}` with status 500. Put the auth decorator above it. If you do not, an auth refusal becomes a 500.
+`error_handler` from `core/http/responses.py` turns a `ServiceError` into `{"error": message}` with its status. Any other error goes to the app handler: a JSON 500 with an `error_id`. The decorators run the view outside their own checks, so a crash in the view is a 500, not an auth refusal.
 
 ## Access checks
 

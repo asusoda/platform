@@ -102,7 +102,7 @@ class LeetCodeCog(commands.Cog):
             if "not found" in msg.lower():
                 await ctx.followup.send(f"❌ LeetCode username `{username}` not found.", ephemeral=True)
             else:
-                logger.error(f"Failed to validate LeetCode handle '{username}'", exc_info=True)
+                logger.error("Failed to validate LeetCode handle '%s'", username, exc_info=True)
                 await ctx.followup.send(
                     f"❌ Couldn't reach LeetCode to verify `{username}`. Try again later.",
                     ephemeral=True,

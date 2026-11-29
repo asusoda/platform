@@ -7,9 +7,9 @@ The Discord gateway bot. `bot_main.py` runs it as its own process. `main.py` run
 | File | Holds |
 | --- | --- |
 | `factory.py` | `create_bot(loop)`: the bot with `HelperCog`, `GameCog` (from games) and `LeetCodeCog` (from leetcode) |
-| `bot.py` | `BotFork`, a py-cord `Bot`: the active game, and `execute(cog, method)` to call a cog method from a route |
+| `bot.py` | `BotFork`, the py-cord `Bot`. Cogs find each other with `bot.get_cog(name)` and call methods directly |
 | `tools.py` | The `discord.*` tools: read the org's server over REST with the bot token |
-| `cogs/helper.py` | `HelperCog`: categories, channels, roles, messages and reactions for other cogs; game sign-up by reaction; `/clear` |
+| `cogs/helper.py` | `HelperCog`: game sign-up by reaction, which calls `GameCog.add_member`; `/clear` |
 
 The `members` intent is privileged. Turn it on for the app in the Discord Developer Portal, or member lookups return nothing.
 

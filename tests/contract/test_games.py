@@ -132,13 +132,17 @@ class FakeGuild:
 class FakeBot:
     def __init__(self, *guilds):
         self.guilds = list(guilds)
-        self.executed: list[tuple] = []
+        self.listened: list = []
+        self.helper = SimpleNamespace(
+            add_listener=lambda message, emoji: self.listened.append(message),
+            remove_listener=lambda message, emoji: True,
+        )
 
     def get_guild(self, guild_id):
         return next((g for g in self.guilds if g.id == guild_id), None)
 
-    def execute(self, *args, **kwargs):
-        self.executed.append(args)
+    def get_cog(self, name):
+        return self.helper if name == "HelperCog" else None
 
 
 def _player(guild: FakeGuild, n: int):
@@ -272,7 +276,7 @@ def test_two_orgs_run_games_at_once_and_a_restart_keeps_both(app, caplog):
     assert ais_game.stage is None and ais_game.announcement_channel is not None
     assert [p.id for p in ais_game.game.players] == [7]
     assert "stage=" in caplog.text
-    signups = [args[2] for args in bot.executed if args[1] == "add_listener"]
+    signups = bot.listened
     assert soda_game.signup in signups and ais_game.signup in signups
 
     assert asyncio.run(restarted.clear_game(1002))

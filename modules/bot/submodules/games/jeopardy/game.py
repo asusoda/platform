@@ -116,7 +116,7 @@ class JeopardyGame:
         Returns:
             dict: Organized questions by category.
         """
-        logger.debug(f"Questions data structure: {questions_data}")
+        logger.debug("Questions data structure: %s", questions_data)
         questions_dict: dict[str, list[JeopardyQuestion]] = {}
         for category in questions_data.keys():
             questions_dict[category] = []
