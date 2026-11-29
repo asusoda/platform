@@ -96,7 +96,7 @@ export const PAGES: PageEntry[] = [
   { path: 'leetcode', label: 'LeetCode', description: 'The daily problem post in your Discord server.', docs: 'modules/leetcode', icon: CodeXml, section: 'discord', module: 'bot.leetcode', gate: true, page: LeetCodePage },
   { path: 'godfather', label: 'Godfather', description: 'Pods that members connect to with the Godfather CLI.', docs: 'modules/godfather', icon: Cpu, section: 'compute', module: 'godfather', gate: true, page: GodfatherPage },
   { path: 'hosting', label: 'Hosting', description: 'Bots, sites and services the org deploys.', docs: 'modules/hosting', icon: Server, section: 'apps', module: 'hosting', gate: true, page: HostingPage },
-  { path: 'alerts', label: 'Alerts', description: "Where the org's events and feeds go.", docs: 'codebase/webhooks', icon: Megaphone, section: 'bottom', page: AlertsPage },
+  { path: 'alerts', label: 'Alerts', description: "Where the org's events and feeds go.", docs: 'codebase/alerts', icon: Megaphone, section: 'bottom', page: AlertsPage },
   { path: 'connections', label: 'Connections', description: 'Agents and services that call Platform.', docs: 'codebase/authentication', icon: Plug, section: 'bottom', page: ConnectionsPage },
   { path: 'activity', label: 'Activity', description: 'What happened in your org.', docs: 'codebase/frontends#officer-dashboard', icon: Activity, section: 'bottom', page: ActivityPage },
   { path: 'settings', label: 'Settings', description: "The org's profile, branding, secrets and limits.", docs: 'codebase/frontends#officer-dashboard', icon: Settings, section: 'bottom', page: SettingsPage },

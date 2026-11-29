@@ -2,7 +2,7 @@
 
 A monitor checks a URL, or the health URL of one of the org's Hosting apps. A check is up when the response
 status matches expected_status. The first check that is down, and each change between up and down after it,
-saves a notification and sends monitor.down or monitor.up to the org's webhooks. A first check that is up
+saves a notification and sends monitor.down or monitor.up to the org's alert destinations. A first check that is up
 sends nothing. probe.fetch reads only public addresses. No Flask here.
 """
 
@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import case, func
 
-from core import hosting, limits, net, webhooks
+from core import events, hosting, limits, net
 from core.errors import ServiceError
 from core.log import get_logger
 from core.time import iso, utcnow
@@ -31,8 +31,8 @@ logger = get_logger(__name__)
 
 scopes.declare("uptime:read", "List uptime monitors, their state, uptime, checks and the apps they can check")
 scopes.declare("uptime:manage", "Add, change and delete uptime monitors, and check them now")
-webhooks.declare("monitor.down", "Monitors down", "An uptime monitor finds its address down.", "uptime")
-webhooks.declare("monitor.up", "Monitors up", "An uptime monitor that was down finds its address up again.", "uptime")
+events.declare("monitor.down", "Monitors down", "An uptime monitor finds its address down.", "uptime")
+events.declare("monitor.up", "Monitors up", "An uptime monitor that was down finds its address up again.", "uptime")
 
 KINDS = ("url", "app")
 STATUS_PATTERN = re.compile(r"^([1-5]xx|[1-5][0-9]{2})$")
@@ -361,12 +361,12 @@ def _announce(monitor: UptimeMonitor, check: UptimeCheck) -> None:
         fields.append(("Latency", f"{check.latency_ms} ms"))
     if check.error:
         fields.append(("Error", str(check.error)))
-    message = webhooks.Message(
+    message = events.Message(
         title=f"Monitor {monitor.name} is {'up' if up else 'down'}",
         fields=tuple(fields),
-        color=webhooks.GREEN if up else webhooks.RED,
+        color=events.GREEN if up else events.RED,
     )
-    webhooks.emit(monitor.organization_id, "monitor.up" if up else "monitor.down", message)
+    events.emit(monitor.organization_id, "monitor.up" if up else "monitor.down", message)
 
 
 def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = None) -> list[dict]:

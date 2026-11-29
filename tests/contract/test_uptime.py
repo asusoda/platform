@@ -28,7 +28,7 @@ def _soda_id() -> int:
 @pytest.fixture
 def uptime(app, monkeypatch):
     """probe.fetch answers from state["answers"] by URL and records each URL. Removes every monitor after the test."""
-    from core import webhooks
+    from core import events
     from core.db import db_connect
     from hosting.models import App
     from modules.uptime import probe
@@ -47,9 +47,7 @@ def uptime(app, monkeypatch):
     db.query(UptimeCheck).delete()
     db.query(UptimeMonitor).delete()
     db.query(App).filter(App.name.like("uptime-%")).delete(synchronize_session=False)
-    db.query(webhooks.Notification).filter(webhooks.Notification.event.like("monitor.%")).delete(
-        synchronize_session=False
-    )
+    db.query(events.Notification).filter(events.Notification.event.like("monitor.%")).delete(synchronize_session=False)
     db.commit()
     db.close()
 
@@ -141,12 +139,12 @@ def test_private_addresses_are_refused(client, officer_headers, uptime, monkeypa
 
 
 def test_state_changes_send_events(client, officer_headers, uptime, sent):
-    from core import webhooks
+    from core import events
     from core.db import db_connect
     from modules.uptime import probe
 
     hook = client.post(
-        "/api/dashboard/soda/webhooks",
+        "/api/dashboard/soda/alerts",
         json={"name": "Uptime", "url": HOOK, "events": ["monitor.down", "monitor.up"]},
         headers=officer_headers,
     )
@@ -177,16 +175,16 @@ def test_state_changes_send_events(client, officer_headers, uptime, sent):
 
     db = db_connect.SessionLocal()
     try:
-        events = [
+        saved = [
             n.event
-            for n in db.query(webhooks.Notification)
+            for n in db.query(events.Notification)
             .filter_by(organization_id=_soda_id())
-            .filter(webhooks.Notification.event.like("monitor.%"))
-            .order_by(webhooks.Notification.id)
+            .filter(events.Notification.event.like("monitor.%"))
+            .order_by(events.Notification.id)
         ]
     finally:
         db.close()
-    assert events == ["monitor.down", "monitor.up"]
+    assert saved == ["monitor.down", "monitor.up"]
 
     notices = client.get("/api/dashboard/soda/notifications", headers=officer_headers).get_json()["notifications"]
     down = next(n for n in notices if n["subject"] == "Monitor Website is down")

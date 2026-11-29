@@ -16,7 +16,7 @@ from hosting.models import App, AppDeployment
 from modules.auth import scopes
 from modules.auth.models import MachineToken
 from modules.feeds import service as feed_service
-from modules.feeds.models import AlertFeed, AlertPost
+from modules.feeds.models import Feed, FeedPost
 from modules.godfather.models import ComputePod, ComputeSession
 from modules.knowledge.models import KnowledgeSource
 from modules.manifest import CATEGORIES, CORE, LAYERS, Need
@@ -180,12 +180,12 @@ def _godfather(db, org_id: int, now: datetime.datetime) -> dict:
 
 def _feeds(db, org_id: int, now: datetime.datetime) -> dict:
     on = feed_service.kinds_on(db, org_id)
-    feeds = [f for f in db.query(AlertFeed).filter_by(organization_id=org_id).order_by(AlertFeed.key) if f.kind in on]
+    feeds = [f for f in db.query(Feed).filter_by(organization_id=org_id).order_by(Feed.key) if f.kind in on]
     since = now - datetime.timedelta(days=7)
     counts = dict(
-        db.query(AlertPost.feed_id, func.count(AlertPost.id))
-        .filter(AlertPost.feed_id.in_([f.id for f in feeds]), AlertPost.posted.is_(True), AlertPost.created_at >= since)
-        .group_by(AlertPost.feed_id)
+        db.query(FeedPost.feed_id, func.count(FeedPost.id))
+        .filter(FeedPost.feed_id.in_([f.id for f in feeds]), FeedPost.posted.is_(True), FeedPost.created_at >= since)
+        .group_by(FeedPost.feed_id)
         .all()
     )
     return {

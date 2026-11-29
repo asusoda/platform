@@ -1,4 +1,4 @@
-"""Alert tools: list, add, change, test and delete the org's alert destinations (outbound webhooks)."""
+"""Alert tools: list, add, change, test and delete the org's alert destinations, and read the messages sent."""
 
 from core.tools import ToolError, tool
 from modules.auth import scopes
@@ -7,33 +7,36 @@ from . import service
 from .models import Destination
 
 scopes.declare(
-    "webhooks:manage", "List, add, change, test and delete the org's outbound webhooks. URLs are never returned"
+    "alerts:manage", "List, add, change, test and delete the org's alert destinations. URLs are never returned"
 )
 
-WEBHOOK_ID = {"type": "integer", "minimum": 1}
+DESTINATION_ID = {"type": "integer", "minimum": 1}
 
 
 @tool(
-    "access.webhooks",
-    description="The org's alert destinations (webhooks), the events and kinds to pick from, and the org's feeds with the destination of each. URLs are never returned.",
-    scope="webhooks:manage",
+    "alerts.list",
+    description=(
+        "The org's alert destinations (Discord webhooks), the events and kinds to pick from, and the org's feeds "
+        "with the destination of each. URLs are never returned."
+    ),
+    scope="alerts:manage",
 )
-def webhooks_list(db, org, caller):
+def alerts_list(db, org, caller):
     return service.listing(db, org)
 
 
 @tool(
-    "access.save_webhook",
+    "alerts.save",
     description=(
-        "Add a webhook, or change the webhook with id. A new webhook needs name and url. events may be empty for "
+        "Add a destination, or change the destination with id. A new one needs name and url. events may be empty for "
         "a destination that only feeds post to. The URL must match the kind and is stored encrypted. "
         "A missing field is kept."
     ),
-    scope="webhooks:manage",
+    scope="alerts:manage",
     input_schema={
         "type": "object",
         "properties": {
-            "id": WEBHOOK_ID,
+            "id": DESTINATION_ID,
             "name": {"type": "string", "minLength": 1, "maxLength": service.MAX_NAME},
             "kind": {"type": "string", "maxLength": 32},
             "url": {"type": "string", "maxLength": 1000},
@@ -44,44 +47,68 @@ def webhooks_list(db, org, caller):
         "additionalProperties": False,
     },
 )
-def webhooks_save(db, org, caller, id: int | None = None, **body):
+def alerts_save(db, org, caller, id: int | None = None, **body):
     if id is None:
         return {"webhook": service.create(db, org, body, caller.actor)}
     return {"webhook": service.update(db, org, id, body)}
 
 
 @tool(
-    "access.test_webhook",
-    description="Send a test message to a webhook now and return whether it worked.",
-    scope="webhooks:manage",
+    "alerts.test",
+    description="Send a test message to a destination now and return whether it worked.",
+    scope="alerts:manage",
     input_schema={
         "type": "object",
-        "properties": {"id": WEBHOOK_ID},
+        "properties": {"id": DESTINATION_ID},
         "required": ["id"],
         "additionalProperties": False,
     },
 )
-def webhooks_test(db, org, caller, id: int):
+def alerts_test(db, org, caller, id: int):
     return service.send_test(db, org, id)
 
 
 @tool(
-    "access.delete_webhook",
-    description="Delete webhooks by id, up to 20. If one id is missing, nothing changes.",
-    scope="webhooks:manage",
+    "alerts.delete",
+    description=f"Delete destinations by id, up to {service.MAX_IDS}. If one id is missing, nothing changes.",
+    scope="alerts:manage",
     input_schema={
         "type": "object",
-        "properties": {"ids": {"type": "array", "items": WEBHOOK_ID, "minItems": 1, "maxItems": service.MAX_IDS}},
+        "properties": {"ids": {"type": "array", "items": DESTINATION_ID, "minItems": 1, "maxItems": service.MAX_IDS}},
         "required": ["ids"],
         "additionalProperties": False,
     },
 )
-def webhooks_delete(db, org, caller, ids: list[int]):
+def alerts_delete(db, org, caller, ids: list[int]):
     rows = db.query(Destination.id).filter(Destination.organization_id == org.id, Destination.id.in_(ids))
     known = {row.id for row in rows}
     missing = sorted(set(ids) - known)
     if missing:
-        raise ToolError(f"No webhooks with ids {', '.join(str(i) for i in missing)}", 404)
-    for webhook_id in sorted(known):
-        service.delete(db, org, webhook_id)
+        raise ToolError(f"No destinations with ids {', '.join(str(i) for i in missing)}", 404)
+    for destination_id in sorted(known):
+        service.delete(db, org, destination_id)
     return {"deleted": sorted(known)}
+
+
+@tool(
+    "alerts.history",
+    description=(
+        "The messages Platform sent or tried to send for the org, newest first: events, feed items, tests and "
+        "LeetCode daily posts. Filter by source (event, feed, leetcode, test), destination_id or status (sent, "
+        "failed). before is the next value of the previous page."
+    ),
+    scope="activity:read",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "source": {"type": "string", "enum": list(service.SOURCES)},
+            "destination_id": DESTINATION_ID,
+            "status": {"type": "string", "enum": list(service.STATUSES)},
+            "before": {"type": "integer", "minimum": 1},
+            "limit": {"type": "integer", "minimum": 1, "maximum": service.MAX_DELIVERIES},
+        },
+        "additionalProperties": False,
+    },
+)
+def alerts_history(db, org, caller, **filters):
+    return service.deliveries(db, org, **filters)

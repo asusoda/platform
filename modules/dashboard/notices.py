@@ -1,10 +1,10 @@
 """Notifications for officers: the problems an org has now, the events it had, and which ones an officer resolved.
 
 A problem is a current state: an enabled feed whose last run failed, an app whose latest deploy failed,
-or a crawled knowledge source whose last fetch failed. Its id is a hash of the module, the subject and the
-message, so a new error on the same subject is a new notification. An event is one webhook event of the org
-(core/webhooks.py saves each one): an error, a failed job, a pod started or stopped, a deploy, a store order,
-a new member. Its id is event-<row id>. Resolved ids are in the org config key dashboard.resolved. When a
+a crawled knowledge source whose last fetch failed, or a calendar sync that failed. Its id is a hash of the module, the subject and the
+message, so a new error on the same subject is a new notification. An event is one event of the org
+(core/events.py saves each one): an error, a failed job, a pod started or stopped, a deploy, a store order,
+a new member, a failed calendar sync or LeetCode post. Its id is event-<row id>. Resolved ids are in the org config key dashboard.resolved. When a
 problem goes away or an event is dropped or deleted, its id is removed at the next resolve or reopen.
 """
 
@@ -13,12 +13,12 @@ from typing import cast
 
 from sqlalchemy.orm.attributes import flag_modified
 
-from core import webhooks
+from core import events
 from core.errors import ServiceError
 from core.time import iso, utcnow
 from hosting.models import App, AppDeployment
 from modules.feeds import service as feeds
-from modules.feeds.models import AlertFeed
+from modules.feeds.models import Feed
 from modules.knowledge.models import KnowledgeSource
 from modules.organizations.models import Organization
 
@@ -37,6 +37,8 @@ EVENT_LINKS = {
     "asu.session_expired": "explore?tab=shared",
     "monitor.down": "uptime",
     "monitor.up": "uptime",
+    "calendar.sync_failed": "calendar",
+    "leetcode.post_failed": "leetcode",
 }
 # The module label of each event in the dashboard
 EVENT_MODULES = {
@@ -49,7 +51,7 @@ EVENT_MODULES = {
 }
 # The dashboard page of each kind of feed
 FEED_PAGES = {"github_jobs": "job-alerts", "hackathons": "hackathons"}
-ERROR_COLORS = (webhooks.RED, webhooks.AMBER)
+ERROR_COLORS = (events.RED, events.AMBER)
 MAX_IDS = 500
 
 
@@ -75,7 +77,7 @@ def _notice(module: str, subject: str, message: str, link: str) -> dict:
     }
 
 
-def _event(row: webhooks.Notification) -> dict:
+def _event(row: events.Notification) -> dict:
     event = str(row.event)
     module = EVENT_MODULES.get(event) or event.split(".")[0]
     return {
@@ -90,12 +92,12 @@ def _event(row: webhooks.Notification) -> dict:
     }
 
 
-def events(db, org_id: int) -> list[dict]:
-    """The org's saved webhook events, newest first."""
+def saved_events(db, org_id: int) -> list[dict]:
+    """The org's saved events, newest first."""
     rows = (
-        db.query(webhooks.Notification)
+        db.query(events.Notification)
         .filter_by(organization_id=org_id)
-        .order_by(webhooks.Notification.id.desc())
+        .order_by(events.Notification.id.desc())
         .limit(MAX_EVENTS)
     )
     return [_event(row) for row in rows]
@@ -103,18 +105,18 @@ def events(db, org_id: int) -> list[dict]:
 
 def current(db, org_id: int) -> list[dict]:
     """Every notification of the org: problems first, then events, newest first."""
-    return problems(db, org_id) + events(db, org_id)
+    return problems(db, org_id) + saved_events(db, org_id)
 
 
 def problems(db, org_id: int) -> list[dict]:
-    """Every current problem of the org, feeds first, then apps, then knowledge."""
+    """Every current problem of the org, feeds first, then apps, knowledge and the calendar sync."""
     found = []
     on = feeds.kinds_on(db, org_id)
     rows = (
-        db.query(AlertFeed)
+        db.query(Feed)
         .filter_by(organization_id=org_id, enabled=True)
-        .filter(AlertFeed.last_error.isnot(None))
-        .order_by(AlertFeed.key)
+        .filter(Feed.last_error.isnot(None))
+        .order_by(Feed.key)
     )
     for f in rows:
         if f.kind in on:
@@ -131,6 +133,13 @@ def problems(db, org_id: int) -> list[dict]:
         .limit(MAX_KNOWLEDGE)
     )
     found += [_notice("knowledge", cast(str, s.key), (s.last_error or "")[:300], "knowledge") for s in sources]
+    org = db.get(Organization, org_id)
+    if org is not None and org.calendar_last_error and org.calendar_sync_enabled:
+        missing = list(org.calendar_missing_properties or [])
+        message = str(org.calendar_last_error)
+        if missing and not any(m in message for m in missing):
+            message += f". Missing Notion properties: {', '.join(missing)}"
+        found.append(_notice("calendar", "Calendar sync", message[:300], "calendar"))
     return found
 
 
@@ -189,8 +198,8 @@ def delete(db, org: Organization, ids: object) -> dict:
     """Delete events by id. A problem cannot be deleted, so its id is ignored; resolve it instead."""
     rows = [int(i[6:]) for i in _ids(ids) if i.startswith("event-") and i[6:].isdigit()]
     if rows:
-        db.query(webhooks.Notification).filter(
-            webhooks.Notification.organization_id == org.id, webhooks.Notification.id.in_(rows)
+        db.query(events.Notification).filter(
+            events.Notification.organization_id == org.id, events.Notification.id.in_(rows)
         ).delete(synchronize_session=False)
         db.commit()
     return listing(db, org)

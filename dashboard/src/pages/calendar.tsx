@@ -15,8 +15,8 @@ import {
   Input,
   OkNote,
   PageHeader,
+  Select,
   SkeletonRows,
-  Switch,
   Table,
   Td,
   Th,
@@ -27,21 +27,45 @@ import { timeAgo, when } from '../lib/format';
 import { useCurrentOrg } from '../lib/org';
 import type { CalendarEvent, CalendarSettings } from '../lib/types';
 
+// The schedules an officer can pick. default runs on the server's CALENDAR_SYNC_CRON.
+const PRESETS: { value: string; label: string; cron: string | null }[] = [
+  { value: 'default', label: 'Server default', cron: null },
+  { value: 'daily', label: 'Daily at 06:00', cron: '0 6 * * *' },
+  { value: 'six', label: 'Every 6 hours', cron: '0 */6 * * *' },
+  { value: 'custom', label: 'Custom cron', cron: null },
+  { value: 'off', label: 'Off', cron: null },
+];
+
+// The preset of the saved settings, and the cron the custom field starts with.
+export function savedSchedule(saved: CalendarSettings): { schedule: string; cron: string } {
+  if (!saved.calendar_sync_enabled) return { schedule: 'off', cron: saved.sync_cron ?? '' };
+  if (!saved.sync_cron) return { schedule: 'default', cron: '' };
+  const preset = PRESETS.find((p) => p.cron === saved.sync_cron);
+  return preset ? { schedule: preset.value, cron: '' } : { schedule: 'custom', cron: saved.sync_cron };
+}
+
+// The keys of a PUT for a schedule choice.
+export function scheduleBody(schedule: string, cron: string): { calendar_sync_enabled: boolean; sync_cron?: string | null } {
+  if (schedule === 'off') return { calendar_sync_enabled: false };
+  if (schedule === 'custom') return { calendar_sync_enabled: true, sync_cron: cron.trim() || null };
+  return { calendar_sync_enabled: true, sync_cron: PRESETS.find((p) => p.value === schedule)?.cron ?? null };
+}
+
 function CalendarForm({ orgId, saved }: { orgId: number; saved: CalendarSettings }) {
   const client = useQueryClient();
   const initial = {
     notion: saved.notion_database_id ?? '',
     google: saved.google_calendar_id ?? '',
-    sync: saved.calendar_sync_enabled,
+    ...savedSchedule(saved),
   };
   const [draft, setDraft] = useState(initial);
-  const changed = draft.notion !== initial.notion || draft.google !== initial.google || draft.sync !== initial.sync;
+  const changed = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => draft[k] !== initial[k]);
   const save = useMutation({
     mutationFn: () =>
       send(`/api/organizations/${orgId}/calendar`, 'PUT', {
         notion_database_id: draft.notion || null,
         google_calendar_id: draft.google || null,
-        calendar_sync_enabled: draft.sync,
+        ...scheduleBody(draft.schedule, draft.cron),
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['calendar-settings', orgId] }),
   });
@@ -72,13 +96,27 @@ function CalendarForm({ orgId, saved }: { orgId: number; saved: CalendarSettings
             spellCheck={false}
           />
         </Field>
-      </div>
-      <div className="flex items-center gap-3 rounded-lg border border-line p-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium">Sync Notion to Google Calendar</div>
-          <div className="mt-0.5 text-xs text-muted">Runs on the server's calendar sync schedule.</div>
-        </div>
-        <Switch checked={draft.sync} onChange={(sync) => setDraft({ ...draft, sync })} label="Sync Notion to Google Calendar" />
+        <Field label="Sync schedule" hint={draft.schedule === 'default' ? `Cron ${saved.default_sync_cron}, server time.` : 'Server time.'}>
+          <Select value={draft.schedule} onChange={(e) => setDraft({ ...draft, schedule: e.target.value })}>
+            {PRESETS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {draft.schedule === 'custom' ? (
+          <Field label="Cron" hint="Minute, hour, day, month, weekday.">
+            <Input
+              value={draft.cron}
+              onChange={(e) => setDraft({ ...draft, cron: e.target.value })}
+              placeholder="0 6 * * *"
+              className="font-mono"
+              spellCheck={false}
+              required
+            />
+          </Field>
+        ) : null}
       </div>
       <FormActions error={save.error}>
         <Button variant="primary" disabled={!changed || save.isPending}>
@@ -87,6 +125,31 @@ function CalendarForm({ orgId, saved }: { orgId: number; saved: CalendarSettings
         {save.isSuccess && !changed ? <span className="text-xs text-muted">Saved</span> : null}
       </FormActions>
     </form>
+  );
+}
+
+// The reason the last sync failed and the Notion properties it found missing.
+export function SyncProblem({ saved }: { saved: CalendarSettings }) {
+  if (!saved.last_error && !saved.missing_properties.length) return null;
+  return (
+    <div className="space-y-2 border-b border-line px-4 py-3 text-sm" role={saved.last_error ? 'alert' : 'status'}>
+      {saved.last_error ? (
+        <p className="text-bad">
+          {saved.last_error}
+          {saved.last_attempt_at ? <span className="text-muted"> · {timeAgo(saved.last_attempt_at)}</span> : null}
+        </p>
+      ) : null}
+      {saved.missing_properties.length ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted">Missing in Notion</span>
+          {saved.missing_properties.map((p) => (
+            <Badge key={p} tone="warn">
+              {p}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -173,8 +236,15 @@ function SettingsCard({ orgId, prefix, saved }: { orgId: number; prefix: string;
     <Card>
       <CardHeader
         title="Settings"
-        action={<Badge tone={last ? 'ok' : 'muted'}>{last ? `Synced ${timeAgo(last)}` : 'Never synced'}</Badge>}
+        action={
+          saved.last_error ? (
+            <Badge tone="bad">Sync failed</Badge>
+          ) : (
+            <Badge tone={last ? 'ok' : 'muted'}>{last ? `Synced ${timeAgo(last)}` : 'Never synced'}</Badge>
+          )
+        }
       />
+      <SyncProblem saved={saved} />
       {!saved.google_calendar_id ? (
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
           <p className="min-w-0 flex-1 text-sm text-muted">
@@ -186,7 +256,7 @@ function SettingsCard({ orgId, prefix, saved }: { orgId: number; prefix: string;
           {setup.error ? <ErrorNote error={setup.error} /> : null}
         </div>
       ) : null}
-      <CalendarForm key={`${orgId}-${saved.google_calendar_id}`} orgId={orgId} saved={saved} />
+      <CalendarForm key={`${orgId}-${saved.google_calendar_id}-${saved.sync_cron}-${saved.calendar_sync_enabled}`} orgId={orgId} saved={saved} />
     </Card>
   );
 }

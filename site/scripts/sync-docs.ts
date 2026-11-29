@@ -42,7 +42,7 @@ const sections: Record<string, Section> = {
       ['api-contract.md', 'api-contract'],
       ['operations.md', 'operations'],
       ['frontends.md', 'frontends'],
-      ['webhooks.md', 'webhooks'],
+      ['alerts.md', 'alerts'],
       ['limits.md', 'limits'],
     ],
   },

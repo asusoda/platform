@@ -23,7 +23,7 @@ class Item:
 
 
 @dataclass(frozen=True)
-class Feed:
+class Preset:
     """A feed an org can add from a preset: kind and config as put_feed takes them."""
 
     key: str

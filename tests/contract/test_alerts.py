@@ -5,9 +5,10 @@ import uuid
 
 import pytest
 
-from core import net, webhooks
+from core import events, net
 
-BASE = "/api/dashboard/ais/webhooks"
+BASE = "/api/dashboard/ais/alerts"
+OLD = "/api/dashboard/ais/webhooks"
 URL = "https://discord.com/api/webhooks/1234567890/secret-TOKEN"
 OTHER_URL = "https://discord.com/api/webhooks/1111111111/other-TOKEN"
 
@@ -62,6 +63,22 @@ def test_webhook_lifecycle(client, officer_headers, sent):
     assert client.delete(f"{BASE}/{hook['id']}", headers=officer_headers).status_code == 404
 
 
+def test_old_webhooks_paths_still_work(client, officer_headers, sent):
+    created = client.post(OLD, json={"name": "Old", "url": URL, "events": ["errors"]}, headers=officer_headers)
+    assert created.status_code == 201
+    hook = created.get_json()
+    assert client.get(OLD, headers=officer_headers).get_json() == client.get(BASE, headers=officer_headers).get_json()
+    updated = client.put(f"{OLD}/{hook['id']}", json={"enabled": False}, headers=officer_headers)
+    assert updated.status_code == 200
+    tested = client.post(f"{OLD}/{hook['id']}/test", headers=officer_headers)
+    assert tested.get_json()["ok"] is True
+    old_log = client.get(f"{OLD}/deliveries", headers=officer_headers).get_json()
+    assert old_log == client.get(f"{BASE}/deliveries", headers=officer_headers).get_json()
+    assert old_log["deliveries"][0]["source"] == "test"
+    deleted = client.delete(f"{OLD}/{hook['id']}", headers=officer_headers)
+    assert deleted.get_json() == {"deleted": True}
+
+
 def test_bad_input_is_refused(client, officer_headers, sent, monkeypatch):
     assert _create(client, officer_headers, url="https://example.com/hook").status_code == 400
     assert _create(client, officer_headers, events=["nope"]).status_code == 400
@@ -83,10 +100,10 @@ def test_bad_input_is_refused(client, officer_headers, sent, monkeypatch):
 
 def test_webhooks_of_another_org_are_hidden(client, officer_headers, sent):
     hook = _create(client, officer_headers).get_json()
-    other = f"/api/dashboard/soda/webhooks/{hook['id']}"
+    other = f"/api/dashboard/soda/alerts/{hook['id']}"
     assert client.put(other, json={"enabled": False}, headers=officer_headers).status_code == 404
     assert client.post(f"{other}/test", headers=officer_headers).status_code == 404
-    assert client.get("/api/dashboard/soda/webhooks", headers=officer_headers).get_json()["webhooks"] == []
+    assert client.get("/api/dashboard/soda/alerts", headers=officer_headers).get_json()["webhooks"] == []
 
 
 def test_send_test(client, officer_headers, sent):
@@ -113,12 +130,12 @@ def test_events_go_only_to_webhooks_that_take_them(client, officer_headers, sent
     off = _create(client, officer_headers, name="Off", events=["order.created"]).get_json()
     client.put(f"{BASE}/{off['id']}", json={"enabled": False}, headers=officer_headers)
 
-    webhooks.emit("ais", "order.created", webhooks.Message(title="New store order #1"))
+    events.emit("ais", "order.created", events.Message(title="New store order #1"))
     assert [url for url, _ in sent] == [URL]
-    webhooks.emit(_ais_id(), "errors", webhooks.Message(title="RuntimeError"))
+    events.emit(_ais_id(), "errors", events.Message(title="RuntimeError"))
     assert [url for url, _ in sent] == [URL, OTHER_URL]
-    webhooks.emit("soda", "order.created", webhooks.Message(title="Another org"))
-    webhooks.emit("ais", "undeclared.event", webhooks.Message(title="Nothing"))
+    events.emit("soda", "order.created", events.Message(title="Another org"))
+    events.emit("ais", "undeclared.event", events.Message(title="Nothing"))
     assert len(sent) == 2
 
 
@@ -128,11 +145,11 @@ def test_alerts_is_core_and_a_destination_that_is_off_gets_nothing(client, offic
     assert client.put(switch, json={"modules": {"alerts": False}}, headers=officer_headers).status_code == 400
 
     client.put(f"{BASE}/{hook['id']}", json={"enabled": False}, headers=officer_headers)
-    webhooks.emit("ais", "order.created", webhooks.Message(title="New store order #1"))
+    events.emit("ais", "order.created", events.Message(title="New store order #1"))
     assert sent == []
 
     client.put(f"{BASE}/{hook['id']}", json={"enabled": True}, headers=officer_headers)
-    webhooks.emit("ais", "order.created", webhooks.Message(title="New store order #2"))
+    events.emit("ais", "order.created", events.Message(title="New store order #2"))
     assert [url for url, _ in sent] == [URL]
 
 
@@ -143,8 +160,8 @@ def test_hourly_limit_is_stored_for_each_event(client, officer_headers, sent, mo
     monkeypatch.setenv("LIMIT_ALERTS_MESSAGES", "2")
     _create(client, officer_headers, events=["order.created", "errors"])
     for i in range(3):
-        webhooks.emit("ais", "order.created", webhooks.Message(title=f"Order {i}"))
-    webhooks.emit("ais", "errors", webhooks.Message(title="KeyError"))
+        events.emit("ais", "order.created", events.Message(title=f"Order {i}"))
+    events.emit("ais", "errors", events.Message(title="KeyError"))
     titles = sorted(payload["embeds"][0]["title"] for _, payload in sent)
     assert len(titles) == 3 and titles[0] == "KeyError" and all(t.startswith("Order") for t in titles[1:])
     # The count is in usage_counters, so every process and session sees it
@@ -239,17 +256,17 @@ def test_pod_and_deploy_messages(client, officer_headers, sent):
 
 def test_listing_names_alert_feeds(client, officer_headers, sent):
     from core.db import db_connect
-    from modules.feeds.models import AlertFeed
+    from modules.feeds.models import Feed
 
     db = db_connect.SessionLocal()
-    db.add(AlertFeed(organization_id=_ais_id(), key="webhook-test-feed", kind="hackathons", config={}))
+    db.add(Feed(organization_id=_ais_id(), key="webhook-test-feed", kind="hackathons", config={}))
     db.commit()
     try:
         feeds = client.get(BASE, headers=officer_headers).get_json()["feeds"]
         assert feeds[0]["key"] == "webhook-test-feed"
         assert set(feeds[0]) == {"key", "kind", "enabled", "destination_id", "webhook_set", "last_run_at", "last_error"}
     finally:
-        db.query(AlertFeed).filter_by(key="webhook-test-feed").delete()
+        db.query(Feed).filter_by(key="webhook-test-feed").delete()
         db.commit()
         db.close()
 
@@ -268,7 +285,7 @@ def _deliveries(client, headers, **query) -> dict:
 def test_a_destination_may_have_no_events(client, officer_headers, sent):
     created = _create(client, officer_headers, name="Feeds only", events=[])
     assert created.status_code == 201 and created.get_json()["events"] == []
-    webhooks.emit("ais", "errors", webhooks.Message(title="KeyError"))
+    events.emit("ais", "errors", events.Message(title="KeyError"))
     assert sent == []
     result = client.post(f"{BASE}/{created.get_json()['id']}/test", headers=officer_headers).get_json()
     assert result["ok"] is True
@@ -291,7 +308,7 @@ def test_events_of_a_module_that_is_off_are_kept_and_not_sent(client, officer_he
         # A list without the hidden event keeps it too: the officer cannot see it
         saved = client.put(f"{BASE}/{hook['id']}", json={"events": ["errors"]}, headers=officer_headers)
         assert saved.get_json()["events"] == ["errors", "order.created"]
-        webhooks.emit("ais", "order.created", webhooks.Message(title="New store order #1"))
+        events.emit("ais", "order.created", events.Message(title="New store order #1"))
         assert sent == []
     finally:
         db = db_connect.SessionLocal()
@@ -303,9 +320,9 @@ def test_events_of_a_module_that_is_off_are_kept_and_not_sent(client, officer_he
 
 def test_every_send_is_logged_on_the_destination_and_in_deliveries(client, officer_headers, sent):
     hook = _create(client, officer_headers, events=["pod.started", "errors"]).get_json()
-    webhooks.emit("ais", "pod.started", webhooks.Message(title="Pod gpu-1 started"))
+    events.emit("ais", "pod.started", events.Message(title="Pod gpu-1 started"))
     sent.wait().status = 400
-    webhooks.emit("ais", "errors", webhooks.Message(title="KeyError", text="boom"))
+    events.emit("ais", "errors", events.Message(title="KeyError", text="boom"))
     sent.wait()
     listed = client.get(BASE, headers=officer_headers).get_json()["webhooks"][0]
     assert listed["last_sent_at"] is not None
@@ -325,7 +342,7 @@ def test_every_send_is_logged_on_the_destination_and_in_deliveries(client, offic
     assert [d["ref"] for d in rest["deliveries"]] == ["pod.started"]
     assert client.get(f"{BASE}/deliveries?source=nope", headers=officer_headers).status_code == 400
     assert client.get(f"{BASE}/deliveries?limit=x", headers=officer_headers).status_code == 400
-    assert client.get("/api/dashboard/soda/webhooks/deliveries", headers=officer_headers).get_json() == {
+    assert client.get("/api/dashboard/soda/alerts/deliveries", headers=officer_headers).get_json() == {
         "deliveries": [],
         "next": None,
     }
@@ -334,7 +351,7 @@ def test_every_send_is_logged_on_the_destination_and_in_deliveries(client, offic
 def test_the_send_path_waits_once_on_429_and_follows_no_redirect(client, officer_headers, sent):
     hook = _create(client, officer_headers, events=["errors"]).get_json()
     sent.statuses = [429, 204]
-    webhooks.emit("ais", "errors", webhooks.Message(title="KeyError"))
+    events.emit("ais", "errors", events.Message(title="KeyError"))
     assert (
         len(sent) == 2
         and _deliveries(client, officer_headers)["deliveries"][0]["status"] == "sent"
@@ -364,9 +381,9 @@ def test_discord_bodies_leave_out_empty_keys_and_fit_the_limits():
 
     from .conftest import discord_problems
 
-    bare = delivery.KINDS["discord"].format(webhooks.Message(title="Pod gpu-1 started"))
-    assert bare["embeds"][0] == {"title": "Pod gpu-1 started", "color": webhooks.BLUE}
-    huge = webhooks.Message(
+    bare = delivery.KINDS["discord"].format(events.Message(title="Pod gpu-1 started"))
+    assert bare["embeds"][0] == {"title": "Pod gpu-1 started", "color": events.BLUE}
+    huge = events.Message(
         title="t" * 300,
         text="d" * 5000,
         fields=tuple((f"name {i}", "v" * 1100) for i in range(30)) + (("", ""),),

@@ -1,7 +1,7 @@
 """The error log for officers: the org's errors, resolve and reopen, dashboard reports, and alerts.
 
 core/error_log.py stores the errors. setup() installs its handler in a process and adds the org lookup and
-the alert. A new error group, or a resolved one that comes back, sends the errors event (core/webhooks.py) to the
+the alert. A new error group, or a resolved one that comes back, sends the errors event (core/events.py) to the
 org's destinations, and to ERROR_WEBHOOK_URL from .env when it is set (modules/alerts/delivery.py). No Flask here.
 """
 
@@ -10,7 +10,7 @@ from typing import cast
 
 from sqlalchemy import or_
 
-from core import error_log, webhooks
+from core import error_log, events
 from core.db import session
 from core.errors import ServiceError
 from modules.alerts.models import Destination
@@ -18,7 +18,7 @@ from modules.organizations.models import Organization
 
 MAX_REPORT_FIELD = 5000
 
-webhooks.declare(
+events.declare(
     "errors",
     "Errors",
     "A new error, or a resolved error that comes back. At most 30 messages an hour.",
@@ -38,16 +38,14 @@ def _org_prefix(value: str | None) -> str | None:
         return str(org.prefix) if org is not None else value
 
 
-def _message(group: dict) -> webhooks.Message:
+def _message(group: dict) -> events.Message:
     where = " · ".join(p for p in (group["source"], group.get("org"), group.get("route") or group.get("location")) if p)
-    return webhooks.Message(
-        title=str(group["kind"]), text=str(group["message"]), color=webhooks.RED, footer=where or None
-    )
+    return events.Message(title=str(group["kind"]), text=str(group["message"]), color=events.RED, footer=where or None)
 
 
 def _alert(group: dict) -> None:
     """Queue a new or returning error group for the org's destinations and ERROR_WEBHOOK_URL."""
-    webhooks.emit(group.get("org"), "errors", _message(group), server=bool(os.environ.get("ERROR_WEBHOOK_URL")))
+    events.emit(group.get("org"), "errors", _message(group), server=bool(os.environ.get("ERROR_WEBHOOK_URL")))
 
 
 def setup(source: str) -> None:

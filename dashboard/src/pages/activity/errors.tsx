@@ -81,9 +81,9 @@ export function ErrorsTab() {
         )}
       </Card>
       <p className="text-xs text-muted">
-        {list.data?.webhook_set ? 'A webhook sends new errors to a channel.' : 'No webhook sends errors to a channel.'}{' '}
-        <Link to={`/${prefix}/webhooks`} className="text-fg underline-offset-2 hover:underline">
-          Set webhooks
+        {list.data?.webhook_set ? 'An alert destination gets new errors.' : 'No alert destination gets new errors.'}{' '}
+        <Link to={`/${prefix}/alerts`} className="text-fg underline-offset-2 hover:underline">
+          Alerts
         </Link>
       </p>
     </div>

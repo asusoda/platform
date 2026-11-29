@@ -28,7 +28,7 @@ const modules: Module[] = [
     text: 'Notion events go to Google Calendar and a public feed.',
     href: '/docs/modules/calendar',
   },
-  { icon: Bell, name: 'Alerts', text: 'Org events, such as a failed job or a site that is down, in your Discord channels.', href: '/docs/codebase/webhooks' },
+  { icon: Bell, name: 'Alerts', text: 'Org events, such as a failed job or a site that is down, in your Discord channels.', href: '/docs/codebase/alerts' },
   { icon: Newspaper, name: 'Feeds', text: 'Job and hackathon posts in your Discord channels.', href: '/docs/modules/feeds' },
   {
     icon: Gamepad2,

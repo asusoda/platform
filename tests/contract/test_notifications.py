@@ -66,20 +66,20 @@ def test_officers_only(client):
 
 
 def test_webhook_events_are_notifications(client, officer_headers, sent, monkeypatch):
-    from core import webhooks
+    from core import events
     from core.db import db_connect
 
-    monkeypatch.setattr(webhooks, "KEEP_COUNT", 2)
+    monkeypatch.setattr(events, "KEEP_COUNT", 2)
     for title in ("first", "second", "third"):
-        webhooks.emit("ais", "pod.stopped", webhooks.Message(title=f"pod {title}", fields=(("Pod", "abc"),)))
+        events.emit("ais", "pod.stopped", events.Message(title=f"pod {title}", fields=(("Pod", "abc"),)))
         sent.wait()
-    webhooks.emit("ais", "errors", webhooks.Message(title="KeyError", text="boom", color=webhooks.RED))
+    events.emit("ais", "errors", events.Message(title="KeyError", text="boom", color=events.RED))
     sent.wait()
     try:
         body = client.get(BASE, headers=officer_headers).get_json()
-        events = [n for n in body["notifications"] if n["kind"] == "event"]
-        assert [n["subject"] for n in events] == ["KeyError", "pod third"]
-        error, pod = events
+        saved = [n for n in body["notifications"] if n["kind"] == "event"]
+        assert [n["subject"] for n in saved] == ["KeyError", "pod third"]
+        error, pod = saved
         assert error["level"] == "error" and error["link"] == "activity?tab=errors" and error["at"]
         assert pod["level"] == "info" and pod["module"] == "godfather" and pod["message"] == "Pod: abc"
         resolved = client.post(f"{BASE}/resolve", json={"ids": [error["id"]]}, headers=officer_headers).get_json()
@@ -87,32 +87,32 @@ def test_webhook_events_are_notifications(client, officer_headers, sent, monkeyp
         assert resolved["open"] == body["open"] - 1
     finally:
         db = db_connect.SessionLocal()
-        db.query(webhooks.Notification).delete()
+        db.query(events.Notification).delete()
         db.commit()
         db.close()
 
 
 def test_delete_events_in_a_batch(client, officer_headers, sent, failing_source):
-    from core import webhooks
+    from core import events
     from core.db import db_connect
 
     _, source = failing_source
     for title in ("one", "two", "three"):
-        webhooks.emit("ais", "pod.started", webhooks.Message(title=f"pod {title}"))
+        events.emit("ais", "pod.started", events.Message(title=f"pod {title}"))
     sent.wait()
     try:
         body = client.get(BASE, headers=officer_headers).get_json()
-        events = [n["id"] for n in body["notifications"] if n["kind"] == "event"]
+        saved = [n["id"] for n in body["notifications"] if n["kind"] == "event"]
         [problem] = _mine(body, source.key)
-        assert len(events) == 3
-        after = client.post(f"{BASE}/delete", json={"ids": events[:2] + [problem["id"]]}, headers=officer_headers)
+        assert len(saved) == 3
+        after = client.post(f"{BASE}/delete", json={"ids": saved[:2] + [problem["id"]]}, headers=officer_headers)
         ids = [n["id"] for n in after.get_json()["notifications"]]
-        assert events[2] in ids and not set(events[:2]) & set(ids)
+        assert saved[2] in ids and not set(saved[:2]) & set(ids)
         assert problem["id"] in ids
         assert client.post(f"{BASE}/delete", json={"ids": []}, headers=officer_headers).status_code == 400
     finally:
         db = db_connect.SessionLocal()
-        db.query(webhooks.Notification).delete()
+        db.query(events.Notification).delete()
         db.commit()
         db.close()
 
@@ -121,19 +121,19 @@ def test_deliveries_at_the_same_time_keep_each_others_notifications(app):
     import threading
     from dataclasses import asdict
 
-    from core import webhooks
+    from core import events
     from core.db import db_connect
 
-    message = asdict(webhooks.Message(title="pod at once"))
-    threads = [threading.Thread(target=webhooks.deliver, args=("ais", "pod.started", message)) for _ in range(10)]
+    message = asdict(events.Message(title="pod at once"))
+    threads = [threading.Thread(target=events.deliver, args=("ais", "pod.started", message)) for _ in range(10)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
     db = db_connect.SessionLocal()
     try:
-        assert db.query(webhooks.Notification).filter_by(title="pod at once").count() == 10
+        assert db.query(events.Notification).filter_by(title="pod at once").count() == 10
     finally:
-        db.query(webhooks.Notification).delete()
+        db.query(events.Notification).delete()
         db.commit()
         db.close()

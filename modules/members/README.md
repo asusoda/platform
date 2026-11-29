@@ -18,7 +18,7 @@ Members and their org memberships. Officer routes list, show, create and update 
 - Jobs: none.
 - Tools: `members.list`, `members.discord_roles` (scope `members:read`); `members.add`, `members.update`, `members.discord_sync` (confirm; the preview is the dry run) (scope `members:write`).
 - Officer adds and updates: an officer changes a user's own fields and Discord id only when the user is a member of that org and of no other. A user of another org only gets the membership and profile fields.
-- Webhook events: `member.joined`, when `manage_user_in_organization()` adds a membership. See [docs/webhooks.md](../../docs/webhooks.md).
+- Events: `member.joined`, when `manage_user_in_organization()` adds a membership. See [docs/alerts.md](../../docs/alerts.md).
 - Tables: `users`, `user_organization_memberships`.
 
 ## Known gaps

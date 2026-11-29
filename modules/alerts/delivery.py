@@ -3,7 +3,7 @@
 deliver() formats the message for the destination's kind, posts it to a public host with no redirects, waits
 once when the service asks to slow down, saves the result on the destination, writes a deliveries row and logs
 one line. A message that another sender posts, such as the bot's LeetCode daily post, is logged with log_post().
-send_event() is the events.deliver handler (core/webhooks.py): it sends an event to each enabled destination of
+send_event() is the events.deliver handler (core/events.py): it sends an event to each enabled destination of
 the org that takes it, when the event's module is on and the org is under alerts.messages for the event.
 No error text or log line holds a URL. No Flask here.
 """
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import requests
 
-from core import limits, net, secrets, webhooks
+from core import events, limits, net, secrets
 from core.db import session
 from core.log import get_logger
 from core.time import utcnow
@@ -52,7 +52,7 @@ class Kind:
     label: str
     pattern: re.Pattern
     example: str
-    format: Callable[[webhooks.Message], dict]
+    format: Callable[[events.Message], dict]
     hint: Callable[[str], str]
 
 
@@ -73,7 +73,7 @@ def _embed_size(embed: dict) -> int:
     )
 
 
-def _discord(message: webhooks.Message) -> dict:
+def _discord(message: events.Message) -> dict:
     """The Discord body. Empty keys are left out and each part fits Discord's embed limits."""
     embed: dict = {"title": message.title[:EMBED_TITLE] or "-", "color": message.color}
     if message.text:
@@ -143,7 +143,7 @@ def _reason(response: requests.Response) -> str:
     return f": {str(reason)[:200]}" if reason else ""
 
 
-def post(kind: str, url: str, message: webhooks.Message) -> str | None:
+def post(kind: str, url: str, message: events.Message) -> str | None:
     """Send one message. None when the service took it, else an error with no URL in it."""
     destination = KINDS.get(kind)
     if destination is None:
@@ -193,7 +193,7 @@ def _row(org_id: int, destination_id: int | None, source: str, ref: str, title: 
     )
 
 
-def deliver(db, target: Target, message: webhooks.Message, source: str, ref: str) -> str | None:
+def deliver(db, target: Target, message: events.Message, source: str, ref: str) -> str | None:
     """Post the message, save the result on the destination and in deliveries, and log it. Commits.
 
     Returns the error, or None when the message was sent. A target with no org (ERROR_WEBHOOK_URL) gets no row.
@@ -248,7 +248,7 @@ def _server_allowed() -> bool:
         return True
 
 
-def _send_server(event: str, message: webhooks.Message) -> None:
+def _send_server(event: str, message: events.Message) -> None:
     url = os.environ.get("ERROR_WEBHOOK_URL")
     if not url:
         return
@@ -259,7 +259,7 @@ def _send_server(event: str, message: webhooks.Message) -> None:
     _log(None, None, "server", event, error)
 
 
-def send_event(org_id: int | None, event: str, message: webhooks.Message, server: bool = False) -> None:
+def send_event(org_id: int | None, event: str, message: events.Message, server: bool = False) -> None:
     """Send the event to the org's enabled destinations that take it, and to ERROR_WEBHOOK_URL when server is set."""
     if server:
         _send_server(event, message)
@@ -267,7 +267,7 @@ def send_event(org_id: int | None, event: str, message: webhooks.Message, server
         return
     with session() as db:
         org = db.get(Organization, org_id)
-        spec = webhooks.EVENTS.get(event)
+        spec = events.EVENTS.get(event)
         if org is None or spec is None:
             return
         if spec.module is not None and not organizations.module_enabled(org, spec.module):

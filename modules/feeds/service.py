@@ -19,7 +19,7 @@ from typing import cast
 import requests
 from sqlalchemy.exc import IntegrityError
 
-from core import limits, secrets, submodules, webhooks
+from core import events, limits, secrets, submodules
 from core.errors import ServiceError
 from core.log import get_logger
 from core.time import utcnow
@@ -32,7 +32,7 @@ from modules.manifest import load_submodules
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
 
-from .models import AlertFeed, AlertPost, AlertRun
+from .models import Feed, FeedPost, FeedRun
 from .types import Item, SourceError
 
 logger = get_logger("feeds")
@@ -61,7 +61,7 @@ limits.declare(
     "Feeds",
     20,
     unit="feeds",
-    usage=lambda db, org_id: db.query(AlertFeed).filter_by(organization_id=org_id).count(),
+    usage=lambda db, org_id: db.query(Feed).filter_by(organization_id=org_id).count(),
 )
 
 
@@ -79,9 +79,9 @@ def http_get(url: str) -> str:
     return response.text
 
 
-def _message(item: Item, kind: str, now: datetime.datetime) -> webhooks.Message:
+def _message(item: Item, kind: str, now: datetime.datetime) -> events.Message:
     """The alert message for an item."""
-    return webhooks.Message(
+    return events.Message(
         title=item.title,
         fields=tuple(item.fields),
         url=item.url,
@@ -101,7 +101,7 @@ def _destination(db, org_id: int, destination_id: int | None) -> Destination | N
     return db.query(Destination).filter_by(organization_id=org_id, id=destination_id).first()
 
 
-def _target(db, feed: AlertFeed) -> delivery.Target | None:
+def _target(db, feed: Feed) -> delivery.Target | None:
     """Where the feed posts: its alert destination, else the older alert_webhook_<key> secret."""
     org_id = int(feed.organization_id)
     if feed.destination_id is not None:
@@ -119,15 +119,15 @@ def kinds_on(db, org_id: int) -> set[str]:
     return {kind for kind, module in KIND_MODULES.items() if organizations.module_enabled(org, module)}
 
 
-def _find(db, org_id: int, key: str) -> AlertFeed:
-    feed = db.query(AlertFeed).filter_by(organization_id=org_id, key=key).first()
+def _find(db, org_id: int, key: str) -> Feed:
+    feed = db.query(Feed).filter_by(organization_id=org_id, key=key).first()
     if feed is None or feed.kind not in kinds_on(db, org_id):
         raise FeedError("No feed with that key", 404)
     return feed
 
 
-def describe(db, feed: AlertFeed) -> dict:
-    posted = db.query(AlertPost).filter_by(feed_id=feed.id, posted=True).count()
+def describe(db, feed: Feed) -> dict:
+    posted = db.query(FeedPost).filter_by(feed_id=feed.id, posted=True).count()
     return {
         "key": feed.key,
         "kind": feed.kind,
@@ -145,7 +145,7 @@ def describe(db, feed: AlertFeed) -> dict:
 
 def list_feeds(db, org_id: int) -> list[dict]:
     on = kinds_on(db, org_id)
-    feeds = db.query(AlertFeed).filter_by(organization_id=org_id).order_by(AlertFeed.key).all()
+    feeds = db.query(Feed).filter_by(organization_id=org_id).order_by(Feed.key).all()
     return [describe(db, f) for f in feeds if f.kind in on]
 
 
@@ -157,7 +157,7 @@ def presets(db, org_id: int) -> list[dict]:
         return []
     load_submodules()
     on = kinds_on(db, org_id)
-    have = {key for (key,) in db.query(AlertFeed.key).filter_by(organization_id=org_id)}
+    have = {key for (key,) in db.query(Feed.key).filter_by(organization_id=org_id)}
     return [
         {
             "module": sub.module,
@@ -187,7 +187,7 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
     """Create or update a feed. Returns (feed, created). Commits."""
     if not KEY_PATTERN.match(key):
         raise FeedError("key must be lowercase letters, digits and dashes, up to 40 characters")
-    feed = db.query(AlertFeed).filter_by(organization_id=org_id, key=key).first()
+    feed = db.query(Feed).filter_by(organization_id=org_id, key=key).first()
     created = feed is None
     if created:
         # The org row stays locked until the commit, so two new feeds cannot both pass the limit
@@ -234,7 +234,7 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
         except secrets.SecretsError as e:
             raise FeedError(str(e), 503) from e
     if feed is None:
-        feed = AlertFeed(organization_id=org_id, key=key, kind=kind)
+        feed = Feed(organization_id=org_id, key=key, kind=kind)
         db.add(feed)
     feed.config = config
     feed.destination_id = destination_id
@@ -247,14 +247,14 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
 def delete_feed(db, org_id: int, key: str) -> None:
     """Delete a feed, its posted items and its webhook secret. Commits."""
     feed = _find(db, org_id, key)
-    db.query(AlertPost).filter_by(feed_id=feed.id).delete()
-    db.query(AlertRun).filter_by(feed_id=feed.id).delete()
+    db.query(FeedPost).filter_by(feed_id=feed.id).delete()
+    db.query(FeedRun).filter_by(feed_id=feed.id).delete()
     db.delete(feed)
     db.commit()
     secrets.delete_secret(db, org_id, _secret_name(key))
 
 
-def run(db, feed: AlertFeed, post_existing: bool = False) -> dict:
+def run(db, feed: Feed, post_existing: bool = False) -> dict:
     """Read the feed's source and post new items. Commits.
 
     On the first run, items are recorded without posting unless post_existing is true.
@@ -270,8 +270,8 @@ def run(db, feed: AlertFeed, post_existing: bool = False) -> dict:
         return _fail(db, feed, str(e), started)
     seen = {
         k
-        for (k,) in db.query(AlertPost.item_key).filter(
-            AlertPost.feed_id == feed.id, AlertPost.item_key.in_([i.key for i in items])
+        for (k,) in db.query(FeedPost.item_key).filter(
+            FeedPost.feed_id == feed.id, FeedPost.item_key.in_([i.key for i in items])
         )
     }
     new = list({i.key: i for i in items if i.key not in seen}.values())
@@ -283,7 +283,7 @@ def run(db, feed: AlertFeed, post_existing: bool = False) -> dict:
         if not seeding and posted >= MAX_POSTS_PER_RUN:
             break
         # The row is written before the post. A run that runs at the same time gets the unique key error and skips it.
-        row = AlertPost(feed_id=feed.id, item_key=item.key, title=item.title[:300], posted=not seeding)
+        row = FeedPost(feed_id=feed.id, item_key=item.key, title=item.title[:300], posted=not seeding)
         db.add(row)
         try:
             db.commit()
@@ -312,7 +312,7 @@ def run(db, feed: AlertFeed, post_existing: bool = False) -> dict:
     return result
 
 
-def _read(feed: AlertFeed) -> list[Item]:
+def _read(feed: Feed) -> list[Item]:
     config = cast(dict, feed.config) or {}
     if feed.kind == "github_jobs":
         return jobs_table.fetch(config, http_get, utcnow().date())
@@ -321,7 +321,7 @@ def _read(feed: AlertFeed) -> list[Item]:
     raise SourceError(f"Unknown feed kind {feed.kind}")
 
 
-def _fail(db, feed: AlertFeed, message: str, started: float) -> dict:
+def _fail(db, feed: Feed, message: str, started: float) -> dict:
     feed.last_error = message[:1000]
     _record(db, feed, started, error=message)
     db.commit()
@@ -329,10 +329,10 @@ def _fail(db, feed: AlertFeed, message: str, started: float) -> dict:
     return {"key": feed.key, "error": message}
 
 
-def _record(db, feed: AlertFeed, started: float, error: str | None = None, **counts) -> None:
+def _record(db, feed: Feed, started: float, error: str | None = None, **counts) -> None:
     """Add a run row for the feed and delete its runs beyond RUNS_KEPT. The caller commits."""
     db.add(
-        AlertRun(
+        FeedRun(
             feed_id=feed.id,
             started_at=feed.last_run_at,
             duration_ms=int((time.monotonic() - started) * 1000),
@@ -342,30 +342,30 @@ def _record(db, feed: AlertFeed, started: float, error: str | None = None, **cou
     )
     db.flush()
     old = (
-        db.query(AlertRun.id)
-        .filter(AlertRun.feed_id == feed.id)
-        .order_by(AlertRun.started_at.desc(), AlertRun.id.desc())
+        db.query(FeedRun.id)
+        .filter(FeedRun.feed_id == feed.id)
+        .order_by(FeedRun.started_at.desc(), FeedRun.id.desc())
         .offset(RUNS_KEPT)
         .all()
     )
     if old:
-        db.query(AlertRun).filter(AlertRun.id.in_([i for (i,) in old])).delete(synchronize_session=False)
+        db.query(FeedRun).filter(FeedRun.id.in_([i for (i,) in old])).delete(synchronize_session=False)
 
 
 def history(db, org_id: int, key: str) -> dict:
     """The feed's recent runs and the items it posted or recorded, newest first."""
     feed = _find(db, org_id, key)
     runs = (
-        db.query(AlertRun)
+        db.query(FeedRun)
         .filter_by(feed_id=feed.id)
-        .order_by(AlertRun.started_at.desc(), AlertRun.id.desc())
+        .order_by(FeedRun.started_at.desc(), FeedRun.id.desc())
         .limit(RUNS_KEPT)
         .all()
     )
     items = (
-        db.query(AlertPost)
+        db.query(FeedPost)
         .filter_by(feed_id=feed.id)
-        .order_by(AlertPost.created_at.desc(), AlertPost.id.desc())
+        .order_by(FeedPost.created_at.desc(), FeedPost.id.desc())
         .limit(HISTORY_ITEMS)
         .all()
     )
@@ -390,14 +390,14 @@ def run_now(db, org_id: int, key: str, post_existing: bool = False) -> dict:
     return run(db, _find(db, org_id, key), post_existing=post_existing)
 
 
-def due(db, now: datetime.datetime | None = None) -> list[AlertFeed]:
+def due(db, now: datetime.datetime | None = None) -> list[Feed]:
     """Enabled feeds whose every_hours has passed, in orgs that have the module of the feed on."""
     now = now or utcnow()
     feeds = []
     rows = (
-        db.query(AlertFeed, Organization)
-        .join(Organization, Organization.id == AlertFeed.organization_id)
-        .filter(AlertFeed.enabled.is_(True), Organization.is_active.is_(True))
+        db.query(Feed, Organization)
+        .join(Organization, Organization.id == Feed.organization_id)
+        .filter(Feed.enabled.is_(True), Organization.is_active.is_(True))
         .all()
     )
     for feed, org in rows:

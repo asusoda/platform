@@ -45,7 +45,7 @@ sequenceDiagram
   Job->>D: Reply under the daily post
 ```
 
-The bot posts the question itself, not through a webhook, because the solve checks reply under its message. Each org post is logged in `deliveries` with a link to the message; see it with `GET /api/dashboard/<org>/webhooks/deliveries?source=leetcode`. When the post fails, the first failure of the day is logged too and sends the `leetcode.post_failed` event, so it shows on Activity. The job tries again every 5 minutes.
+The bot posts the question itself, not through a webhook, because the solve checks reply under its message. Each org post is logged in `deliveries` with a link to the message; the Daily posts card of the LeetCode page shows the last ones, and `GET /api/dashboard/<org>/alerts/deliveries?source=leetcode` returns them. When the post fails, the first failure of the day is logged too and sends the `leetcode.post_failed` event, so it shows on Activity. The job tries again every 5 minutes.
 
 ## Routes
 

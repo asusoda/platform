@@ -5,6 +5,14 @@ export type CalendarSettings = {
   google_calendar_id: string | null;
   calendar_sync_enabled: boolean;
   last_sync_at: string | null;
+  // The org's sync cron in the server's time zone; null runs on default_sync_cron
+  sync_cron: string | null;
+  default_sync_cron: string;
+  last_attempt_at: string | null;
+  // Why the last sync failed, null after one that worked
+  last_error: string | null;
+  // The Notion properties the last sync found missing, such as "Date (date)"
+  missing_properties: string[];
 };
 
 // An event of the org's Notion calendar. Only id, title and start are always present.
