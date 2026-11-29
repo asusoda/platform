@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 from cachetools import TTLCache, cachedmethod, keys
 from croniter import croniter
-from sentry_sdk import start_transaction
 
 from core import events, secrets
 from core.config import config
@@ -24,7 +23,6 @@ from . import sync
 from .clients import GoogleCalendarClient, NotionCalendarClient
 from .events import CalendarEventDTO, Property
 from .integrations import GOOGLE_SECRET, NOTION_SECRET
-from .tracing import operation_span
 
 logger = get_logger(__name__)
 
@@ -99,7 +97,6 @@ class MultiOrgCalendarService:
         self.logger = logger_instance or logger
         self.gcal_client = GoogleCalendarClient(self.logger)
         self.notion_client = NotionCalendarClient(self.logger)
-        self.db_connect = db_connect
 
     def notion_for(self, db, org) -> NotionCalendarClient:
         """The org's own Notion integration if it has saved a token, else the instance-wide one."""
@@ -121,86 +118,50 @@ class MultiOrgCalendarService:
             info = {}
         return GoogleCalendarClient(self.logger, service_account_info=info)
 
-    def ensure_organization_calendar(
-        self, organization_id: int, organization_name: str, parent_transaction=None
-    ) -> str | None:
-        """Ensure a Google Calendar exists for the organization, create if needed."""
-        op_name = "ensure_organization_calendar"
-
-        current_transaction = parent_transaction or start_transaction(op="calendar", name=op_name)
-
-        with operation_span(
-            current_transaction, op="org_calendar", description=op_name, logger=self.logger
-        ) as transaction:
-            try:
-                db = next(self.db_connect.get_db())
-                org = db.query(Organization).filter(Organization.id == organization_id).first()
-                if not org:
-                    self.logger.error(f"Organization {organization_id} not found")
-                    return None
-
-                if org.google_calendar_id:
-                    self.logger.info(f"Organization {organization_id} already has calendar: {org.google_calendar_id}")
-                    return org.google_calendar_id
-
-                calendar_name = f"{organization_name} Events"
-                calendar_description = f"Events for {organization_name} organization"
-
-                calendar_data = self.gcal_for(db, org).create_calendar(
-                    calendar_name=calendar_name,
-                    description=calendar_description,
-                    timezone=config.TIMEZONE,
-                    parent_transaction=transaction,
-                )
-
-                if calendar_data:
-                    calendar_id = calendar_data["id"]
-
-                    org.google_calendar_id = calendar_id
-                    db.commit()
-
-                    self.logger.info(f"Created calendar {calendar_id} for organization {organization_id}")
-                    return calendar_id
-                else:
-                    self.logger.error(f"Failed to create calendar for organization {organization_id}")
-                    return None
-
-            except Exception as e:
-                self.logger.error(f"Error ensuring organization calendar: {e}")
+    def ensure_organization_calendar(self, organization_id: int, organization_name: str) -> str | None:
+        """The org's Google Calendar id, made now when the org has none. None when Google fails."""
+        db = db_connect.SessionLocal()
+        try:
+            org = db.get(Organization, organization_id)
+            if not org:
+                self.logger.error("calendar setup org=%s: no such org", organization_id)
                 return None
-            finally:
-                if transaction:
-                    transaction.finish()
-                if db:
-                    db.close()
+            if org.google_calendar_id:
+                return org.google_calendar_id
+            created = self.gcal_for(db, org).create_calendar(
+                calendar_name=f"{organization_name} Events",
+                description=f"Events for {organization_name} organization",
+                timezone=config.TIMEZONE,
+            )
+            if not created:
+                return None
+            org.google_calendar_id = created["id"]
+            db.commit()
+            self.logger.info("calendar setup org=%s calendar=%s", organization_id, created["id"])
+            return created["id"]
+        finally:
+            db.close()
 
-    def sync_organization_notion_to_google(self, organization_id: int, parent_transaction=None) -> dict[str, Any]:
+    def sync_organization_notion_to_google(self, organization_id: int) -> dict[str, Any]:
         """Sync Notion events to Google Calendar for one org, and save the time, error and missing properties."""
-        op_name = "sync_organization_notion_to_google"
-
-        current_transaction = parent_transaction or start_transaction(op="calendar", name=op_name)
-
-        with operation_span(current_transaction, op="org_sync", description=op_name, logger=self.logger) as transaction:
-            db = next(self.db_connect.get_db())
+        db = db_connect.SessionLocal()
+        try:
+            org = db.get(Organization, organization_id)
+            if not org:
+                return {"status": "error", "message": f"Organization {organization_id} not found"}
+            missing: list[Property] = []
             try:
-                org = db.query(Organization).filter(Organization.id == organization_id).first()
-                if not org:
-                    return {"status": "error", "message": f"Organization {organization_id} not found"}
-                missing: list[Property] = []
-                try:
-                    result = self._sync(db, org, missing, transaction)
-                except Exception as e:
-                    self.logger.error(f"Error syncing organization {organization_id}: {type(e).__name__}: {e}")
-                    db.rollback()
-                    result = {"status": "error", "message": f"{type(e).__name__}: {e}"}
-                _finish(db, org, result, missing)
-                return result
-            finally:
-                if transaction:
-                    transaction.finish()
-                db.close()
+                result = self._sync(db, org, missing)
+            except Exception as e:
+                self.logger.exception("calendar sync crashed org=%s", organization_id)
+                db.rollback()
+                result = {"status": "error", "message": f"{type(e).__name__}: {e}"}
+            _finish(db, org, result, missing)
+            return result
+        finally:
+            db.close()
 
-    def _sync(self, db, org: Organization, missing: list[Property], transaction) -> dict[str, Any]:
+    def _sync(self, db, org: Organization, missing: list[Property]) -> dict[str, Any]:
         """One sync of the org. Adds each Notion property it finds missing to missing."""
         if not org.notion_database_id:
             return {"status": "error", "message": "No Notion database is set"}
@@ -211,22 +172,17 @@ class MultiOrgCalendarService:
             return {"status": "error", "message": f"The Notion database is missing {', '.join(required)}"}
 
         if not org.google_calendar_id:
-            calendar_id = self.ensure_organization_calendar(org.id, org.name, transaction)
-            if not calendar_id:
+            if not self.ensure_organization_calendar(org.id, org.name):
                 return {"status": "error", "message": "The Google Calendar could not be made"}
             db.refresh(org)
 
-        notion_events = notion.fetch_events(org.notion_database_id, transaction)
+        notion_events = notion.fetch_events(org.notion_database_id)
         if notion_events is None:
             return {"status": "error", "message": "Failed to fetch events from Notion"}
 
         parsed_events = self.parse_notion_events(notion_events)
-        results = self.update_organization_google_calendar(
-            parsed_events,
-            cast(str, org.google_calendar_id),
-            org.notion_database_id,
-            transaction,
-            gcal=self.gcal_for(db, org),
+        results = sync.update_google_calendar(
+            self.gcal_for(db, org), parsed_events, cast(str, org.google_calendar_id), self.logger
         )
         org.last_sync_at = datetime.now()
         return {
@@ -237,77 +193,44 @@ class MultiOrgCalendarService:
             "skipped": len(notion_events) - len(parsed_events),
         }
 
-    def update_organization_google_calendar(
-        self,
-        parsed_events: list[CalendarEventDTO],
-        calendar_id: str,
-        notion_database_id: str,
-        parent_transaction=None,
-        gcal: GoogleCalendarClient | None = None,
-    ) -> list[dict]:
-        """Make the Google Calendar match parsed_events. See sync.update_google_calendar."""
-        return sync.update_google_calendar(
-            gcal or self.gcal_client, parsed_events, calendar_id, parent_transaction, self.logger
-        )
-
-    @cachedmethod(cache=lambda _self: _FRONTEND_CACHE, key=lambda _self, org_id, transaction=None: keys.hashkey(org_id))
-    def get_organization_events_for_frontend(self, organization_id: int, parent_transaction=None) -> dict[str, Any]:
-        """Get events for frontend display for a specific organization."""
-        op_name = "get_organization_events_for_frontend"
-
-        current_transaction = parent_transaction or start_transaction(op="calendar", name=op_name)
-
-        with operation_span(
-            current_transaction, op="org_frontend", description=op_name, logger=self.logger
-        ) as transaction:
-            try:
-                db = next(self.db_connect.get_db())
-                org = db.query(Organization).filter(Organization.id == organization_id).first()
-                if not org:
-                    return {"status": "error", "message": f"Organization {organization_id} not found"}
-
-                if not org.notion_database_id:
-                    return {
-                        "status": "error",
-                        "message": f"Organization {organization_id} has no Notion database configured",
-                    }
-
-                notion_events = self.notion_for(db, org).fetch_events(org.notion_database_id, transaction)
-                if notion_events is None:
-                    return {"status": "error", "message": "Failed to fetch events from Notion"}
-
-                parsed_events = self.parse_notion_events(notion_events)
-
-                frontend_events = [event.to_frontend_format() for event in parsed_events]
-                self._add_event_links(db, org, frontend_events, transaction)
-
+    @cachedmethod(cache=lambda _self: _FRONTEND_CACHE, key=lambda _self, org_id: keys.hashkey(org_id))
+    def get_organization_events_for_frontend(self, organization_id: int) -> dict[str, Any]:
+        """The org's published Notion events as the website shows them, with Google links. Cached 5 minutes."""
+        db = db_connect.SessionLocal()
+        try:
+            org = db.get(Organization, organization_id)
+            if not org:
+                return {"status": "error", "message": f"Organization {organization_id} not found"}
+            if not org.notion_database_id:
                 return {
-                    "status": "success",
-                    "organization_id": organization_id,
-                    "organization_name": org.name,
-                    "events": frontend_events,
-                    "total_events": len(frontend_events),
+                    "status": "error",
+                    "message": f"Organization {organization_id} has no Notion database configured",
                 }
+            notion_events = self.notion_for(db, org).fetch_events(org.notion_database_id)
+            if notion_events is None:
+                return {"status": "error", "message": "Failed to fetch events from Notion"}
+            frontend_events = [event.to_frontend_format() for event in self.parse_notion_events(notion_events)]
+            self._add_event_links(db, org, frontend_events)
+            return {
+                "status": "success",
+                "organization_id": organization_id,
+                "organization_name": org.name,
+                "events": frontend_events,
+                "total_events": len(frontend_events),
+            }
+        finally:
+            db.close()
 
-            except Exception as e:
-                self.logger.error(f"Error getting organization events: {e}")
-                return {"status": "error", "message": str(e)}
-            finally:
-                if transaction:
-                    transaction.finish()
-                if "db" in locals():
-                    db.close()
-
-    def _add_event_links(self, db, org: Organization, frontend_events: list[dict[str, Any]], transaction) -> None:
+    def _add_event_links(self, db, org: Organization, frontend_events: list[dict[str, Any]]) -> None:
         """Set jump_url on each event that the sync copied to the org's Google Calendar, from the event's htmlLink."""
         time_min = _lookup_start(frontend_events)
         if not org.google_calendar_id or time_min is None:
             return
         try:
-            links = sync.event_links(self.gcal_for(db, org), cast(str, org.google_calendar_id), time_min, transaction)
+            links = sync.event_links(self.gcal_for(db, org), cast(str, org.google_calendar_id), time_min)
         except Exception as e:
             # The events are still useful without the links
-            self.logger.warning(f"Could not read Google Calendar links for organization {org.id}: {e}")
+            self.logger.warning("calendar links not read org=%s %s: %s", org.id, type(e).__name__, e)
             return
         for event in frontend_events:
             link = links.get(event["id"])
@@ -315,121 +238,58 @@ class MultiOrgCalendarService:
                 event["jump_url"] = link
 
     def parse_notion_events(self, notion_events_raw: list[dict]) -> list[CalendarEventDTO]:
-        """Parse raw Notion events into CalendarEventDTO objects."""
-        parsed_events = []
-        failed_count = 0
-        if not notion_events_raw:
-            return []
+        """The Notion pages that parse as events. A page without a name or date is left out."""
+        parsed = [dto for dto in (CalendarEventDTO.from_notion(raw) for raw in notion_events_raw or []) if dto]
+        if len(parsed) < len(notion_events_raw or []):
+            self.logger.info(
+                "calendar notion pages skipped=%s of %s", len(notion_events_raw) - len(parsed), len(notion_events_raw)
+            )
+        return parsed
 
-        self.logger.info(f"Parsing {len(notion_events_raw)} raw Notion events.")
-        for event_data in notion_events_raw:
-            parsed_dto = CalendarEventDTO.from_notion(event_data)
-            if parsed_dto:
-                parsed_events.append(parsed_dto)
-            else:
-                failed_count += 1
+    def sync_all_organizations(self) -> dict[str, Any]:
+        """Sync every active org with calendar sync on. Counts processed, failed and skipped orgs."""
+        db = db_connect.SessionLocal()
+        try:
+            rows = (
+                db.query(Organization)
+                .filter(Organization.is_active.is_(True), Organization.calendar_sync_enabled.is_(True))
+                .all()
+            )
+            orgs = [(int(org.id), str(org.name), bool(org.notion_database_id)) for org in rows]
+        finally:
+            db.close()
+        rows = [self._sync_for_all(org_id, name, has_database) for org_id, name, has_database in orgs]
+        counts = {status: sum(1 for row in rows if row["status"] == status) for status in ("success", "skipped")}
+        failed = len(rows) - counts["success"] - counts["skipped"]
+        status = "success" if not failed else ("partial_success" if counts["success"] else "failed")
+        self.logger.info(
+            "calendar sync_all orgs=%s ok=%s failed=%s skipped=%s",
+            len(rows),
+            counts["success"],
+            failed,
+            counts["skipped"],
+        )
+        return {
+            "status": status,
+            "total_organizations": len(rows),
+            "organizations_processed": counts["success"],
+            "organizations_failed": failed,
+            "organizations_skipped": counts["skipped"],
+            "organization_results": rows,
+        }
 
-        self.logger.info(f"Successfully parsed {len(parsed_events)} events, failed to parse {failed_count}.")
-        return parsed_events
-
-    def sync_all_organizations(self, parent_transaction=None) -> dict[str, Any]:
-        """Sync all organizations that have calendar sync enabled and a valid Notion database ID."""
-        op_name = "sync_all_organizations"
-        current_transaction = parent_transaction or start_transaction(op="calendar", name=op_name)
-        with operation_span(
-            current_transaction, op="multi_org_sync", description=op_name, logger=self.logger
-        ) as transaction:
-            try:
-                db = next(self.db_connect.get_db())
-                organizations = (
-                    db.query(Organization).filter(Organization.is_active, Organization.calendar_sync_enabled).all()
-                )
-                self.logger.info(f"Found {len(organizations)} organizations with calendar sync enabled")
-                results: dict[str, Any] = {
-                    "status": "success",
-                    "total_organizations": len(organizations),
-                    "organizations_processed": 0,
-                    "organizations_failed": 0,
-                    "organizations_skipped": 0,
-                    "organization_results": [],
-                }
-                for org in organizations:
-                    try:
-                        self.logger.info(f"Processing organization: {org.name} (ID: {org.id})")
-                        if not org.notion_database_id:
-                            self.logger.warning(
-                                f"Skipping organization {org.name} (ID: {org.id}) - No Notion database ID configured."
-                            )
-                            results["organizations_skipped"] += 1
-                            results["organization_results"].append(
-                                {
-                                    "organization_id": org.id,
-                                    "organization_name": org.name,
-                                    "status": "skipped",
-                                    "message": "No Notion database ID configured",
-                                }
-                            )
-                            continue
-                        if not org.google_calendar_id:
-                            calendar_id = self.ensure_organization_calendar(
-                                cast(int, org.id), cast(str, org.name), transaction
-                            )
-                            if not calendar_id:
-                                self.logger.error(f"Failed to create calendar for organization {org.id}")
-                                results["organizations_failed"] += 1
-                                results["organization_results"].append(
-                                    {
-                                        "organization_id": org.id,
-                                        "organization_name": org.name,
-                                        "status": "failed",
-                                        "message": "Failed to create calendar",
-                                    }
-                                )
-                                continue
-                        self.logger.info(f"Starting sync for organization {org.name} (ID: {org.id})")
-                        sync_result = self.sync_organization_notion_to_google(cast(int, org.id), transaction)
-                        if sync_result.get("status") == "success":
-                            results["organizations_processed"] += 1
-                            self.logger.info(f"Successfully synced organization {org.name} (ID: {org.id})")
-                        else:
-                            results["organizations_failed"] += 1
-                            self.logger.error(
-                                f"Failed to sync organization {org.name} (ID: {org.id}): {sync_result.get('message')}"
-                            )
-                        results["organization_results"].append(
-                            {
-                                "organization_id": org.id,
-                                "organization_name": org.name,
-                                "status": sync_result.get("status"),
-                                "message": sync_result.get("message"),
-                                "events_processed": len(sync_result.get("events_processed", [])),
-                            }
-                        )
-                    except Exception as e:
-                        self.logger.error(f"Error processing organization {org.id}: {e}")
-                        results["organizations_failed"] += 1
-                        results["organization_results"].append(
-                            {
-                                "organization_id": org.id,
-                                "organization_name": org.name,
-                                "status": "error",
-                                "message": str(e),
-                            }
-                        )
-                if results["organizations_failed"] > 0:
-                    results["status"] = "partial_success" if results["organizations_processed"] > 0 else "failed"
-                self.logger.info(
-                    f"Multi-org sync completed: {results['organizations_processed']} successful, {results['organizations_failed']} failed, {results['organizations_skipped']} skipped."
-                )
-                return results
-            except Exception as e:
-                self.logger.error(f"Error in multi-org sync: {e}")
-                return {"status": "error", "message": str(e)}
-            finally:
-                if transaction:
-                    transaction.finish()
-                if "db" in locals():
-                    db.close()
+    def _sync_for_all(self, org_id: int, name: str, has_database: bool) -> dict[str, Any]:
+        """The sync_all result row of one org."""
+        row: dict[str, Any] = {"organization_id": org_id, "organization_name": name}
+        if not has_database:
+            return {**row, "status": "skipped", "message": "No Notion database ID configured"}
+        result = self.sync_organization_notion_to_google(org_id)
+        return {
+            **row,
+            "status": result.get("status"),
+            "message": result.get("message"),
+            "events_processed": len(result.get("events_processed", [])),
+        }
 
 
 # The calendar's functions for every caller (REST, MCP tools, jobs). They take a database session and an org.
@@ -459,26 +319,26 @@ def find_organization(db, org_prefix: str) -> Organization:
     raise CalendarError(f"Organization '{org_prefix}' not found", 404)
 
 
-def list_events(db, org: Organization, transaction=None) -> dict[str, Any]:
+def list_events(db, org: Organization) -> dict[str, Any]:
     """The published events of the org's Notion calendar, past and upcoming, as the website shows them."""
     if not org.notion_database_id:
         raise CalendarError(f"Organization '{org.prefix}' has no Notion database configured", 400)
-    return get_service().get_organization_events_for_frontend(org.id, transaction)
+    return get_service().get_organization_events_for_frontend(org.id)
 
 
-def sync_organization(db, org: Organization, transaction=None) -> dict[str, Any]:
+def sync_organization(db, org: Organization) -> dict[str, Any]:
     """Copy the org's Notion events into its Google Calendar."""
-    return get_service().sync_organization_notion_to_google(org.id, transaction)
+    return get_service().sync_organization_notion_to_google(org.id)
 
 
-def setup_calendar(db, org: Organization, transaction=None) -> str | None:
+def setup_calendar(db, org: Organization) -> str | None:
     """Create the org's Google Calendar if it has none. Returns the calendar id."""
-    return get_service().ensure_organization_calendar(org.id, org.name, transaction)
+    return get_service().ensure_organization_calendar(org.id, org.name)
 
 
-def sync_all(transaction=None) -> dict[str, Any]:
+def sync_all() -> dict[str, Any]:
     """Sync every active org with calendar sync turned on."""
-    return get_service().sync_all_organizations(transaction)
+    return get_service().sync_all_organizations()
 
 
 def sync_cron(org: Organization) -> str:
@@ -512,7 +372,7 @@ def due_organizations(db, now: datetime | None = None) -> list[Organization]:
     ]
 
 
-def sync_due(transaction=None) -> dict[str, int]:
+def sync_due() -> dict[str, int]:
     """Sync each org whose schedule fired since its last attempt."""
     db = db_connect.SessionLocal()
     try:
@@ -521,7 +381,7 @@ def sync_due(transaction=None) -> dict[str, int]:
         db.close()
     failed = 0
     for org_id in due:
-        result = get_service().sync_organization_notion_to_google(org_id, transaction)
+        result = get_service().sync_organization_notion_to_google(org_id)
         failed += result.get("status") != "success"
     logger.info("calendar sync_due orgs=%s failed=%s", len(due), failed)
     return {"synced": len(due) - failed, "failed": failed}

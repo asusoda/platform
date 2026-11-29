@@ -1,145 +1,79 @@
-"""HTTP routes for the calendar. The logic is in service.py; these only translate to and from HTTP."""
+"""HTTP routes for the calendar. The logic is in service.py.
+
+The bodies keep the website's shape: {"status": "error", "message": ...} on an error.
+"""
 
 from flask import Blueprint, jsonify
-from sentry_sdk import set_tag, start_transaction
 
 from core.db import db_connect
-from core.log import get_logger
 from modules.auth.decorators import auth_required
-from modules.organizations import service as organizations
 
 from . import service
-from .errors import APIErrorHandler
-
-logger = get_logger(__name__)
-
-route_error_handler = APIErrorHandler(logger, "CalendarAPI_Route")
 
 calendar_blueprint = Blueprint("calendar", __name__)
 
 
+def _answer(result: dict):
+    """The result with 500 when its status is error, else 200."""
+    return jsonify(result), 500 if result.get("status") == "error" else 200
+
+
+def _calendar_error(message: str, status: int):
+    return jsonify({"status": "error", "message": message}), status
+
+
 @calendar_blueprint.route("/<org_prefix>/events", methods=["GET"])
 def get_organization_events(org_prefix):
-    """
-    Public endpoint to get events for a specific organization.
-    Accessible via: /api/calendar/{org_prefix}/events
-    """
-    transaction = start_transaction(op="api", name="get_org_events")
-    route_error_handler.transaction = transaction
-    route_error_handler.operation_name = "get_org_events"
-    logger.info(f"Received GET request for organization events: {org_prefix}")
-    set_tag("request_type", "GET")
-    set_tag("organization_prefix", org_prefix)
-
+    """Open: the org's published events, as the website shows them."""
+    db = db_connect.SessionLocal()
     try:
-        with next(db_connect.get_db()) as session:
-            try:
-                org = service.find_organization(session, org_prefix)
-                events_result = service.list_events(session, org, transaction)
-            except service.CalendarError as e:
-                logger.warning(e.message)
-                return jsonify({"status": "error", "message": e.message}), e.status
-
-            if events_result.get("status") == "error":
-                logger.error(f"Failed to get events for org {org_prefix}: {events_result.get('message')}")
-                return jsonify(events_result), 500
-            else:
-                logger.info(f"Successfully prepared {len(events_result.get('events', []))} events for org {org_prefix}")
-                return jsonify(events_result), 200
-
-    except Exception as e:
-        route_error_handler.handle_generic_error(e)
-        return jsonify({"status": "error", "message": "An unexpected error occurred"}), 500
+        org = service.find_organization(db, org_prefix)
+        return _answer(service.list_events(db, org))
+    except service.CalendarError as e:
+        return _calendar_error(e.message, e.status)
     finally:
-        route_error_handler.transaction = None
-        if transaction:
-            transaction.finish()
+        db.close()
+
+
+def _active_org(db, org_prefix: str):
+    org = service.organizations.find_by_prefix(db, org_prefix, active_only=True)
+    if org is None:
+        raise service.CalendarError("Organization not found", 404)
+    return org
 
 
 @calendar_blueprint.route("/<org_prefix>/sync", methods=["POST"])
 @auth_required
 def sync_organization_calendar(org_prefix):
-    """
-    Admin endpoint to sync Notion to Google Calendar for a specific organization.
-    Accessible via: /api/calendar/{org_prefix}/sync
-    Requires authentication.
-    """
-    transaction = start_transaction(op="admin", name="sync_org_calendar")
-    route_error_handler.transaction = transaction
-    route_error_handler.operation_name = "sync_org_calendar"
-    logger.info(f"Received POST request to sync organization calendar: {org_prefix}")
-    set_tag("request_type", "POST")
-    set_tag("organization_prefix", org_prefix)
-
+    """Copy the org's Notion events into its Google Calendar now."""
+    db = db_connect.SessionLocal()
     try:
-        with next(db_connect.get_db()) as session:
-            org = organizations.find_by_prefix(session, org_prefix, active_only=True)
-
-            if not org:
-                logger.warning(f"Organization with prefix '{org_prefix}' not found or inactive")
-                return jsonify({"status": "error", "message": "Organization not found"}), 404
-
-            sync_result = service.sync_organization(session, org, transaction)
-
-            if sync_result.get("status") == "error":
-                logger.error(f"Failed to sync org {org_prefix}: {sync_result.get('message')}")
-                return jsonify(sync_result), 500
-            else:
-                logger.info(f"Successfully synced calendar for org {org_prefix}")
-                return jsonify(sync_result), 200
-
-    except Exception as e:
-        route_error_handler.handle_generic_error(e)
-        return jsonify({"status": "error", "message": "An unexpected error occurred"}), 500
+        return _answer(service.sync_organization(db, _active_org(db, org_prefix)))
+    except service.CalendarError as e:
+        return _calendar_error(e.message, e.status)
     finally:
-        route_error_handler.transaction = None
-        if transaction:
-            transaction.finish()
+        db.close()
 
 
 @calendar_blueprint.route("/<org_prefix>/setup", methods=["POST"])
 @auth_required
 def setup_organization_calendar(org_prefix):
-    """
-    Admin endpoint to set up calendar for a new organization.
-    Accessible via: /api/calendar/{org_prefix}/setup
-    Requires authentication.
-    """
-    transaction = start_transaction(op="admin", name="setup_org_calendar")
-    route_error_handler.transaction = transaction
-    route_error_handler.operation_name = "setup_org_calendar"
-    logger.info(f"Received POST request to setup organization calendar: {org_prefix}")
-    set_tag("request_type", "POST")
-    set_tag("organization_prefix", org_prefix)
-
+    """Make the org's Google Calendar when it has none."""
+    db = db_connect.SessionLocal()
     try:
-        with next(db_connect.get_db()) as session:
-            org = organizations.find_by_prefix(session, org_prefix, active_only=True)
-
-            if not org:
-                logger.warning(f"Organization with prefix '{org_prefix}' not found or inactive")
-                return jsonify({"status": "error", "message": "Organization not found"}), 404
-
-            calendar_id = service.setup_calendar(session, org, transaction)
-
-            if calendar_id:
-                logger.info(f"Successfully set up calendar {calendar_id} for org {org_prefix}")
-                return jsonify(
-                    {
-                        "status": "success",
-                        "message": f"Calendar set up for organization {org_prefix}",
-                        "calendar_id": calendar_id,
-                        "organization_id": org.id,
-                    }
-                ), 200
-            else:
-                logger.error(f"Failed to set up calendar for org {org_prefix}")
-                return jsonify({"status": "error", "message": "Failed to set up calendar"}), 500
-
-    except Exception as e:
-        route_error_handler.handle_generic_error(e)
-        return jsonify({"status": "error", "message": "An unexpected error occurred"}), 500
+        org = _active_org(db, org_prefix)
+        calendar_id = service.setup_calendar(db, org)
+    except service.CalendarError as e:
+        return _calendar_error(e.message, e.status)
     finally:
-        route_error_handler.transaction = None
-        if transaction:
-            transaction.finish()
+        db.close()
+    if not calendar_id:
+        return _calendar_error("Failed to set up calendar", 500)
+    return jsonify(
+        {
+            "status": "success",
+            "message": f"Calendar set up for organization {org_prefix}",
+            "calendar_id": calendar_id,
+            "organization_id": org.id,
+        }
+    ), 200

@@ -16,7 +16,7 @@ def _page(page_id, name):
 
 
 class FakeNotion:
-    def fetch_events(self, database_id, parent_transaction=None):
+    def fetch_events(self, database_id):
         return [_page("page-1", "Build night"), _page("page-2", "Social")]
 
 
@@ -25,7 +25,7 @@ class FakeGcal:
         self.events = events
         self.time_mins = []
 
-    def get_all_events(self, calendar_id, time_min=None, parent_transaction=None):
+    def get_all_events(self, calendar_id, time_min=None):
         self.time_mins.append(time_min)
         return self.events
 
@@ -80,6 +80,6 @@ def test_events_load_without_links_when_google_fails(client, soda_calendar, monk
 def test_no_google_lookup_without_events(client, soda_calendar, monkeypatch):
     gcal = FakeGcal([])
     monkeypatch.setattr(soda_calendar, "gcal_for", lambda db, org: gcal)
-    monkeypatch.setattr(FakeNotion, "fetch_events", lambda self, database_id, parent_transaction=None: [])
+    monkeypatch.setattr(FakeNotion, "fetch_events", lambda self, database_id: [])
     assert _events(client) == {}
     assert gcal.time_mins == []
