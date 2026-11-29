@@ -79,7 +79,7 @@ To add a kind, such as Slack, add a `Kind` to `KINDS` in `modules/alerts/deliver
 
 ## Routes
 
-All routes are under `/api/dashboard/<org>/alerts`, for officers of the org. Each one also answers at its older path under `/api/dashboard/<org>/webhooks`, with the same response, for dashboard bundles from before the rename. The listing keeps the key `webhooks`: a destination is a row of the `webhooks` table.
+All routes are under `/api/dashboard/<org>/alerts`, for officers of the org. The listing keeps the key `webhooks`: a destination is a row of the `webhooks` table.
 
 | Route | Does |
 | --- | --- |

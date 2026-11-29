@@ -25,24 +25,6 @@
     },
     "status": 201
   },
-  "auth-name": {
-    "caller": "none",
-    "request": "GET /api/auth/name",
-    "shape": {
-      "name": "string"
-    },
-    "status": 200
-  },
-  "auth-valid-token": {
-    "caller": "none",
-    "request": "GET /api/auth/validToken",
-    "shape": {
-      "expired": "bool",
-      "status": "string",
-      "valid": "bool"
-    },
-    "status": 200
-  },
   "calendar-events": {
     "caller": "website",
     "request": "GET /api/calendar/soda/events",

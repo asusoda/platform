@@ -4,7 +4,7 @@ Syncs an org's Notion events database to a Google Calendar, and serves the org's
 
 ```mermaid
 flowchart LR
-  notion["Notion events database"] --> sync["Sync: the schedule (calendar.sync_due), POST sync or sync-all"]
+  notion["Notion events database"] --> sync["Sync: the schedule (calendar.sync_due), or POST sync"]
   sync -->|fails| failed["calendar.sync_failed: Activity and Alerts"]
   sync --> gcal["Google Calendar"]
   notion --> events["GET /api/calendar/org/events"]

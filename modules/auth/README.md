@@ -17,7 +17,7 @@ Signs officers and members in with Discord and decides who can call a route: pla
 
 ## Surface
 
-- Routes: `/api/auth`. Sign-in, callback, exchange, refresh and logout are open. `/validToken`, `/revoke`, `/name` and the app token routes need a platform token. `/machine/whoami` needs a machine token.
+- Routes: `/api/auth`. Sign-in, callback, exchange, refresh and logout are open. The app token routes need a platform token. `/machine/whoami` needs a machine token.
 - Jobs: `auth.cleanup_tokens`, schedule `0 * * * *`.
 - Tools: none.
 - Tables: `refresh_tokens`, `revoked_tokens`, `app_tokens`, `machine_tokens`, `sessions` (not used).

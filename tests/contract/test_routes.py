@@ -37,6 +37,21 @@ REMOVED_ROUTES = [
     ("GET", "/api/calendar/events"),
     ("POST", "/api/calendar/delete-all-events"),
     ("POST", "/api/calendar/notion-webhook"),
+    # Archived to archive/ in the readability pass because no client calls them
+    ("GET", "/api/users/soda/viewUser?user_identifier=a@b.c"),
+    ("POST", "/api/users/soda/createUser?email=a@b.c&name=A"),
+    ("GET", "/api/users/soda/user?email=a@b.c"),
+    ("GET", "/api/users/soda/users"),
+    ("POST", "/api/users/soda/users"),
+    ("GET", "/api/users/soda/users/a@b.c"),
+    ("GET", "/api/auth/validToken"),
+    ("GET", "/api/auth/validateToken"),
+    ("POST", "/api/auth/revoke"),
+    ("GET", "/api/auth/name"),
+    ("GET", "/api/auth/success"),
+    ("GET", "/api/dashboard/soda/webhooks"),
+    ("GET", "/api/calendar/debug/organizations"),
+    ("POST", "/api/calendar/sync-all"),
 ]
 
 
