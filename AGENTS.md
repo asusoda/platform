@@ -60,7 +60,7 @@ Modules: alerts, auth, bot, calendar, dashboard, feeds, godfather, integrations,
 - A new module is registered in each place that `docs/writing-a-module.md` lists. `tests/test_module_layout.py` checks them.
 - A new tool gets a row in `GUARDRAILS` in `core/tools.py`: whether it writes, needs confirm, and its rate class.
 - A service takes a database session and plain values and raises a `core.errors.ServiceError` subclass.
-- Use `officer_route`, `machine_route` and `member_view` from `modules/auth/routes.py` for new routes.
+- Use the route helpers in `modules/auth/routes.py` (`officer_route`, `machine_route`, `member_view`, `org_id_route`, `public_route`) for new routes. Do not catch `Exception` in a view: the app answers it with a JSON 500 and an `error_id`.
 - A module that stores data or calls a paid service declares its limits with `limits.declare(...)` and checks them. See `docs/limits.md`.
 - A model change needs an Alembic migration. `make ci` runs `alembic check`.
 - A route change updates `tests/contract/routes.txt` (`UPDATE_ROUTES=1`). A change to a route that a client uses follows the `api-contract` skill.

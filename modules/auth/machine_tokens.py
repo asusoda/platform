@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import cast
 
+from core.errors import ServiceError
 from core.time import iso, utcnow
 from modules.auth.models import MachineToken
 from modules.auth.scopes import SCOPES
@@ -30,7 +31,7 @@ PARENT_ACTOR = re.compile(r"^(?:app|agent|cli|oauth):.*#(\d+)$")
 MAX_DEPTH = 5
 
 
-class TokenError(ValueError):
+class TokenError(ServiceError, ValueError):
     pass
 
 

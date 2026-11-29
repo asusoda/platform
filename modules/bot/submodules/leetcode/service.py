@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm.attributes import flag_modified
 
 from core import events
+from core.errors import ServiceError
 from core.log import get_logger
 from modules.bot.submodules.leetcode.models import LeetCodeLink, LeetCodeSolve
 
@@ -26,7 +27,7 @@ events.declare(
 )
 
 
-class SettingsError(ValueError):
+class SettingsError(ServiceError, ValueError):
     pass
 
 

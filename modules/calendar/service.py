@@ -514,7 +514,7 @@ def due_organizations(db, now: datetime | None = None) -> list[Organization]:
 
 def sync_due(transaction=None) -> dict[str, int]:
     """Sync each org whose schedule fired since its last attempt."""
-    db = next(db_connect.get_db())
+    db = db_connect.SessionLocal()
     try:
         due = [int(org.id) for org in due_organizations(db)]
     finally:

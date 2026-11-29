@@ -121,13 +121,15 @@ Rules:
 
 ## Routes
 
-Use the helpers in `modules/auth/routes.py`. Each one checks the caller, opens a database session, finds the org and changes a `ServiceError` into `{"error": message}` with its status.
+Use the helpers in `modules/auth/routes.py`. Each one checks the caller, opens a database session, finds the org and changes a `ServiceError` into `{"error": message}` with its status. Any other exception becomes a JSON 500 with an `error_id`, and the log has the traceback under that id, so a view does not catch `Exception` itself.
 
 | Helper | Use it for | The view gets |
 | --- | --- | --- |
 | `officer_route(blueprint, rule, methods)` | Officer routes under `/<org_prefix>` | `db, org, **path args` |
 | `machine_route(blueprint, rule, scope, methods)` | Routes for apps and agents with a machine token | `db, org, **path args` |
 | `member_view(view)` | Routes for members signed in with Discord | `db, org, discord_id, **path args` |
+| `org_id_route(blueprint, rule, methods)` | Officer routes under `/<int:org_id>` (the organizations module) | `db, org, **path args` |
+| `public_route(blueprint, rule, methods)` | Open routes under `/<org_prefix>` | `db, org, **path args` |
 
 ```python
 from functools import partial

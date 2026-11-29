@@ -1,368 +1,145 @@
-import re
+"""Officer routes for one org by id, under /api/organizations/<org_id>. The logic is in service.py."""
 
 from flask import Blueprint, jsonify, request
 
-from core import secrets
+from core import audit
 from core.db import db_connect
 from core.errors import ServiceError
-from core.http.responses import internal_error
-from core.log import get_logger
-from modules.auth import machine_tokens
+from core.http.responses import json_body
 from modules.auth.access import current_principal, is_superadmin, visible_org_filter
 from modules.auth.decorators import auth_required
+from modules.auth.routes import org_id_route
+from modules.bot.submodules.leetcode import service as leetcode
+from modules.calendar import service as calendar
 from modules.organizations import service
 from modules.organizations.models import Organization
-
-logger = get_logger(__name__)
 
 organizations_blueprint = Blueprint("organizations", __name__)
 
 
-# Org config keys that their own routes write
-OWN_ROUTE_KEYS = ("modules", "leetcode", "knowledge", "branding", "dashboard", "godfather", "access")
+def _caller_id() -> str | None:
+    principal = current_principal()
+    return principal.discord_id if principal else None
 
 
 @organizations_blueprint.route("/", methods=["GET"])
 @auth_required
 def get_organizations():
-    """Get all organizations the user has access to"""
+    """The active orgs the caller can see."""
+    db = db_connect.SessionLocal()
     try:
-        db = next(db_connect.get_db())
-        organizations = db.query(Organization).filter_by(is_active=True).order_by(Organization.id).all()
+        orgs = db.query(Organization).filter_by(is_active=True).order_by(Organization.id).all()
         visible = visible_org_filter()
         if visible is not None:
-            organizations = [org for org in organizations if str(org.guild_id) in visible]
-
-        return jsonify([org.to_dict() for org in organizations])
-    except Exception:
-        logger.exception("Error while fetching organizations")
-        return jsonify({"error": "Internal server error"}), 500
+            orgs = [org for org in orgs if str(org.guild_id) in visible]
+        return jsonify([org.to_dict() for org in orgs])
     finally:
         db.close()
 
 
-@organizations_blueprint.route("/<int:org_id>", methods=["GET"])
-@auth_required
-def get_organization(org_id):
-    """Get specific organization details"""
-    try:
-        db = next(db_connect.get_db())
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-
-        return jsonify(org.to_dict())
-    except Exception:
-        return internal_error("get_organization")
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "", ["GET"])
+def get_organization(db, org):
+    return org.to_dict()
 
 
-def _superadmin_caller() -> bool:
-    principal = current_principal()
-    return bool(principal) and is_superadmin(principal.discord_id)
+@org_id_route(organizations_blueprint, "/settings", ["PUT"])
+def update_organization_settings(db, org):
+    """Body: officer_role_id and prefix (superadmin only), config, description."""
+    caller = _caller_id()
+    service.update_org(db, org, request.get_json(silent=True), superadmin=bool(caller) and is_superadmin(caller))
+    return {"message": "Settings updated successfully"}
 
 
-@organizations_blueprint.route("/<int:org_id>/settings", methods=["PUT"])
-@auth_required
-def update_organization_settings(org_id):
-    """Update organization settings"""
-    try:
-        data = request.get_json()
-        db = next(db_connect.get_db())
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-
-        if not isinstance(data, dict):
-            return jsonify({"error": "Send a JSON object"}), 400
-        if ("officer_role_id" in data or "prefix" in data) and not _superadmin_caller():
-            return jsonify({"error": "Only the superadmin can change the officer role or the prefix"}), 403
-        if "officer_role_id" in data:
-            org.officer_role_id = data["officer_role_id"]
-        if "config" in data:
-            if not isinstance(data["config"], dict):
-                return jsonify({"error": "config must be an object"}), 400
-            # Keys with their own routes keep their stored values
-            kept = {k: v for k, v in (org.config or {}).items() if k in OWN_ROUTE_KEYS}
-            org.config = {**{k: v for k, v in data["config"].items() if k not in OWN_ROUTE_KEYS}, **kept}
-        if "prefix" in data:
-            new_prefix = data["prefix"].strip()
-
-            if not new_prefix or len(new_prefix) < 2:
-                return jsonify({"error": "Prefix must be at least 2 characters"}), 400
-            if len(new_prefix) > 20:
-                return jsonify({"error": "Prefix must be 20 characters or less"}), 400
-            if not re.match(r"^[a-z0-9_-]+$", new_prefix):
-                return jsonify(
-                    {"error": "Prefix can only contain lowercase letters, numbers, hyphens, and underscores"}
-                ), 400
-            if "--" in new_prefix and new_prefix != org.prefix:
-                return jsonify({"error": "Prefix cannot contain two hyphens in a row"}), 400
-
-            if new_prefix in service.RESERVED_PREFIXES and new_prefix != org.prefix:
-                return jsonify({"error": f"Prefix {new_prefix} is reserved for a dashboard page"}), 400
-
-            existing_org = service.find_by_prefix(db, new_prefix)
-            if existing_org and existing_org.id != org_id:
-                return jsonify({"error": "Prefix is already taken by another organization"}), 400
-
-            org.prefix = new_prefix
-        changes = {k: data[k] for k in service.SETTING_KEYS if k in data}
-        if changes:
-            try:
-                service.set_settings(db, org, changes)
-            except service.SettingsError as e:
-                db.rollback()
-                return jsonify({"error": str(e)}), 400
-
-        db.commit()
-        return jsonify({"message": "Settings updated successfully"})
-    except Exception:
-        return internal_error("update_organization_settings")
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "/calendar", ["GET"])
+def get_organization_calendar_settings(db, org):
+    return calendar.calendar_settings(org)
 
 
-@organizations_blueprint.route("/<int:org_id>/calendar", methods=["PUT"])
-@auth_required
-def update_organization_calendar_settings(org_id):
-    """Update organization calendar settings"""
-    try:
-        data = request.get_json()
-        db = next(db_connect.get_db())
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-
-        from modules.calendar import service as calendar
-
-        calendar.save_calendar_settings(db, org, data)
-        return jsonify({"message": "Calendar settings updated successfully"})
-    except ServiceError as e:
-        return jsonify({"error": e.message}), e.status
-    except Exception:
-        return internal_error("update_organization_calendar_settings")
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "/calendar", ["PUT"])
+def update_organization_calendar_settings(db, org):
+    calendar.save_calendar_settings(db, org, json_body())
+    return {"message": "Calendar settings updated successfully"}
 
 
-@organizations_blueprint.route("/<int:org_id>/calendar", methods=["GET"])
-@auth_required
-def get_organization_calendar_settings(org_id):
-    """Get organization calendar settings"""
-    try:
-        db = next(db_connect.get_db())
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-
-        from modules.calendar import service as calendar
-
-        return jsonify(calendar.calendar_settings(org))
-    except Exception:
-        logger.exception("Error while fetching organization calendar settings for org_id=%s", org_id)
-        return jsonify({"error": "Internal server error"}), 500
-    finally:
-        db.close()
-
-
-@organizations_blueprint.route("/<int:org_id>/modules", methods=["GET"])
-@auth_required
-def get_organization_modules(org_id):
+@org_id_route(organizations_blueprint, "/modules", ["GET"])
+def get_organization_modules(db, org):
     """Which optional modules are on for this organization."""
-    db = next(db_connect.get_db())
-    try:
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-        return jsonify({"modules": service.module_states(org)})
-    finally:
-        db.close()
+    return {"modules": service.module_states(org)}
 
 
-@organizations_blueprint.route("/<int:org_id>/limits", methods=["GET"])
-@auth_required
-def get_organization_limits(org_id):
-    """The org's limits and what it uses, for the modules it has on. Only the superadmin changes them."""
-    db = next(db_connect.get_db())
-    try:
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-        return jsonify({"limits": [row for row in service.limits(db, org) if row["enabled"]]})
-    finally:
-        db.close()
-
-
-@organizations_blueprint.route("/<int:org_id>/modules", methods=["PUT"])
-@auth_required
-def update_organization_modules(org_id):
+@org_id_route(organizations_blueprint, "/modules", ["PUT"])
+def update_organization_modules(db, org):
     """Turn optional modules on or off. Body: {"modules": {"points.store": false}}."""
     data = request.get_json(silent=True) or {}
-    db = next(db_connect.get_db())
-    try:
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-        try:
-            states = service.set_modules(db, org, data.get("modules"))
-        except service.ModuleError as e:
-            return jsonify({"error": str(e)}), 400
-        return jsonify({"modules": states})
-    finally:
-        db.close()
+    return {"modules": service.set_modules(db, org, data.get("modules"))}
 
 
-@organizations_blueprint.route("/<int:org_id>/leetcode", methods=["GET"])
-@auth_required
-def get_organization_leetcode(org_id):
+@org_id_route(organizations_blueprint, "/limits", ["GET"])
+def get_organization_limits(db, org):
+    """The org's limits and what it uses, for the modules it has on. Only the superadmin changes them."""
+    return {"limits": [row for row in service.limits(db, org) if row["enabled"]]}
+
+
+@org_id_route(organizations_blueprint, "/leetcode", ["GET"])
+def get_organization_leetcode(db, org):
     """The org's daily LeetCode post settings."""
-    from modules.bot.submodules.leetcode import service as leetcode
-
-    db = next(db_connect.get_db())
-    try:
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-        return jsonify({"settings": leetcode.settings(org), "enabled": service.module_enabled(org, "bot.leetcode")})
-    finally:
-        db.close()
+    return {"settings": leetcode.settings(org), "enabled": service.module_enabled(org, "bot.leetcode")}
 
 
-@organizations_blueprint.route("/<int:org_id>/leetcode", methods=["PUT"])
-@auth_required
-def update_organization_leetcode(org_id):
-    """Change the daily post settings. Body: {"channel_id": "...", "role_ping": "...", "daily_time": "09:00"}."""
-    from modules.bot.submodules.leetcode import service as leetcode
-
-    data = request.get_json(silent=True)
-    db = next(db_connect.get_db())
-    try:
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-        try:
-            saved = leetcode.save_settings(db, org, data)
-        except leetcode.SettingsError as e:
-            return jsonify({"error": str(e)}), 400
-        return jsonify({"settings": saved, "enabled": service.module_enabled(org, "bot.leetcode")})
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "/leetcode", ["PUT"])
+def update_organization_leetcode(db, org):
+    """Body: {"channel_id": "...", "role_ping": "...", "daily_time": "09:00"}."""
+    saved = leetcode.save_settings(db, org, request.get_json(silent=True))
+    return {"settings": saved, "enabled": service.module_enabled(org, "bot.leetcode")}
 
 
-@organizations_blueprint.route("/<int:org_id>/audit", methods=["GET"])
-@auth_required
-def get_organization_audit(org_id):
+@org_id_route(organizations_blueprint, "/audit", ["GET"])
+def get_organization_audit(db, org):
     """Recent changes in this organization, newest first. ?limit=100&before_id=<id> to page."""
-    from core import audit
-
-    db = next(db_connect.get_db())
-    try:
-        org = db.query(Organization).filter_by(id=org_id, is_active=True).first()
-        if not org:
-            return jsonify({"error": "Organization not found"}), 404
-        entries = audit.list_entries(
-            db,
-            org=org.prefix,
-            limit=request.args.get("limit", 100, type=int),
-            before_id=request.args.get("before_id", type=int),
-        )
-        return jsonify({"entries": entries})
-    finally:
-        db.close()
+    entries = audit.list_entries(
+        db,
+        org=org.prefix,
+        limit=request.args.get("limit", 100, type=int),
+        before_id=request.args.get("before_id", type=int),
+    )
+    return {"entries": entries}
 
 
-@organizations_blueprint.route("/<int:org_id>/secrets", methods=["GET"])
-@auth_required
-def list_organization_secrets(org_id):
+@org_id_route(organizations_blueprint, "/secrets", ["GET"])
+def list_organization_secrets(db, org):
     """Which secrets this org has saved. Values are never returned."""
-    db = next(db_connect.get_db())
-    try:
-        if not service.active_org(db, org_id):
-            return jsonify({"error": "Organization not found"}), 404
-        return jsonify(service.secret_names(db, org_id))
-    finally:
-        db.close()
+    return service.secret_names(db, org.id)
 
 
-@organizations_blueprint.route("/<int:org_id>/secrets/<string:name>", methods=["PUT"])
-@auth_required
-def set_organization_secret(org_id, name):
-    """Save a secret. Body: {"value": "..."}."""
+@org_id_route(organizations_blueprint, "/secrets/<string:name>", ["PUT"])
+def set_organization_secret(db, org, name):
+    """Body: {"value": "..."}."""
     data = request.get_json(silent=True) or {}
-    db = next(db_connect.get_db())
-    try:
-        if not service.active_org(db, org_id):
-            return jsonify({"error": "Organization not found"}), 404
-        principal = current_principal()
-        try:
-            service.save_secret(db, org_id, name, data.get("value"), principal.discord_id if principal else None)
-        except secrets.SecretsError as e:
-            return jsonify({"error": str(e)}), 400
-        return jsonify({"name": name, "set": True})
-    finally:
-        db.close()
+    service.save_secret(db, org.id, name, data.get("value"), _caller_id())
+    return {"name": name, "set": True}
 
 
-@organizations_blueprint.route("/<int:org_id>/secrets/<string:name>", methods=["DELETE"])
-@auth_required
-def delete_organization_secret(org_id, name):
-    db = next(db_connect.get_db())
-    try:
-        if not service.active_org(db, org_id):
-            return jsonify({"error": "Organization not found"}), 404
-        if not service.delete_secret(db, org_id, name):
-            return jsonify({"error": "Secret not set"}), 404
-        return jsonify({"name": name, "set": False})
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "/secrets/<string:name>", ["DELETE"])
+def delete_organization_secret(db, org, name):
+    if not service.delete_secret(db, org.id, name):
+        raise ServiceError("Secret not set", 404)
+    return {"name": name, "set": False}
 
 
-@organizations_blueprint.route("/<int:org_id>/tokens", methods=["GET"])
-@auth_required
-def list_machine_tokens(org_id):
+@org_id_route(organizations_blueprint, "/tokens", ["GET"])
+def list_machine_tokens(db, org):
     """Active machine tokens for this org, and the scopes a token can hold."""
-    db = next(db_connect.get_db())
-    try:
-        if not service.active_org(db, org_id):
-            return jsonify({"error": "Organization not found"}), 404
-        return jsonify(service.token_list(db, org_id))
-    finally:
-        db.close()
+    return service.token_list(db, org.id)
 
 
-@organizations_blueprint.route("/<int:org_id>/tokens", methods=["POST"])
-@auth_required
-def create_machine_token(org_id):
-    """Issue a token. Body: {"name", "kind": app|agent|cli, "scopes": [...], "expires_days"?}.
-    The token value is in this response only."""
-    data = request.get_json(silent=True) or {}
-    db = next(db_connect.get_db())
-    try:
-        if not service.active_org(db, org_id):
-            return jsonify({"error": "Organization not found"}), 404
-        principal = current_principal()
-        try:
-            issued = service.issue_token(db, org_id, data, principal.discord_id if principal else None)
-        except machine_tokens.TokenError as e:
-            return jsonify({"error": str(e)}), 400
-        return jsonify(issued), 201
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "/tokens", ["POST"])
+def create_machine_token(db, org):
+    """Body: {"name", "kind": app|agent|cli, "scopes": [...], "expires_days"?}. The value is in this response only."""
+    return service.issue_token(db, org.id, request.get_json(silent=True) or {}, _caller_id()), 201
 
 
-@organizations_blueprint.route("/<int:org_id>/tokens/<int:token_id>", methods=["DELETE"])
-@auth_required
-def revoke_machine_token(org_id, token_id):
-    db = next(db_connect.get_db())
-    try:
-        if not service.revoke_token(db, org_id, token_id):
-            return jsonify({"error": "Token not found"}), 404
-        return jsonify({"message": "Token revoked"})
-    finally:
-        db.close()
+@org_id_route(organizations_blueprint, "/tokens/<int:token_id>", ["DELETE"])
+def revoke_machine_token(db, org, token_id):
+    if not service.revoke_token(db, org.id, token_id):
+        raise ServiceError("Token not found", 404)
+    return {"message": "Token revoked"}

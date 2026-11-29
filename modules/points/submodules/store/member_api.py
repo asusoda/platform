@@ -23,7 +23,7 @@ NO_USER = "Could not create or find user"
 @member_view
 def get_member_store(db, org, discord_id):
     """The store for a signed-in member of the org."""
-    user = get_or_create_user(discord_id, org.id)
+    user = get_or_create_user(db, discord_id, org.id)
     user_info = {"discord_id": discord_id, "user_id": user.id if user else None, "is_member": True}
     front = service.store_front(db, org, timestamps=True)
     return {"organization": front["organization"], "user_info": user_info, "products": front["products"]}
@@ -34,7 +34,7 @@ def get_member_store(db, org, discord_id):
 @member_view
 def get_member_orders(db, org, discord_id):
     """The signed-in member's orders."""
-    user = get_or_create_user(discord_id, org.id)
+    user = get_or_create_user(db, discord_id, org.id)
     if not user:
         return error(NO_USER, 500)
     return service.member_orders(db, org.id, user.id)
@@ -45,7 +45,7 @@ def get_member_orders(db, org, discord_id):
 @member_view
 def create_member_order(db, org, discord_id):
     """Place a pending order for the signed-in member. It holds its points until a cancel or a delete."""
-    user = get_or_create_user(discord_id, org.id)
+    user = get_or_create_user(db, discord_id, org.id)
     if not user:
         return error(NO_USER, 500)
     data = request.get_json()
