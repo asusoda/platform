@@ -12,7 +12,8 @@ The script stops before it writes anything when:
   SQLite, which is at the same head as the first release on Postgres.
 - a SQLite row points at a row that does not exist (exit 3). SQLite did not enforce foreign keys; Postgres does.
   The script lists each such row and a DELETE for it.
-- a target table already holds rows, or a SQLite column has no target column (exit 2).
+- a target table already holds rows, or a SQLite table or column has no target (exit 2). A table or column that
+  no Platform code uses any more can stay in the SQLite file: name it with --leave, as table or table.column.
 
 The copy runs in one transaction, so a failure leaves the target empty. Verification compares the row count of
 every table and the points total of every organization; it exits 1 on any difference. The SQLite file is not
@@ -45,11 +46,15 @@ def revision(engine) -> str | None:
         return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
 
-def orphans(source) -> list[tuple[str, int, str]]:
+def orphans(source, left: set[str]) -> list[tuple[str, int, str]]:
     """The SQLite rows whose foreign key names a missing row, as (table, rowid, parent table)."""
     with source.connect() as conn:
         rows = conn.exec_driver_sql("PRAGMA foreign_key_check").all()
-    return [(str(table), int(rowid), str(parent)) for table, rowid, parent, _ in rows if not skipped(str(table))]
+    return [
+        (str(table), int(rowid), str(parent))
+        for table, rowid, parent, _ in rows
+        if not skipped(str(table)) and str(table) not in left
+    ]
 
 
 def counts(engine, tables) -> dict[str, int]:
@@ -83,17 +88,17 @@ def converter(column):
     return lambda value: value
 
 
-def check_columns(source_meta, target_meta) -> list[str]:
-    """Each SQLite table or column that has no place in the target, which a copy would lose."""
-    problems = []
+def check_columns(source_meta, target_meta) -> dict[str, str]:
+    """Each SQLite table or column that has no place in the target, which a copy would lose, by its --leave name."""
+    problems = {}
     for table in source_meta.sorted_tables:
         if table.name not in target_meta.tables:
-            problems.append(f"table {table.name} is not in the target")
+            problems[table.name] = f"table {table.name} is not in the target"
             continue
         target_columns = set(target_meta.tables[table.name].c.keys())
-        problems += [
-            f"column {table.name}.{c.name} is not in the target" for c in table.c if c.name not in target_columns
-        ]
+        for c in table.c:
+            if c.name not in target_columns:
+                problems[f"{table.name}.{c.name}"] = f"column {table.name}.{c.name} is not in the target"
     return problems
 
 
@@ -156,6 +161,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", help="SQLite URL, e.g. sqlite:///./data/user.db")
     parser.add_argument("target", help="Postgres URL, migrated to head")
     parser.add_argument("--verify-only", action="store_true", help="compare without copying")
+    parser.add_argument(
+        "--leave",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="a table or table.column that has no target and stays in SQLite only; repeat for each",
+    )
     args = parser.parse_args(argv)
 
     source, target = create_engine(args.source), create_engine(args.target)
@@ -177,12 +189,26 @@ def main(argv: list[str] | None = None) -> int:
         warnings.filterwarnings("ignore", "Did not recognize type 'vector'", SAWarning)
         target_meta.reflect(bind=target)
 
+    problems = check_columns(source_meta, target_meta)
+    left = set(args.leave)
+    unknown = sorted(left - set(problems))
+    if unknown:
+        print(
+            "--leave names only a table or column that has no target. These have one or do not exist:\n  "
+            + "\n  ".join(unknown)
+        )
+        return 2
+    for name in sorted(left):
+        print(f"left in SQLite: {problems[name]}")
+        if name in source_meta.tables:
+            source_meta.remove(source_meta.tables[name])
+
     if not args.verify_only:
-        missing = check_columns(source_meta, target_meta)
+        missing = [message for name, message in problems.items() if name not in left]
         if missing:
             print("These would be lost; nothing was copied:\n  " + "\n  ".join(missing))
             return 2
-        broken = orphans(source)
+        broken = orphans(source, left)
         if broken:
             print("These SQLite rows point at a row that does not exist. Nothing was copied. Delete them, then copy:")
             for table, rowid, parent in broken:

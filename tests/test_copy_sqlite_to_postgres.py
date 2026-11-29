@@ -54,7 +54,7 @@ POSTGRES_DDL = [
 ]
 
 
-def _sqlite(path: Path, revision: str = REVISION, orphan: bool = False) -> str:
+def _sqlite(path: Path, revision: str = REVISION, orphan: bool = False, legacy: bool = False) -> str:
     db = sqlite3.connect(path)
     for statement in SQLITE_DDL:
         db.execute(statement)
@@ -71,6 +71,11 @@ def _sqlite(path: Path, revision: str = REVISION, orphan: bool = False) -> str:
     db.execute("INSERT INTO knowledge_chunks_fts (chunk_id, content) VALUES ('c1', 'hello')")
     if orphan:
         db.execute("INSERT INTO points VALUES (9, 77, 1.0)")
+    if legacy:
+        # A table and a column that removed code left behind; Postgres has neither
+        db.execute("CREATE TABLE marketing_logs (id INTEGER PRIMARY KEY, organization_id INTEGER, line TEXT)")
+        db.execute("INSERT INTO marketing_logs VALUES (1, 1, 'old')")
+        db.execute("ALTER TABLE organizations ADD COLUMN ocp_sync_enabled BOOLEAN")
     db.commit()
     db.close()
     return f"sqlite:///{path}"
@@ -135,3 +140,34 @@ def test_a_row_that_points_at_nothing_stops_the_copy(tmp_path, fresh_database, c
     _postgres(fresh_database)
     assert _script().main([source, fresh_database]) == 3
     assert "DELETE FROM points WHERE rowid = 9;" in capsys.readouterr().out
+
+
+def test_a_table_or_column_with_no_target_stops_the_copy(tmp_path, fresh_database, capsys):
+    source = _sqlite(tmp_path / "user.db", legacy=True)
+    _postgres(fresh_database)
+    assert _script().main([source, fresh_database]) == 2
+    out = capsys.readouterr().out
+    assert "table marketing_logs is not in the target" in out
+    assert "column organizations.ocp_sync_enabled is not in the target" in out
+
+
+def test_leave_keeps_named_legacy_data_in_sqlite_only(tmp_path, fresh_database, capsys):
+    source = _sqlite(tmp_path / "user.db", legacy=True)
+    _postgres(fresh_database)
+    leave = ["--leave", "marketing_logs", "--leave", "organizations.ocp_sync_enabled"]
+    assert _script().main([*leave, source, fresh_database]) == 0
+    out = capsys.readouterr().out
+    assert "left in SQLite: table marketing_logs is not in the target" in out
+    assert "Verified" in out
+    assert _script().main(["--verify-only", *leave, source, fresh_database]) == 0
+
+
+def test_leave_refuses_a_name_that_has_a_target(tmp_path, fresh_database, capsys):
+    source = _sqlite(tmp_path / "user.db")
+    _postgres(fresh_database)
+    assert _script().main(["--leave", "points", source, fresh_database]) == 2
+    assert "points" in capsys.readouterr().out
+    engine = sa.create_engine(fresh_database)
+    with engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT count(*) FROM points")).scalar() == 0
+    engine.dispose()
