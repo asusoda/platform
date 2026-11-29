@@ -17,6 +17,8 @@ This page tells you how to run Platform on your machine, and on one RunPod pod w
 1. Clone the repo and install the Python dependencies:
 
    ```bash
+   git clone https://github.com/asusoda/platform.git
+   cd platform
    uv sync
    uv run pre-commit install
    ```
@@ -29,7 +31,7 @@ This page tells you how to run Platform on your machine, and on one RunPod pod w
    flask --app main org create --name "Robotics Club" --prefix robotics --guild-id <server id> --officer-role-id <role id>
    ```
 
-   The optional modules of a new org start off. Add them on the dashboard Explore page, or with `--on points,storefront`.
+   The optional modules of a new org start off. Add them on the dashboard Explore page, or with `--on points,points.store`.
 
 `make dev` adds `docker-compose.dev.yml`. It runs `python3 main.py` with the Flask reloader and mounts the source, so a Python change does not need a rebuild. The bot runs in the `bot` container.
 
@@ -56,7 +58,7 @@ To run the API with no container, start Postgres, run `uv run alembic upgrade he
 
 ### Discord apps
 
-Platform uses one Discord app: `BOT_TOKEN`, `CLIENT_ID` and `CLIENT_SECRET` all come from it. An agent bot that runs as a RunPod app (see [RunPod apps](./modules/hosting.md)) gets its own token from an org secret, such as `app_<app>_discord_token`, not from these settings.
+Platform uses one Discord app: `BOT_TOKEN`, `CLIENT_ID` and `CLIENT_SECRET` all come from it. An agent bot that runs as a RunPod app (see [Hosting apps](./modules/hosting.md)) gets its own token from an org secret, such as `app_<app>_discord_token`, not from these settings.
 
 Platform can share the app of an agent bot. Then set `RUN_BOT=false`, so that only one process connects to Discord with the token.
 
@@ -124,6 +126,7 @@ A pod that ran on SQLite has `/workspace/data/user.db`. At the first start on Po
 
 | Variable | Value |
 | --- | --- |
+| `PLATFORM_REPO` | The repo to clone. The default is `https://github.com/theaisocietyasu/bedrock.git`, which the start command above also reads |
 | `PLATFORM_BRANCH` | The branch to run |
 | `DATABASE_URL` | Leave it unset. The script uses the local Postgres. A `sqlite:` URL stops the API |
 | `PG_BACKUP_HOURS`, `PG_BACKUP_KEEP` | How often to dump the database (default 24 hours) and how many dumps to keep (default 14) |

@@ -49,7 +49,10 @@ const sections: Record<string, Section> = {
   },
   project: {
     title: 'Project',
-    pages: [['roadmap.md', 'roadmap']],
+    pages: [
+      ['roadmap.md', 'roadmap'],
+      ['releases/v1.0.md', 'v1-0'],
+    ],
   },
 };
 

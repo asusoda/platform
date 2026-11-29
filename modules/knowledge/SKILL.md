@@ -5,7 +5,7 @@ description: The org's searchable knowledge, live queries of shared content such
 
 # Knowledge
 
-Use it to find facts: the org's own documents and crawled pages, live answers from shared content (submodules such as ASU classes, clubs and events), and the web.
+Use it to find facts: the org's own documents and crawled pages, live answers from shared content (shared sub-modules such as ASU classes, clubs and events), and the web.
 
 ## Flow
 

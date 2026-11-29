@@ -7,7 +7,7 @@ Members and their org memberships. Officer routes list, show, create and update 
 | File | Holds |
 | --- | --- |
 | `api.py` | Member routes under `/<org_prefix>` |
-| `service.py` | Member lookup, create-or-update and field update for points, storefront and tools; the Discord member sync and role list; declares `members:read` and `members:write`; maps the deprecated `asu_id` and `academic_standing` keys to `student_id` and `class_standing`; merges the org's `profile_fields` |
+| `service.py` | Member lookup, create-or-update and field update for points, the store and tools; the Discord member sync and role list; declares `members:read` and `members:write`; maps the deprecated `asu_id` and `academic_standing` keys to `student_id` and `class_standing`; merges the org's `profile_fields` |
 | `models.py` | Users and org memberships |
 | `tools.py` | The `members.*` tools |
 
@@ -23,4 +23,4 @@ Members and their org memberships. Officer routes list, show, create and update 
 
 ## Known gaps
 
-- Views in `api.py` open their own session, query and commit. `service.py` has the lookups that points and storefront share.
+- Views in `api.py` open their own session, query and commit. `service.py` has the lookups that points and the store share.

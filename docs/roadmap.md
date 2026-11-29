@@ -7,12 +7,11 @@ This page lists what is left to build and the known faults. The other pages desc
 - [ ] Turn on access enforcement (`ACCESS_ENFORCE=true`) on each deployment when its `access decision=would_deny` lines show no real callers.
 - [ ] Move SoDA and the AIS server to Postgres, as [Move a SQLite server to Postgres](./operations.md#move-a-sqlite-server-to-postgres) tells. Keep the SQLite file for one week of clean operation.
 - [ ] Make `Check` a required status check on `main`.
-- [ ] Check the RunPod request and response field names against the live RunPod API. The godfather and runpod modules are tested against a fake only.
-- [ ] Tie Jeopardy to an org. It is global because the bot process has no command channel from the API.
+- [ ] Check the RunPod request and response field names against the live RunPod API. Godfather and the RunPod provider (`core/hosting/runpod.py`) are tested against a fake only.
 
-## Shared submodules and hosting
+## Shared sub-modules and hosting
 
-The design is in the doc "Platform: shared submodules and This server hosting". Done: per-org limits and container caps (#334), shared submodules (#336), who pays (#339), one Feeds module (#340), the read-only host agent and the Services card, Alerts as a Core module, the ASU sign-in, and the shared content as sub-modules of knowledge and feeds (`knowledge.asu`, `feeds.jobs`, `feeds.hackathons`; #455).
+The design is in the doc on shared sub-modules and This server hosting. Done: per-org limits and container caps (#334), shared sub-modules (#336), who pays (#339), one Feeds module (#340), the read-only host agent and the Services card, Alerts as a Core module, the ASU sign-in, and the shared content as sub-modules of knowledge and feeds (`knowledge.asu`, `feeds.jobs`, `feeds.hackathons`; #455).
 
 ```mermaid
 flowchart LR
@@ -23,7 +22,7 @@ flowchart LR
 ```
 
 - [ ] Org-made shared content: a manifest of pages and feeds made on the dashboard, approved by the superadmin before other orgs see it (`submodules.owned`).
-- [ ] Provider-neutral Hosting: a `memory` field, `cpu` optional, no RunPod words where an app can run elsewhere.
+- [x] Provider-neutral Hosting: a `memory` field and an optional `cpu` in the app manifest (`hosting/manifest.py`).
 - [x] This server: a hosting provider that runs each app as a capped container on the deployment's server, through the runner (`deploy/runner/`), with per-org app limits.
 - [ ] An address for each This server app at `<app>-<org>.apps.thesoda.io`: a wildcard DNS record and certificate. Until then an app keeps a domain that Nginx Proxy Manager sends to its published port.
 - [x] Move SoDA's services into This server apps: wiki, wtc, the website, Wayfinder and its database, the CRM (four parts), and the vault as a shared app.
@@ -31,7 +30,7 @@ flowchart LR
 - [x] Move the vault (vault.thesoda.io) into a shared app.
 - [x] Add the embedding server (Qwen3-Embedding-0.6B, llama.cpp) as a shared app. It is off by default: the deployment and the orgs keep their embedder until someone points theirs at it, which needs a re-embed.
 - [ ] Templates that make several apps and link them.
-- [ ] Deployment-wide limits on shared submodule passages and embeddings.
+- [ ] Deployment-wide limits on shared sub-module passages and embeddings.
 
 ## Core
 
@@ -48,7 +47,6 @@ flowchart LR
 | Module | Does |
 | --- | --- |
 | `events` | Native events, registration, QR check-in and attendance. Check-ins give points |
-| `members` | Roster and memberships for each term, on the `users` tables |
 | `announcements` | One message to Discord, Slack and email after an officer approves it |
 | `github` | An org's repos and issues, and app manifests from them |
 | `notion`, `google_drive` | Pages and documents as knowledge sources |
@@ -59,19 +57,9 @@ flowchart LR
 
 Campus content is a shared sub-module of knowledge, such as `modules/knowledge/submodules/asu/`. Another campus adds its own sub-module the same way.
 
-## Cleanup
-
-- [x] Rename `modules/auth/decoraters.py` to `decorators.py`.
-- [x] Move the `users` and membership tables and their helpers to `modules/users`, and the storefront queries to `modules/storefront/service.py`.
-- [x] Move the rest of the logic in `points/api.py` and `storefront/api.py` into their `service.py`.
-- [x] Remove dead routes: the camelCase aliases in points, `/api/users/<org>/submit-form`, `/api/public/getnextevent`, `/api/organizations/<id>/roles`, and the legacy calendar routes (`/events`, `/delete-all-events`, `/notion-webhook`).
-- [x] Remove the unused models `Session`, `OrganizationConfig` and `Officer`, and the unused columns `points_per_message` and `points_cooldown`.
-
 ## Known faults
 
-- `error_handler` returns the exception text to the client.
 - `GET /api/organizations/<id>/stats` and `/activity` return fixed sample data.
-- `GameCog` keeps the game state in memory, and a restart loses it.
 - The calendar sync needs the Notion properties `Name`, `Date`, `Location`, `Description` and `gcal_id`. If one has a different name, the sync skips the event and logs a warning.
 
 ## Not planned

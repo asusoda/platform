@@ -36,8 +36,10 @@ flask --app main org|jobs|config ...
 | Path | Holds |
 | --- | --- |
 | `main.py`, `bot_main.py`, `worker_main.py`, `mcp_main.py` | API, Discord bot, job worker, MCP server on port 8001 |
-| `core/` | Config, database (`core/db/`), jobs, events and notifications (`core/events.py`), tools, secrets, audit, logs, the in-process cache, HTTP hooks, the Discord client, the public URL and OAuth sign-in helpers (`core/sign_in.py`), hosting providers (`core/hosting/`: the RunPod client and provider in `runpod.py`, This server in `server.py`), per-org limits (`core/limits.py`), server health and the host agent's file (`core/host.py`), the browser and its request guard (`core/browser.py`) |
+| `core/` | Config, database (`core/db/`), jobs, events and notifications (`core/events.py`), the sub-module registry and shared content tables (`core/submodules.py`), the integrations an org connects (`core/integrations/`), tools, secrets, audit, logs, the in-process cache, HTTP hooks, the Discord client, the public URL and OAuth sign-in helpers (`core/sign_in.py`), hosting providers (`core/hosting/`: the RunPod client and provider in `runpod.py`, This server in `server.py`), per-org limits (`core/limits.py`), server health and the host agent's file (`core/host.py`), the browser and its request guard (`core/browser.py`) |
 | `modules/<name>/` | One module: `README.md`, `service.py`, `api.py`, `models.py`, `jobs.py`, `tools.py`, `SKILL.md` (for agents, when it has tools), only the files it needs |
+| `modules/<module>/submodules/<name>/` | One sub-module, such as `points.store`, with the same files as a module |
+| `hosting/` | The Hosting layer: an org's apps on a hosting provider, shared apps, deploys and rollback. Next to `modules/`, in no category |
 | `modules/registry.py`, `modules/manifest.py` | Blueprint mounts and module switches; categories, the module catalog, the modules of a new org, and model, job and tool modules |
 | `apps/` | App templates that officers create apps from on the Hosting page, such as Hermes and Vaultwarden. No Platform code |
 | `skills/` | Skills for agents that use Platform MCP, served by the `guide` tool and installable as a Hermes tap |
@@ -45,6 +47,7 @@ flask --app main org|jobs|config ...
 | `alembic/` | Migrations. Nothing creates tables at startup |
 | `tests/contract/` | Route tests, `snapshots.json`, and `routes.txt`, the list of every route |
 | `tests/test_module_layout.py` | Checks that each module is registered and documented in every place |
+| `tests/test_docs.py` | Checks the docs: links and anchors, repo paths, `make` and `flask` commands, page lists, redirects and retired names |
 | `dashboard/`, `site/` | Dashboard and member store (Vite), docs and landing site. SoDA serves the dashboard at admin.thesoda.io |
 | `docs/` | Guides, indexed in `docs/README.md` |
 
@@ -78,4 +81,4 @@ Discord sign-in needs `BOT_TOKEN`, `CLIENT_ID` and `CLIENT_SECRET` in `.env`. `m
 
 ## Docs
 
-When you change what a doc describes, change the doc in the same commit: the module `README.md`, the page in `docs/`, and this file. `site/scripts/sync-docs.ts` copies `docs/` to the site; a new or renamed page goes there too.
+When you change what a doc describes, change the doc in the same commit: the module `README.md`, the page in `docs/`, and this file. `site/scripts/sync-docs.ts` copies `docs/` to the site; a new or renamed page goes there too, and a renamed page gets a redirect in `site/next.config.ts`. `tests/test_docs.py` checks links, paths, commands and page lists, and `npm run check-diagrams` in `site/` checks each mermaid diagram.

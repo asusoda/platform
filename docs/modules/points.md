@@ -62,4 +62,4 @@ The MCP tool `points.leaderboard` (scope `points:read`) returns the leaderboard.
 
 ## Tables
 
-`points`: one row for each award, with the member, the event, the points and the officer. `points_imports`: one row for each CSV import run, the newest 50 for each org. Members and memberships are in the `users` module.
+`points`: one row for each award, with the member, the event, the points and the officer. `points_imports`: one row for each CSV import run, the newest 50 for each org. Members and memberships are in the `members` module.

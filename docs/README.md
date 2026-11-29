@@ -14,11 +14,12 @@ Platform is shared infrastructure for student orgs. One deployment serves many o
 | [API contract](./api-contract.md) | Change a route that a live client uses |
 | [Writing a module](./writing-a-module.md) | Add a module and register it |
 | [Testing](./testing.md) | Run the tests, find the shared fakes, and keep coverage above the floor |
-| [Operations](./operations.md) | Deploy, back up the database, roll back, move a SQLite server to Postgres, turn off routes |
+| [Operations](./operations.md) | Deploy, back up the database, roll back, move an old SQLite server to Postgres, turn off routes |
 | [Frontends](./frontends.md) | Work on the dashboard and the member store (`dashboard/`) |
 | [Alerts](./alerts.md) | Send org events and feeds to Discord destinations; add an event |
 | [Limits](./limits.md) | Read and change what each org may use; add a limit to a module |
 | [Roadmap](./roadmap.md) | See what is left to build and the known issues |
+| [v1.0 release notes](./releases/v1.0.md) | See what changed in v1.0 for operators, officers and clients |
 
 ## Module pages
 
@@ -35,7 +36,7 @@ Each module has a `README.md` in its folder with its files, routes, jobs, tools 
 | [Points](./modules/points.md) | Members, points from events and the leaderboard |
 | [Hosting apps](./modules/hosting.md) | App manifests, deploys to RunPod or This server, health checks and rollback |
 | [Store](./modules/store.md) | Merch store paid with points |
-| [Shared content](./modules/knowledge.md#shared-sub-modules) | Content made once for every org (code name: shared sub-modules): campus pages and live queries for knowledge, such as `knowledge.asu`, and feed presets for the Feeds module |
+| [Shared sub-modules](./modules/knowledge.md#shared-sub-modules) | Content made once for every org, which the dashboard calls shared content: campus pages and live queries for knowledge, such as `knowledge.asu`, and feed presets for the Feeds module |
 | [Uptime](./modules/uptime.md) | Checks of sites and Hosting apps, with events when one goes down or up |
 
 ## Notes
