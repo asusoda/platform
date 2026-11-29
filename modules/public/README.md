@@ -18,4 +18,4 @@ Open routes for an org's public pages: leaderboard, member list and stats, and a
 
 ## Known gaps
 
-- No `service.py`. The views in `api.py` query the tables of points, users and storefront.
+- No `service.py`. The views in `api.py` query the tables of points, members and the store.

@@ -122,6 +122,8 @@ jobs:
         cache-dependency-path: site/package-lock.json
 
     - run: npm ci
+    # mermaid.parse() on each diagram in the repo's Markdown files
+    - run: npm run check-diagrams
     - run: npm run build
 
   # Builds the four images. On main it pushes them to GHCR, and the deploy pulls them.

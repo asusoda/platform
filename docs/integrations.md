@@ -4,7 +4,7 @@ An integration is an account or a service outside Platform, such as Notion or Ru
 
 The page shows the cards in two groups:
 
-- Accounts: the org's accounts at other services. Discord, GitHub, Google, Notion and RunPod. The ASU sign-in is on the ASU submodule card (see [Sign in to ASU](#sign-in-to-asu)).
+- Accounts: the org's accounts at other services. Discord, GitHub, Google, Notion and RunPod. The ASU sign-in is on the `knowledge.asu_signin` card (see [Sign in to ASU](#sign-in-to-asu)).
 - Services: servers that Platform calls for search and page reads. Embeddings, Firecrawl, OpenRouter and SearXNG.
 
 The description of a card says what the officer connects, not what each module does with it. The "Used by" links show the modules.

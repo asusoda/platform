@@ -45,7 +45,7 @@ Per-organization credentials (a RunPod key, a Google service account, OAuth gran
 
 ## Jobs
 
-Background work is declared with `@job` in each module's `jobs.py`. On Postgres a separate worker process runs them from a Procrastinate queue. On SQLite they run in threads inside the API process. Examples are the daily LeetCode post, crawls, pod session start and stop, and token cleanup.
+Background work is declared with `@job` in each module's `jobs.py`. The worker process runs it from a Procrastinate queue in Postgres, with one queue for light jobs and one for heavy jobs such as crawls. Examples are the daily LeetCode post, crawls, pod session start and stop, and token cleanup.
 
 ## Processes
 

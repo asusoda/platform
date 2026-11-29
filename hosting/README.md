@@ -7,7 +7,7 @@ Deploys an org's own apps to pods on a hosting provider: register an app's manif
 | File | Holds |
 | --- | --- |
 | `api.py` | Machine routes for apps, deployments, deploy and rollback |
-| `officer_api.py` | Officer routes under `/api/dashboard/<org>`: apps, app templates, `hosting/providers` and shared apps |
+| `officer_api.py` | Officer routes under `/api/dashboard/<org>`: apps, app templates, `/hosting/providers` and shared apps |
 | `service.py` | Register, list, delete, start, stop and read the logs of apps; the app limits; declares `apps:read`, `apps:manage`, `apps:deploy` and the `app_*` secrets |
 | `manifest.py` | The manifest schema that every provider shares, the provider checks, and `platform.app.yaml` from the app's repo (`github_token`) |
 | `deploys.py` | Deploys, adopting a pod a failed create left, the deploy check and rollback; the `app.deployed` event |

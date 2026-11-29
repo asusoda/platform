@@ -235,6 +235,27 @@ def test_submodule_and_layer_are_documented(name):
     assert link in (MODULES / "README.md").read_text(), f"Link {where}/README.md in modules/README.md"
 
 
+@pytest.mark.parametrize("name", ["core", *NAMES, *SUBMODULE_KEYS, *LAYER_NAMES])
+def test_readme_files_table_names_each_file(name):
+    """The Files table of a README names each .py file and package in its folder, and each row names a file."""
+    folder = ROOT / "core" if name == "core" else _folder(name)
+    where = folder.relative_to(ROOT)
+    text = (folder / "README.md").read_text()
+    table = re.search(r"^## Files\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    assert table, f"Add a ## Files table to {where}/README.md"
+    named = set()
+    for row in table.group(1).splitlines():
+        if row.startswith("| `"):
+            named.update(n.rstrip("/") for n in re.findall(r"`([^`]+)`", row.split("|")[1]))
+    for path in sorted(folder.iterdir()):
+        is_file = path.suffix == ".py" and path.name != "__init__.py"
+        is_package = path.is_dir() and (path / "__init__.py").exists() and path.name != "submodules"
+        if (is_file or is_package) and not any(n == path.name or n.startswith(f"{path.name}/") for n in named):
+            raise AssertionError(f"Name `{path.name}` in the Files table of {where}/README.md")
+    for n in sorted(named):
+        assert (folder / n).exists(), f"The Files table of {where}/README.md names `{n}`, which does not exist"
+
+
 def test_data_model_lists_every_table():
     page = (ROOT / "docs" / "data-model.md").read_text()
     core_tables = [

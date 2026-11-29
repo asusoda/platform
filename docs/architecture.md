@@ -8,7 +8,7 @@ Platform is a Flask API with a Discord bot, a job worker and an MCP server. All 
 | --- | --- | --- | --- |
 | API | `main.py` under gunicorn | 8000 | Every HTTP route |
 | Discord bot | `bot_main.py` | | Slash commands and Jeopardy, with the cogs in `modules/bot` and its sub-modules `bot.games` and `bot.leetcode` |
-| Job worker | `worker_main.py` | | Runs jobs from the Procrastinate queue. Postgres only |
+| Job worker | `worker_main.py` | | Runs jobs from the Procrastinate queue |
 | MCP server | `mcp_main.py` | 8001 | Module tools for agents, over MCP |
 | Dashboard | `dashboard/` | 5001 (5173 in dev) | The officer pages for each org and the member store (Vite, React) |
 
@@ -25,7 +25,7 @@ flowchart LR
   api --> db[("Postgres + pgvector")]
   mcp --> db
   bot["Discord bot: bot_main.py"] --> db
-  worker["Job worker: worker_main.py, Postgres only"] --> db
+  worker["Job worker: worker_main.py"] --> db
   api -->|"REST, BOT_TOKEN"| discord["Discord"]
   bot --> discord
   api --> outside["RunPod, Notion, Google, GitHub and other services"]
@@ -44,7 +44,7 @@ hosting/       the Hosting layer: an org's own apps on a hosting provider
 alembic/       migrations
 tests/         pytest; tests/contract/ checks every route a client uses
 dashboard/, site/   the dashboard and member store, the docs and landing site
-deploy/        the AIS server start script (RunPod) and the SQLite to Postgres copy script
+deploy/        the AIS server start script, the This server runner, the host agent, the firewall playbook, the browser and SearXNG config, and the one-time SQLite to Postgres copy script
 ```
 
 `core/` imports nothing from `modules/`. Only the route files (`api.py`, `member_api.py`), `registry.py`, `cli.py` and the route helpers in `modules/auth/` import Flask. `make ci` checks both with import-linter.
@@ -66,7 +66,7 @@ Views get a database session from `officer_route`, `machine_route` or `member_vi
 
 A module is a folder in `modules/` with only the files it needs: `service.py` for the logic, `api.py` for the routes, `models.py`, `jobs.py` and `tools.py`. The REST routes, jobs, tools and the bot call the same `service.py` functions. [Writing a module](./writing-a-module.md) gives the rules and the places to register a module.
 
-Orgs can turn on and off the optional modules: `points`, `calendar`, `godfather`, `feeds`, `uptime`, `knowledge`, `integrations` and the `hosting` layer. The list is `OPTIONAL_MODULES` in `modules/organizations/service.py`. The Core modules, `mcp` among them, are always on. When a module is off for an org, its routes return 404 for the org (`module=` on `officer_route`, `machine_route` or the `Mount`), its tools are not listed, and its jobs skip the org. With `integrations` off, the org has no tools of connected services. If `bot.games` is off for each org of an officer, the `/api/bot` routes return 404 for that officer. The switches are in `Organization.config["modules"]`. A module with no entry is on, so an org made before the switch existed keeps the module. A new org gets an entry for each optional module and sub-module: on for the modules in `NEW_ORG_MODULES` in `modules/manifest.py`, off for the others. `NEW_ORG_MODULES` is empty, so a new org starts with Core only. Officers add and remove modules on the dashboard Explore page, or with `flask --app main org modules <prefix> --on x --off y`.
+Orgs turn the optional modules on and off. The list is `OPTIONAL_MODULES` in `modules/organizations/service.py`, and [modules/README.md](../modules/README.md) describes each one. The Core modules, `mcp` among them, are always on. When a module is off for an org, its routes return 404 for the org (`module=` on `officer_route`, `machine_route` or the `Mount`), its tools are not listed, and its jobs skip the org. With `integrations` off, the org has no tools of connected services. If `bot.games` is off for each org of an officer, the `/api/bot` routes return 404 for that officer. The switches are in `Organization.config["modules"]`. A module with no entry is on, so an org made before the switch existed keeps the module. A new org gets an entry for each optional module and sub-module: on for the modules in `NEW_ORG_MODULES` in `modules/manifest.py`, off for the others. `NEW_ORG_MODULES` is empty, so a new org starts with Core only. Officers add and remove modules on the dashboard Explore page, or with `flask --app main org modules <prefix> --on <key> --off <key>`.
 
 ### Modules, shared content, apps and integrations
 
@@ -235,24 +235,24 @@ flowchart TD
 | `calendar.events`, `calendar.settings` | `calendar:read` | calendar |
 | `calendar.update_settings`, `calendar.sync`, `calendar.setup` | `calendar:manage` | calendar |
 | `points.leaderboard` | `points:read` | points |
-| `points.entries`, `points.history`, `members.list`, `members.discord_roles` | `members:read` | points, users |
+| `points.entries`, `points.history`, `members.list`, `members.discord_roles` | `members:read` | points, members |
 | `discord.server`, `discord.channels`, `discord.messages`, `discord.search`, `discord.pins`, `discord.members`: read the org's Discord server with the bot token, only channels of that server | `discord:read` | bot |
 | `points.award`, `points.import_csv`, `points.delete` (confirm) | `points:write` | points |
-| `members.add`, `members.update`, `members.discord_sync` (confirm) | `members:write` | users |
-| `store.products`, `store.orders` | `store:read` | storefront |
-| `store.save_product`, `store.update_orders`, `store.delete_products` (confirm), `store.delete_orders` (confirm) | `store:write` | storefront |
+| `members.add`, `members.update`, `members.discord_sync` (confirm) | `members:write` | members |
+| `store.products`, `store.orders` | `store:read` | points.store |
+| `store.save_product`, `store.update_orders`, `store.delete_products` (confirm), `store.delete_orders` (confirm) | `store:write` | points.store |
 | `knowledge.search`, `knowledge.sources`, `knowledge.read_source`, `knowledge.submodules`, `knowledge.settings`, `knowledge.runs` | `knowledge:read` | knowledge |
 | `knowledge.add_document`, `knowledge.delete_source` (confirm), `knowledge.set_crawl`, `knowledge.crawl_now`, `knowledge.sync_submodule`, `knowledge.update_settings`, `knowledge.reindex` (confirm) | `knowledge:write` | knowledge |
 | `modules.submodules` | `submodules:read` | knowledge (works with it off) |
 | `modules.subscribe` (confirm), `modules.unsubscribe` (confirm) | `submodules:manage` | knowledge (works with it off) |
 | `knowledge.query`, `search` | `knowledge:read` | knowledge |
-| `hosting.shared` | `submodules:read` | runpod (works with it off) |
-| `hosting.subscribe_shared` (confirm) | `submodules:manage` | runpod (works with it off) |
-| `hosting.list`, `hosting.get`, `hosting.pod`, `hosting.templates`, `hosting.providers` | `apps:read` | runpod |
-| `hosting.register`, `hosting.create_from_template`, `hosting.delete` (confirm), `hosting.rollback` (confirm) | `apps:manage` | runpod |
-| `hosting.deploy` (confirm) | `apps:deploy` | runpod |
-| `hosting.action` (confirm) | `apps:manage` | runpod |
-| `hosting.logs` | `apps:read` | runpod |
+| `hosting.shared` | `submodules:read` | hosting (works with it off) |
+| `hosting.subscribe_shared` (confirm) | `submodules:manage` | hosting (works with it off) |
+| `hosting.list`, `hosting.get`, `hosting.pod`, `hosting.templates`, `hosting.providers` | `apps:read` | hosting |
+| `hosting.register`, `hosting.create_from_template`, `hosting.delete` (confirm), `hosting.rollback` (confirm) | `apps:manage` | hosting |
+| `hosting.deploy` (confirm) | `apps:deploy` | hosting |
+| `hosting.action` (confirm) | `apps:manage` | hosting |
+| `hosting.logs` | `apps:read` | hosting |
 | `feeds.list`, `feeds.presets`, `feeds.history`, `feeds.save`, `feeds.run`, `feeds.delete` (confirm) | `feeds:manage` | feeds |
 | `godfather.pods`, `godfather.pod_members`, `godfather.connected`, `godfather.settings`, `godfather.sessions`, `godfather.list_files`, `godfather.read_file`, `godfather.update_pod`, `godfather.update_settings`, `godfather.delete_session`, `godfather.make_folder`, `godfather.move_file` | `godfather:manage` | godfather |
 | `godfather.pod_action`, `godfather.create_pod`, `godfather.add_session`, `godfather.write_file`, `godfather.delete_file` (each confirm) | `godfather:manage` | godfather |
@@ -318,5 +318,5 @@ Each call, allowed or refused, is a row in `audit_log` with `action=tool <name>`
 | RunPod | Godfather pods and app deploys, through the hosting provider registry in `core/hosting/` | `core/hosting/runpod.py` |
 | LeetCode GraphQL | The daily question and solve checks | `modules/bot/submodules/leetcode/client.py` |
 | Error log | Errors of each process and the dashboard, grouped in `error_groups`, shown on Activity, Errors | `core/error_log.py`, `modules/dashboard/errors.py` |
-| Webhooks | Org events (errors, failed jobs, pods, deploys, orders, new members, failed crawls) posted to the org's alert destinations | `core/events.py`, `modules/alerts/` |
+| Alerts | Org events (errors, failed jobs, pods, deploys, orders, new members, failed crawls) posted to the org's alert destinations | `core/events.py`, `modules/alerts/` |
 | Sentry | Optional: errors, logs and sampled traces if `SENTRY_DSN` is set | `core/log.py` |

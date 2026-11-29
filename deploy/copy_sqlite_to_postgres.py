@@ -219,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     if verify(source, target, source_meta, target_meta):
         print("Verified: every table and every org's points total match.")
         return 0
-    print("Verification failed. Keep DATABASE_URL on SQLite.")
+    print("Verification failed. Before the switch, keep DATABASE_URL on SQLite. After it, new writes also differ.")
     return 1
 
 

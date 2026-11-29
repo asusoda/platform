@@ -1,6 +1,6 @@
 [project]
 name = "soda-platform"
-version = "0.1.0"
+version = "1.0.0"
 description = "SoDA Platform"
 authors = [{name = "SoDA", email = "asu@thesoda.io"}]
 requires-python = ">=3.12,<3.13"

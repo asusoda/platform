@@ -45,7 +45,7 @@ Each limit says who pays for what it counts (`paid_by`), so an officer sees what
 | --- | --- | --- | --- |
 | `org` | The org's own data and apps | Its own knowledge sources, its pods and apps | Yes, as counts. The default for a count limit |
 | `metered` | A shared service the org uses | The deployment's embedder, the shared MCP server, the job worker | Yes, as rates. The default for a rate limit |
-| `shared` | Content the deployment makes once for every org | A submodule's pages | No. It has no limit of an org |
+| `shared` | Content the deployment makes once for every org | The pages of a shared sub-module such as `knowledge.asu` | No. It has no limit of an org |
 
 A limit can name the integrations whose deployment default it meters (`integrations=("embeddings",)`). When an org uses the deployment's key for such an integration, the Integrations tab says which limits its use counts against.
 

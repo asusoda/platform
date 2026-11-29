@@ -33,9 +33,10 @@ The dashboard calls modules features and shared sub-modules shared content. Each
 | --- | --- | --- |
 | API | `main.py` (gunicorn) | 8000 |
 | Discord bot | `bot_main.py` | |
-| Job worker | `worker_main.py` (Postgres only) | |
+| Job worker | `worker_main.py` | |
 | MCP server | `mcp_main.py` | 8001 |
 | Dashboard and member store | `dashboard/` | 5001 (5173 in dev) |
+| Docs and landing site | `site/` (compose profile `site`) | 3010 |
 
 The database is Postgres 16 with pgvector. Alembic makes the schema.
 
