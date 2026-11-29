@@ -40,3 +40,26 @@ def test_service_error_keeps_its_message_and_status():
     response = _app().test_client().get("/refused")
     assert response.status_code == 409
     assert response.get_json() == {"error": "Not allowed here"}
+
+
+def test_app_answers_an_unhandled_error_with_json_and_keeps_http_errors():
+    from flask import abort
+
+    from core.http.responses import register_error_responses
+
+    app = Flask(__name__)
+    register_error_responses(app)
+
+    @app.route("/crash")
+    def crash():
+        raise KeyError("secret")
+
+    @app.route("/gone")
+    def gone():
+        abort(404)
+
+    client = app.test_client()
+    crashed = client.get("/crash")
+    assert crashed.status_code == 500 and len(crashed.get_json()["error_id"]) == 12
+    assert "secret" not in crashed.get_data(as_text=True)
+    assert client.get("/gone").status_code == 404

@@ -1,4 +1,4 @@
-"""Route registration for officer, member and machine-token views.
+"""Route registration for officer, member, machine-token and open views.
 
 Each view gets a database session and the org and returns a JSON-able value, a (body, status)
 tuple or a response. A ServiceError becomes {"error": message} with its status and rolls the
@@ -87,6 +87,51 @@ def officer_route(blueprint: Blueprint, rule: str, methods: list[str], *, module
 
         wrapper.__name__ = view.__name__
         blueprint.route(f"/<string:org_prefix>{rule}", methods=methods)(auth_required(wrapper))
+        return view
+
+    return decorator
+
+
+def public_route(blueprint: Blueprint, rule: str, methods: list[str]):
+    """Register an open route under /<org_prefix>, active org or not. The view gets (db, org, **path args)."""
+
+    def decorator(view):
+        def wrapper(org_prefix, **kwargs):
+            db = db_connect.SessionLocal()
+            try:
+                org = organizations.find_by_prefix(db, org_prefix)
+                if org is None:
+                    return error("Organization not found", 404)
+                return respond(db, view, org, **kwargs)
+            finally:
+                db.close()
+
+        wrapper.__name__ = view.__name__
+        blueprint.route(f"/<string:org_prefix>{rule}", methods=methods)(wrapper)
+        return view
+
+    return decorator
+
+
+def org_id_route(blueprint: Blueprint, rule: str, methods: list[str]):
+    """Register a route under /<int:org_id> for signed-in officers. The view gets (db, org, **path args).
+
+    An org that is missing or inactive answers 404 Organization not found.
+    """
+
+    def decorator(view):
+        def wrapper(org_id, **kwargs):
+            db = db_connect.SessionLocal()
+            try:
+                org = organizations.active_org(db, org_id)
+                if org is None:
+                    return error("Organization not found", 404)
+                return respond(db, view, org, **kwargs)
+            finally:
+                db.close()
+
+        wrapper.__name__ = view.__name__
+        blueprint.route(f"/<int:org_id>{rule}", methods=methods)(auth_required(wrapper))
         return view
 
     return decorator

@@ -4,6 +4,7 @@ import functools
 import uuid
 
 from flask import jsonify, request
+from werkzeug.exceptions import HTTPException
 
 from core.errors import ServiceError
 from core.log import get_logger
@@ -43,3 +44,16 @@ def error_handler(f):
             return internal_error(f.__name__)
 
     return wrapper
+
+
+def register_error_responses(app) -> None:
+    """Answer an exception no view handled with internal_error: a JSON 500 with an error id, traceback in the log.
+
+    An HTTPException, such as abort(404), keeps its own response.
+    """
+
+    @app.errorhandler(Exception)
+    def unhandled(e: Exception):
+        if isinstance(e, HTTPException):
+            return e
+        return internal_error(request.endpoint or request.path)

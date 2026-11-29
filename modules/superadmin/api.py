@@ -23,7 +23,7 @@ superadmin_blueprint = Blueprint("superadmin", __name__)
 
 def _run(work, where: str | None = None):
     """work(db) in a new session, through respond. With where, any other exception gives internal_error(where)."""
-    db = next(db_connect.get_db())
+    db = db_connect.SessionLocal()
     try:
         return respond(db, work)
     except Exception:

@@ -7,6 +7,7 @@ Open routes for an org's public pages: leaderboard, member list and stats, and a
 | File | Holds |
 | --- | --- |
 | `api.py` | Public leaderboard, users, stats, the leaderboard for all orgs, and the favicon |
+| `service.py` | The org summary, member list and counts that the open pages show |
 | `static/` | `favicon.ico` |
 
 ## Surface
@@ -15,7 +16,3 @@ Open routes for an org's public pages: leaderboard, member list and stats, and a
 - Jobs: none.
 - Tools: none.
 - Tables: none of its own. It reads `users`, `user_organization_memberships`, `points`, `products` and `orders`.
-
-## Known gaps
-
-- No `service.py`. The views in `api.py` query the tables of points, members and the store.

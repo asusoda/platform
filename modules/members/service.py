@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 
 from core import events
 from core.config import config
-from core.db import db_connect
 from core.errors import ServiceError
 from core.integrations.discord import DiscordDirectory, DiscordUnavailable
 from core.log import get_logger
@@ -337,25 +336,14 @@ def manage_user_in_organization(
         return None, False, str(e)
 
 
-def get_or_create_user(discord_id, organization_id, username=None):
-    """The member with this Discord id, created and added to the org when missing. None on an error."""
-    db = next(db_connect.get_db())
-    try:
-        user_data = {"username": username, "name": username or f"User_{discord_id}"}
-
-        user, success, message = manage_user_in_organization(db, organization_id, user_data, discord_id=discord_id)
-
-        if success:
-            logger.debug(f"{message} - User {user.id} in org {organization_id}")
-            return user
-        logger.debug(f"Error: {message}")
+def get_or_create_user(db, discord_id, organization_id, username=None):
+    """The member with this Discord id, created and added to the org when missing. None when that fails."""
+    user_data = {"username": username, "name": username or f"User_{discord_id}"}
+    user, success, message = manage_user_in_organization(db, organization_id, user_data, discord_id=discord_id)
+    if not success:
+        logger.warning("member not found or created org_id=%s discord_id=%s: %s", organization_id, discord_id, message)
         return None
-
-    except Exception as e:
-        logger.error(f"Error creating user: {e}")
-        return None
-    finally:
-        db.close()
+    return user
 
 
 def _clerk_name(clerk_user, email: str) -> str:

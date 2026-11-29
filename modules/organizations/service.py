@@ -60,11 +60,11 @@ def switch_keys() -> list[str]:
     return [*OPTIONAL_MODULES, *submodules.SUBMODULES]
 
 
-class ModuleError(ValueError):
+class ModuleError(ServiceError, ValueError):
     pass
 
 
-class OrganizationError(ValueError):
+class OrganizationError(ServiceError, ValueError):
     pass
 
 
@@ -316,6 +316,50 @@ def set_settings(db, org: Organization, changes: object) -> dict:
     org.description = value.strip() if value else None
     db.commit()
     return settings(org)
+
+
+# Org config keys that their own routes write. PUT settings keeps their stored values.
+OWN_ROUTE_KEYS = ("modules", "leetcode", "knowledge", "branding", "dashboard", "godfather", "access")
+
+
+def _check_new_prefix(db, org: Organization, prefix: object) -> str:
+    """The new prefix, stripped, or SettingsError saying which rule it breaks."""
+    new_prefix = str(prefix or "").strip()
+    if len(new_prefix) < 2:
+        raise SettingsError("Prefix must be at least 2 characters")
+    if len(new_prefix) > 20:
+        raise SettingsError("Prefix must be 20 characters or less")
+    if not re.match(r"^[a-z0-9_-]+$", new_prefix):
+        raise SettingsError("Prefix can only contain lowercase letters, numbers, hyphens, and underscores")
+    if new_prefix != org.prefix and "--" in new_prefix:
+        raise SettingsError("Prefix cannot contain two hyphens in a row")
+    if new_prefix != org.prefix and new_prefix in RESERVED_PREFIXES:
+        raise SettingsError(f"Prefix {new_prefix} is reserved for a dashboard page")
+    taken = find_by_prefix(db, new_prefix)
+    if taken and taken.id != org.id:
+        raise SettingsError("Prefix is already taken by another organization")
+    return new_prefix
+
+
+def update_org(db, org: Organization, data: object, *, superadmin: bool) -> None:
+    """Apply PUT settings: officer_role_id and prefix (superadmin only), config, and the SETTING_KEYS. Commits."""
+    if not isinstance(data, dict):
+        raise SettingsError("Send a JSON object")
+    if ("officer_role_id" in data or "prefix" in data) and not superadmin:
+        raise SettingsError("Only the superadmin can change the officer role or the prefix", 403)
+    if "officer_role_id" in data:
+        org.officer_role_id = data["officer_role_id"]
+    if "config" in data:
+        if not isinstance(data["config"], dict):
+            raise SettingsError("config must be an object")
+        kept = {k: v for k, v in (org.config or {}).items() if k in OWN_ROUTE_KEYS}
+        org.config = {**{k: v for k, v in data["config"].items() if k not in OWN_ROUTE_KEYS}, **kept}
+    if "prefix" in data:
+        org.prefix = _check_new_prefix(db, org, data["prefix"])
+    changes = {k: data[k] for k in SETTING_KEYS if k in data}
+    if changes:
+        set_settings(db, org, changes)
+    db.commit()
 
 
 # Org secrets and machine tokens
