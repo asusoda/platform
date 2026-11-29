@@ -4,7 +4,6 @@ import logging
 from typing import Any, cast
 
 import pytest
-from sentry_sdk import start_transaction
 
 from modules.calendar.clients import GoogleCalendarClient
 from modules.calendar.events import CalendarEventDTO
@@ -25,17 +24,17 @@ class FakeGcal:
         self.deleted = []
         self.created = []
 
-    def get_all_events(self, calendar_id, time_min=None, parent_transaction=None):
+    def get_all_events(self, calendar_id, time_min=None):
         return self.events
 
-    def update_event(self, calendar_id, gcal_event_id, event_data, notion_page_id, parent_transaction=None):
+    def update_event(self, calendar_id, gcal_event_id, event_data, notion_page_id):
         return {"id": gcal_event_id}
 
-    def create_event(self, calendar_id, event_data, notion_page_id, parent_transaction=None):
+    def create_event(self, calendar_id, event_data, notion_page_id):
         self.created.append(notion_page_id)
         return f"https://calendar.google.com/event?{notion_page_id}", f"evt-{notion_page_id}"
 
-    def batch_delete_events(self, calendar_id, event_ids, op, parent_transaction=None):
+    def batch_delete_events(self, calendar_id, event_ids, op):
         self.deleted.extend(event_ids)
         return len(event_ids), 0
 
@@ -57,7 +56,6 @@ def test_sync_deletes_only_events_of_pages_that_are_gone():
         cast(GoogleCalendarClient, gcal),
         [_dto("kept"), _dto("new")],
         "cal-1",
-        start_transaction(op="test"),
         logging.getLogger(),
     )
 

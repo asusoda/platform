@@ -140,7 +140,9 @@ def test_a_broken_org_google_key_fails_instead_of_using_the_instance_account(
 
 
 def test_calendar_update_writes_through_the_given_client(client):
-    from modules.calendar import service
+    import logging
+
+    from modules.calendar import sync
     from modules.calendar.clients import GoogleCalendarClient
     from modules.calendar.events import CalendarEventDTO
 
@@ -148,10 +150,10 @@ def test_calendar_update_writes_through_the_given_client(client):
         def __init__(self):
             self.created = []
 
-        def get_all_events(self, calendar_id, time_min=None, parent_transaction=None):
+        def get_all_events(self, calendar_id, time_min=None):
             return []
 
-        def create_event(self, calendar_id, data, notion_page_id, parent_transaction=None):
+        def create_event(self, calendar_id, data, notion_page_id):
             self.created.append((calendar_id, notion_page_id))
             return "evt1", "https://calendar/evt1"
 
@@ -159,11 +161,6 @@ def test_calendar_update_writes_through_the_given_client(client):
     event = CalendarEventDTO(
         summary="Meeting", start={"date": "2026-10-09"}, end={"date": "2026-10-09"}, notion_page_id="p1"
     )
-    from sentry_sdk import start_transaction
-
-    with start_transaction(op="test", name="update") as transaction:
-        results = service.get_service().update_organization_google_calendar(
-            [event], "cal1", "db1", transaction, gcal=cast(GoogleCalendarClient, fake)
-        )
+    results = sync.update_google_calendar(cast(GoogleCalendarClient, fake), [event], "cal1", logging.getLogger())
     assert fake.created == [("cal1", "p1")]
     assert results[0]["status"] == "created"
