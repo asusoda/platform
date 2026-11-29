@@ -85,8 +85,6 @@ class DateParser:
         if end_date_dict and ("date" in end_date_dict or "dateTime" in end_date_dict):
             return end_date_dict
 
-        logger.debug("End date missing or invalid. Calculating based on start: %s", start_date_dict)
-
         if "date" in start_date_dict:
             try:
                 start_date_obj = datetime.strptime(start_date_dict["date"], "%Y-%m-%d")
@@ -94,7 +92,7 @@ class DateParser:
                 end_date_obj = start_date_obj + timedelta(days=1)
                 return {"date": end_date_obj.strftime("%Y-%m-%d")}
             except ValueError as e:
-                logger.error("Error calculating end date for all-day event starting %s: %s", start_date_dict["date"], e)
+                logger.error("end date not calculated for an all-day event: %s", e)
                 capture_exception(e)
                 return start_date_dict.copy()
 
