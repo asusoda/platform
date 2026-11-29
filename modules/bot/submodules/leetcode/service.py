@@ -86,7 +86,7 @@ def record_solve(db, discord_id: str, title_slug: str, solved_date: datetime.dat
         db.add(LeetCodeSolve(discord_id=discord_id, title_slug=title_slug, solved_date=solved_date))
         db.commit()
     except Exception:
-        logger.error(f"Failed to record solve for {discord_id}", exc_info=True)
+        logger.error("Failed to record solve for %s", discord_id, exc_info=True)
         db.rollback()
 
 

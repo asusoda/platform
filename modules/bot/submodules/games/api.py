@@ -12,7 +12,6 @@ import discord
 from flask import Blueprint, current_app, jsonify, request
 
 from core.db import db_connect as db
-from core.http.responses import internal_error
 from core.log import get_logger
 from modules.auth.access import any_officer_denial, current_principal, is_superadmin, officer_guild_ids
 from modules.bot.bot import BotFork
@@ -53,7 +52,7 @@ def _games_on() -> bool:
 
 
 def _errors(view: Callable) -> Callable:
-    """Turn a GameError into {"error": message} with its status, and any other exception into internal_error."""
+    """Turn a GameError into {"error": message} with its status."""
     if inspect.iscoroutinefunction(view):
 
         @functools.wraps(view)
@@ -62,8 +61,6 @@ def _errors(view: Callable) -> Callable:
                 return await view(*args, **kwargs)
             except service.GameError as e:
                 return jsonify({"error": e.message}), e.status
-            except Exception:
-                return internal_error(run_async.__name__)
 
         return run_async
 
@@ -73,8 +70,6 @@ def _errors(view: Callable) -> Callable:
             return view(*args, **kwargs)
         except service.GameError as e:
             return jsonify({"error": e.message}), e.status
-        except Exception:
-            return internal_error(run.__name__)
 
     return run
 

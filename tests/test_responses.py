@@ -1,15 +1,16 @@
-"""error_handler and internal_error: a 500 gives an error id and no exception text."""
+"""error_handler and the app error handler: a 500 gives an error id and no exception text."""
 
 import logging
 
 from flask import Flask
 
 from core.errors import ServiceError
-from core.http.responses import error_handler
+from core.http.responses import error_handler, register_error_responses
 
 
 def _app() -> Flask:
     app = Flask(__name__)
+    register_error_responses(app)
 
     @app.route("/boom")
     @error_handler
@@ -44,8 +45,6 @@ def test_service_error_keeps_its_message_and_status():
 
 def test_app_answers_an_unhandled_error_with_json_and_keeps_http_errors():
     from flask import abort
-
-    from core.http.responses import register_error_responses
 
     app = Flask(__name__)
     register_error_responses(app)

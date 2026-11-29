@@ -5,7 +5,6 @@ from flask import Blueprint, jsonify, request
 from core import audit, error_log
 from core.db import db_connect
 from core.errors import ServiceError
-from core.http.responses import internal_error
 from core.log import get_logger
 from hosting import deploys, shared
 from hosting import service as apps
@@ -21,16 +20,11 @@ logger = get_logger(__name__)
 superadmin_blueprint = Blueprint("superadmin", __name__)
 
 
-def _run(work, where: str | None = None):
-    """work(db) in a new session, through respond. With where, any other exception gives internal_error(where)."""
+def _run(work):
+    """work(db) in a new session, through respond."""
     db = db_connect.SessionLocal()
     try:
         return respond(db, work)
-    except Exception:
-        if where is None:
-            raise
-        db.rollback()
-        return internal_error(where)
     finally:
         db.close()
 
@@ -46,31 +40,28 @@ def check_superadmin():
 
     It answers for the caller's own valid token only, so it does not need superadmin_required.
     """
-    try:
-        auth_header = request.headers.get("Authorization")
-        if not auth_header or not auth_header.startswith("Bearer "):
-            logger.error("superadmin check refused: no Bearer Authorization header")
-            return jsonify({"error": "Authorization header required"}), 401
+    auth_header = request.headers.get("Authorization")
+    if not auth_header or not auth_header.startswith("Bearer "):
+        logger.error("superadmin check refused: no Bearer Authorization header")
+        return jsonify({"error": "Authorization header required"}), 401
 
-        token = auth_header.split(" ")[1]
-        refusal = header_token_refusal(token)
-        if refusal:
-            return refusal
-        token_data = token_manager.decode_token(token)
-        if not token_data:
-            logger.error("superadmin check refused: the token does not decode")
-            return jsonify({"error": "Invalid token"}), 401
+    token = auth_header.split(" ")[1]
+    refusal = header_token_refusal(token)
+    if refusal:
+        return refusal
+    token_data = token_manager.decode_token(token)
+    if not token_data:
+        logger.error("superadmin check refused: the token does not decode")
+        return jsonify({"error": "Invalid token"}), 401
 
-        user_discord_id = token_data.get("discord_id")
-        if not user_discord_id:
-            logger.error("superadmin check refused: the token has no discord_id")
-            return jsonify({"error": "Token missing Discord ID"}), 401
+    user_discord_id = token_data.get("discord_id")
+    if not user_discord_id:
+        logger.error("superadmin check refused: the token has no discord_id")
+        return jsonify({"error": "Token missing Discord ID"}), 401
 
-        if service.is_superadmin(user_discord_id):
-            return jsonify({"is_superadmin": True}), 200
-        return jsonify({"is_superadmin": False}), 403
-    except Exception:
-        return internal_error("superadmin.check_superadmin")
+    if service.is_superadmin(user_discord_id):
+        return jsonify({"is_superadmin": True}), 200
+    return jsonify({"is_superadmin": False}), 403
 
 
 @superadmin_blueprint.route("/dashboard", methods=["GET"])
@@ -79,7 +70,7 @@ def get_dashboard():
     """Guilds without an org, every org, and the orgs whose guild has the caller."""
     principal = current_principal()
     officer_id = principal.discord_id if principal else None
-    return _run(lambda db: service.dashboard(db, discord_directory(), officer_id), "superadmin.get_dashboard")
+    return _run(lambda db: service.dashboard(db, discord_directory(), officer_id))
 
 
 @superadmin_blueprint.route("/orgs", methods=["GET"])
@@ -93,19 +84,14 @@ def get_orgs():
 @superadmin_required
 def get_guild_roles(guild_id):
     """The guild's roles, highest first, without @everyone and integration roles."""
-    return _run(
-        lambda db: {"roles": service.roles_of_guild(discord_directory(), guild_id)}, "superadmin.get_guild_roles"
-    )
+    return _run(lambda db: {"roles": service.roles_of_guild(discord_directory(), guild_id)})
 
 
 @superadmin_blueprint.route("/update_officer_role/<int:org_id>", methods=["PUT"])
 @superadmin_required
 def update_officer_role(org_id):
     """Set the org's officer role. An empty officer_role_id clears it."""
-    return _run(
-        lambda db: service.set_officer_role(db, discord_directory(), org_id, request.get_json()),
-        "superadmin.update_officer_role",
-    )
+    return _run(lambda db: service.set_officer_role(db, discord_directory(), org_id, request.get_json()))
 
 
 @superadmin_blueprint.route("/add_org/<guild_id>", methods=["POST"])
@@ -123,10 +109,7 @@ def add_organization(guild_id):
 @superadmin_required
 def remove_organization(org_id):
     """Delete an org and the rows that belong to it. 409 while the org has apps or pods on a provider."""
-    return _run(
-        lambda db: {"message": f"Organization {service.delete_organization(db, org_id)} removed successfully!"},
-        "superadmin.remove_organization",
-    )
+    return _run(lambda db: {"message": f"Organization {service.delete_organization(db, org_id)} removed successfully!"})
 
 
 @superadmin_blueprint.route("/audit", methods=["GET"])

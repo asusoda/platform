@@ -72,12 +72,12 @@ def extract_property(properties: dict, name: str, prop_type: str) -> Any | None:
         elif prop_type == "phone_number":
             return prop_data.get("phone_number")
         else:
-            logger.warning(f"Unhandled property type '{prop_type}' requested for property '{name}'.")
+            logger.warning("Unhandled property type '%s' requested for property '%s'.", prop_type, name)
             return None
 
     except Exception as e:
         capture_exception(e)
-        logger.error(f"Error extracting property '{name}' of type '{prop_type}': {str(e)}")
+        logger.error("Error extracting property '%s' of type '%s': %s", name, prop_type, e)
         set_context(
             "property_error",
             {"property_name": name, "property_type": prop_type, "raw_data": properties.get(name), "error": str(e)},

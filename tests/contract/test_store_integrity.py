@@ -115,12 +115,16 @@ def test_checkout_refuses_a_charge_above_the_balance(client, clerk_headers, db, 
 def test_checkout_writes_nothing_if_the_charge_fails(client, clerk_headers, db, mug, monkeypatch):
     from modules.points.models import Points
 
+    calls: list[int] = []
+
     def fail(self, **kwargs):
+        calls.append(1)
         raise RuntimeError("points write failed")
 
     orders = _orders(db)
     monkeypatch.setattr(Points, "__init__", fail)
     assert _checkout(client, clerk_headers, mug, total=300).status_code == 500
+    assert calls == [1], "a crash in the view is not retried as another sign-in"
     monkeypatch.undo()
     assert _orders(db) == orders
     assert _stock(db, mug) == 10

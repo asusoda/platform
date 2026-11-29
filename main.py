@@ -158,7 +158,7 @@ def run_auth_bot_in_thread():
     except discord.errors.LoginFailure:
         logger.error("Login failed for auth bot. Check BOT_TOKEN.")
     except Exception as e:
-        logger.error(f"Error in auth bot thread: {e}", exc_info=True)
+        logger.error("Error in auth bot thread: %s", e, exc_info=True)
     finally:
         if loop.is_running() and not auth_bot_instance.is_closed():
             logger.info("Closing auth bot...")
