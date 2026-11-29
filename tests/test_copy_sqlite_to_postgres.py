@@ -26,21 +26,31 @@ def _script():
 
 SQLITE_DDL = [
     "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)",
-    "CREATE TABLE organizations (id INTEGER PRIMARY KEY, prefix VARCHAR(20), is_active BOOLEAN, config JSON,"
-    " created_at DATETIME)",
+    (
+        "CREATE TABLE organizations (id INTEGER PRIMARY KEY, prefix VARCHAR(20), is_active BOOLEAN, config JSON,"
+        " created_at DATETIME)"
+    ),
     "CREATE TABLE points (id INTEGER PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id), points FLOAT)",
-    "CREATE TABLE chunks (id VARCHAR(36) PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id),"
-    " embedding TEXT)",
+    (
+        "CREATE TABLE chunks (id VARCHAR(36) PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id),"
+        " embedding TEXT)"
+    ),
     "CREATE VIRTUAL TABLE knowledge_chunks_fts USING fts5(chunk_id UNINDEXED, content)",
 ]
 POSTGRES_DDL = [
     "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)",
-    "CREATE TABLE organizations (id SERIAL PRIMARY KEY, prefix VARCHAR(20), is_active BOOLEAN, config JSON,"
-    " created_at TIMESTAMP)",
-    "CREATE TABLE points (id SERIAL PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id),"
-    " points DOUBLE PRECISION)",
-    "CREATE TABLE chunks (id VARCHAR(36) PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id),"
-    " embedding vector(3))",
+    (
+        "CREATE TABLE organizations (id SERIAL PRIMARY KEY, prefix VARCHAR(20), is_active BOOLEAN, config JSON,"
+        " created_at TIMESTAMP)"
+    ),
+    (
+        "CREATE TABLE points (id SERIAL PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id),"
+        " points DOUBLE PRECISION)"
+    ),
+    (
+        "CREATE TABLE chunks (id VARCHAR(36) PRIMARY KEY, organization_id INTEGER REFERENCES organizations (id),"
+        " embedding vector(3))"
+    ),
 ]
 
 
