@@ -152,6 +152,8 @@ ignore_names = [
     "load_authorization_code", "exchange_authorization_code", "exchange_refresh_token", "verify_token",
     "ConnectionCls", "default_socket_options", "pool_classes_by_scheme", "poolmanager", "trust_env",
     "autocommit", "cache_ok", "impl", "kw", "disabled", "dummy",
+    # Named in string casts in core/net.py
+    "BaseHTTPConnection", "BaseHTTPSConnection",
     # Fields of the MCP OAuth metadata document
     "*_supported",
     # Model columns that only migrations or the database read
