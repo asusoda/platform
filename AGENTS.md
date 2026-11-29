@@ -45,6 +45,7 @@ flask --app main org|jobs|config ...
 | `skills/` | Skills for agents that use Platform MCP, served by the `guide` tool and installable as a Hermes tap |
 | `deploy/` | The SQLite to Postgres copy script (one time, for a server that ran on SQLite), the AIS server start script (`deploy/runpod/start.sh`), the `config.js` writer and the `serve` config of the dashboard image (`deploy/frontend-config.mjs`, `deploy/dashboard-serve.json`), the read-only host agent (`deploy/host-agent/`), the This server runner (`deploy/runner/`), the shared browser image (`deploy/browser/`), the SearXNG settings (`deploy/searxng/`), and the firewall playbook that `cd.yml` runs (`deploy/ansible/`) |
 | `alembic/` | Migrations. Nothing creates tables at startup |
+| `archive/` | Code taken out because nothing calls it, kept to read. Nothing imports it; lint, types and tests skip it |
 | `tests/contract/` | Route tests, `snapshots.json`, and `routes.txt`, the list of every route |
 | `tests/test_module_layout.py` | Checks that each module is registered and documented in every place |
 | `tests/test_docs.py` | Checks the docs: links and anchors, repo paths, `make` and `flask` commands, page lists, redirects and retired names |

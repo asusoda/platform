@@ -122,6 +122,8 @@ dev = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Archived code is kept to read, not to run
+extend-exclude = ["archive"]
 
 [tool.ruff.lint]
 select = [
@@ -158,15 +160,18 @@ ignore_names = [
     "*_supported",
     # Model columns that only migrations or the database read
     "CalendarEventLink", "admin_enabled_at", "approved_at", "approved_by", "owner_org_id", "image_digest",
-    "key_hash", "post_date", "posted_at",
+    "key_hash", "post_date", "posted_at", "class_standing",
     # Read by name: flask.g, sub-module __init__.py values, test resets
     "clerk_user_email", "request_started", "FEEDS", "clear_cache",
     # GameCog calls these through bot.execute
     "add_listener", "remove_listener",
 ]
 
+[tool.ty.src]
+exclude = ["archive"]
+
 [tool.bandit]
-exclude_dirs = ["tests", "node_modules", ".venv"]
+exclude_dirs = ["tests", "node_modules", ".venv", "archive"]
 
 # Module boundaries, checked in CI by `lint-imports` (docs/writing-a-module.md).
 [tool.importlinter]

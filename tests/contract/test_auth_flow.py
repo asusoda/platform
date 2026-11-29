@@ -80,7 +80,6 @@ def test_member_login_needs_matching_clerk_session(client, clerk_headers, enforc
 def test_game_controls_need_an_officer(client, app, monkeypatch, officer_headers, enforce):
     monkeypatch.setattr(app, "discord_directory", LoginBot())
     assert client.post("/api/bot/awardpoints?team=a&points=5").status_code == 401
-    assert client.get("/api/calendar/debug/organizations").status_code == 401
     assert client.get("/api/bot/", headers=officer_headers).status_code == 200
 
 

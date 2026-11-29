@@ -358,27 +358,6 @@ def get_or_create_user(discord_id, organization_id, username=None):
         db.close()
 
 
-def link_or_create_user(organization_id, user_data, discord_id=None, by_officer=False):
-    """The member that user_data names (by student id, email or username), created when missing. None on an error."""
-    db = next(db_connect.get_db())
-    try:
-        user, success, message = manage_user_in_organization(
-            db, organization_id, user_data, discord_id=discord_id, by_officer=by_officer
-        )
-
-        if success:
-            logger.debug(f"{message} - User {user.id if user else 'None'} for org {organization_id}")
-            return user
-        logger.debug(f"Error: {message}")
-        return None
-
-    except Exception as e:
-        logger.error(f"Error linking/creating user: {e}")
-        return None
-    finally:
-        db.close()
-
-
 def _clerk_name(clerk_user, email: str) -> str:
     """The first and last name on the Clerk user, or the part of the email before the @."""
     raw_first = getattr(clerk_user, "first_name", None)

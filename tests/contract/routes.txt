@@ -24,13 +24,8 @@
 /api/auth/login GET,HEAD,OPTIONS auth.login
 /api/auth/logout OPTIONS,POST auth.logout
 /api/auth/machine/whoami GET,HEAD,OPTIONS auth.machine_whoami
-/api/auth/name GET,HEAD,OPTIONS auth.get_name
 /api/auth/refresh OPTIONS,POST auth.refresh_token
-/api/auth/revoke OPTIONS,POST auth.revoke_token
 /api/auth/store_login GET,HEAD,OPTIONS auth.store_login
-/api/auth/success GET,HEAD,OPTIONS auth.success
-/api/auth/validToken GET,HEAD,OPTIONS auth.validToken
-/api/auth/validateToken GET,HEAD,OPTIONS auth.valid_token
 /api/bot/ GET,HEAD,OPTIONS game.game_index
 /api/bot/awardpoints OPTIONS,POST game.award_points
 /api/bot/cleanactivegame OPTIONS,POST game.clean_active_game
@@ -50,8 +45,6 @@
 /api/calendar/<org_prefix>/events GET,HEAD,OPTIONS calendar.get_organization_events
 /api/calendar/<org_prefix>/setup OPTIONS,POST calendar.setup_organization_calendar
 /api/calendar/<org_prefix>/sync OPTIONS,POST calendar.sync_organization_calendar
-/api/calendar/debug/organizations GET,HEAD,OPTIONS calendar.debug_organizations
-/api/calendar/sync-all OPTIONS,POST calendar.sync_all_organizations
 /api/compute/<string:org_prefix>/cli/login GET,HEAD,OPTIONS godfather.cli_sign_in
 /api/compute/<string:org_prefix>/cli/token OPTIONS,POST godfather.cli_token
 /api/compute/<string:org_prefix>/gpu-types GET,HEAD,OPTIONS godfather.gpu_types
@@ -146,12 +139,6 @@
 /api/dashboard/<string:org_prefix>/tool-groups GET,HEAD,OPTIONS dashboard.list_tool_groups
 /api/dashboard/<string:org_prefix>/tool-groups OPTIONS,PUT dashboard.set_tool_groups
 /api/dashboard/<string:org_prefix>/trends GET,HEAD,OPTIONS dashboard.trends
-/api/dashboard/<string:org_prefix>/webhooks GET,HEAD,OPTIONS alerts.list_destinations_old
-/api/dashboard/<string:org_prefix>/webhooks OPTIONS,POST alerts.create_destination_old
-/api/dashboard/<string:org_prefix>/webhooks/<int:destination_id> DELETE,OPTIONS alerts.delete_destination_old
-/api/dashboard/<string:org_prefix>/webhooks/<int:destination_id> OPTIONS,PUT alerts.update_destination_old
-/api/dashboard/<string:org_prefix>/webhooks/<int:destination_id>/test OPTIONS,POST alerts.test_destination_old
-/api/dashboard/<string:org_prefix>/webhooks/deliveries GET,HEAD,OPTIONS alerts.list_deliveries_old
 /api/dashboard/integrations/oauth/callback GET,HEAD,OPTIONS dashboard.oauth_callback
 /api/feeds/<string:org_prefix>/feeds GET,HEAD,OPTIONS feeds.list_feeds
 /api/feeds/<string:org_prefix>/feeds/<string:key> DELETE,OPTIONS feeds.delete_feed
@@ -170,7 +157,6 @@
 /api/knowledge/sources/<path:key> OPTIONS,PUT knowledge.put_source
 /api/organizations/ GET,HEAD,OPTIONS organizations.get_organizations
 /api/organizations/<int:org_id> GET,HEAD,OPTIONS organizations.get_organization
-/api/organizations/<int:org_id>/activity GET,HEAD,OPTIONS organizations.get_organization_activity
 /api/organizations/<int:org_id>/audit GET,HEAD,OPTIONS organizations.get_organization_audit
 /api/organizations/<int:org_id>/calendar GET,HEAD,OPTIONS organizations.get_organization_calendar_settings
 /api/organizations/<int:org_id>/calendar OPTIONS,PUT organizations.update_organization_calendar_settings
@@ -183,7 +169,6 @@
 /api/organizations/<int:org_id>/secrets/<string:name> DELETE,OPTIONS organizations.delete_organization_secret
 /api/organizations/<int:org_id>/secrets/<string:name> OPTIONS,PUT organizations.set_organization_secret
 /api/organizations/<int:org_id>/settings OPTIONS,PUT organizations.update_organization_settings
-/api/organizations/<int:org_id>/stats GET,HEAD,OPTIONS organizations.get_organization_stats
 /api/organizations/<int:org_id>/tokens GET,HEAD,OPTIONS organizations.list_machine_tokens
 /api/organizations/<int:org_id>/tokens OPTIONS,POST organizations.create_machine_token
 /api/organizations/<int:org_id>/tokens/<int:token_id> DELETE,OPTIONS organizations.revoke_machine_token
@@ -275,13 +260,6 @@
 /api/uptime/<string:org_prefix>/monitors/<int:monitor_id> OPTIONS,PUT uptime.update_monitor
 /api/uptime/<string:org_prefix>/monitors/<int:monitor_id>/check OPTIONS,POST uptime.check_monitor
 /api/uptime/<string:org_prefix>/targets GET,HEAD,OPTIONS uptime.list_targets
-/api/users/ GET,HEAD,OPTIONS users.users_index
-/api/users/<string:org_prefix>/createUser OPTIONS,POST users.create_user_in_org
 /api/users/<string:org_prefix>/discord/roles GET,HEAD,OPTIONS users.discord_roles
 /api/users/<string:org_prefix>/discord/sync OPTIONS,POST users.discord_sync
-/api/users/<string:org_prefix>/user GET,HEAD,OPTIONS,POST users.user_in_org
-/api/users/<string:org_prefix>/users GET,HEAD,OPTIONS users.get_organization_users
-/api/users/<string:org_prefix>/users OPTIONS,POST users.add_user_to_organization
-/api/users/<string:org_prefix>/users/<string:user_identifier> GET,HEAD,OPTIONS users.get_user_in_organization
-/api/users/<string:org_prefix>/viewUser GET,HEAD,OPTIONS users.view_user_in_org
 /health GET,HEAD,OPTIONS health

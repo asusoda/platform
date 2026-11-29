@@ -51,7 +51,7 @@ Caution: do not delete the key files. If you delete them, all tokens become inva
 
 - An access token is valid for 30 minutes. It has `username` and `discord_id`.
 - A refresh token is valid for 7 days. The database keeps only its SHA-256 hash.
-- `POST /api/auth/revoke` and `POST /api/auth/logout` delete the refresh token and write the access token to `revoked_tokens`. A revoked token stays revoked after a restart and in every process.
+- `POST /api/auth/logout` deletes the refresh token and write the access token to `revoked_tokens`. A revoked token stays revoked after a restart and in every process.
 - An app token is valid for 120 days and has `type: "app"` and the `discord_id` of the officer who made it. Officers list and revoke their app tokens at `/api/auth/appTokens`.
 
 Clients use the status code to decide what to do:

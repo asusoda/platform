@@ -67,7 +67,7 @@ Added fields: `POST /api/points/{org}/uploadEventCSV` returns `import_id` with i
 
 - Deploys and container health checks call GET /health.
 - The Discord bot runs in the API process and calls no HTTP endpoint.
-- No client calls GET /api/auth/name, GET /api/auth/validToken or GET /api/public/{org}/leaderboard. The removed `web/` app called them. Their contract cases have the client `none`.
+- No client calls GET /api/public/{org}/leaderboard. The removed `web/` app called it. Its contract case has the client `none`.
 - No other caller is known. The request log (below) is how unknown ones show up.
 
 ## Request log

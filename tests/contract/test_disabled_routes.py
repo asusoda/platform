@@ -45,4 +45,4 @@ def test_nothing_changes_when_unset(client, monkeypatch):
     response = client.get("/api/bot/")
     assert response.status_code == 200
     assert response.get_json() == {"message": "game api for auth_bot"}
-    assert client.get("/api/calendar/debug/organizations").status_code != 404
+    assert client.get("/api/bot/getavailablegames").status_code != 404

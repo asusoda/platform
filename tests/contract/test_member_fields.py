@@ -118,18 +118,6 @@ def test_neutral_keys_win_over_legacy_keys(client, officer_headers, carol):
     assert _stored(carol) == ("S-43", "Senior")
 
 
-def test_users_routes_take_both_key_sets(client, officer_headers, carol):
-    body = {"email": carol, "name": "Carol", "asu_id": "1300000002", "academic_standing": "Freshman"}
-    assert client.post("/api/users/soda/user", json=body, headers=officer_headers).status_code == 201
-    update = {"email": carol, "student_id": "S-7", "class_standing": "Sophomore", "profile_fields": {"major": "CS"}}
-    assert client.post("/api/users/soda/user", json=update, headers=officer_headers).status_code == 200
-
-    user = client.get(f"/api/users/soda/user?email={carol}", headers=officer_headers).get_json()
-    assert user["asu_id"] == user["student_id"] == "S-7"
-    assert user["academic_standing"] == user["class_standing"] == "Sophomore"
-    assert user["profile_fields"] == {"major": "CS"}
-
-
 def test_profile_fields_merge_and_validate(client, officer_headers, carol):
     body = {"name": "Carol", "email": carol, "profile_fields": {"major": "CS", "shirt": "M"}}
     assert client.post("/api/points/soda/users", json=body, headers=officer_headers).status_code == 201

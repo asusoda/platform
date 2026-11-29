@@ -50,8 +50,6 @@ CASES = [
     ("user-points", "dashboard", "GET", f"/api/points/soda/users/{MEMBER_EMAIL}/points", "officer", None),
     ("store-orders", "dashboard", "GET", "/api/storefront/soda/orders", "officer", None),
     ("member-orders", "dashboard", "GET", "/api/storefront/soda/members/orders", "member", None),
-    ("auth-name", "none", "GET", "/api/auth/name", "officer", None),
-    ("auth-valid-token", "none", "GET", "/api/auth/validToken", "officer", None),
     ("superadmin-check", "dashboard", "GET", "/api/superadmin/check", "officer", None),
     ("calendar-settings", "dashboard", "GET", "/api/organizations/1/calendar", "officer", None),
     (

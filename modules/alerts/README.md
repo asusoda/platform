@@ -6,7 +6,7 @@ Sends the org's events, such as a failed job or a site that is down, to its dest
 
 | File | Holds |
 | --- | --- |
-| `api.py` | Officer routes to list, add, change, delete and test destinations, and to read the deliveries log, at `/alerts` and the older `/webhooks` |
+| `api.py` | Officer routes to list, add, change, delete and test destinations, and to read the deliveries log, at `/alerts` |
 | `service.py` | Checks of the name, events and URL; the encrypted URL and its hint; the test message; a delete refused while a feed posts to the destination; the deliveries log |
 | `delivery.py` | The one send path: `deliver()` posts a message and logs it, `log_post()` logs a bot post, `send_event()` sends an event to the org's destinations. The kinds (Discord) |
 | `models.py` | `Destination` (table `webhooks`) and `Delivery` (table `deliveries`) |
@@ -17,7 +17,7 @@ Sends the org's events, such as a failed job or a site that is down, to its dest
 
 ## Surface
 
-- Routes: `/api/dashboard/<org>/alerts`, `/alerts/<id>`, `/alerts/<id>/test` and `/alerts/deliveries`, each also at the older `/webhooks` path. Officers of the org only.
+- Routes: `/api/dashboard/<org>/alerts`, `/alerts/<id>`, `/alerts/<id>/test` and `/alerts/deliveries`. Officers of the org only.
 - Jobs: `alerts.prune`, schedule `20 4 * * *`, deletes `deliveries` rows older than 30 days.
 - Tools: `alerts.list`, `alerts.save`, `alerts.test`, `alerts.delete` (confirm) (scope `alerts:manage`), `alerts.history` (scope `activity:read`). URLs are never returned. Tools marked confirm run only with `confirm=true`.
 - Tables: `webhooks` (one row for each destination), `deliveries` (each message sent or tried).
