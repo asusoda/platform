@@ -27,5 +27,5 @@ def create_bot(loop: asyncio.AbstractEventLoop) -> BotFork:
         bot.add_cog(LeetCodeCog(bot=bot, db_connect=db_connect))
         logger.info("Bot cogs registered: HelperCog, GameCog, LeetCodeCog")
     except Exception as e:
-        logger.error(f"Error registering bot cogs: {e}", exc_info=True)
+        logger.error("Error registering bot cogs: %s", e, exc_info=True)
     return bot

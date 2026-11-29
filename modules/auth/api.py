@@ -8,7 +8,7 @@ from flask import Blueprint, jsonify, redirect, request, session
 from core.config import config
 from core.db import db_connect
 from core.http.request_log import bearer_token
-from core.http.responses import error_handler, internal_error
+from core.http.responses import error_handler
 from core.integrations.discord import DiscordUnavailable
 from core.log import logger
 from modules.auth.access import decide, discord_directory, officer_guilds
@@ -20,7 +20,7 @@ CLIENT_ID = config.CLIENT_ID
 CLIENT_SECRET = config.CLIENT_SECRET
 REDIRECT_URI = config.REDIRECT_URI
 
-logger.info(f"Auth API using CLIENT_ID: {CLIENT_ID} and REDIRECT_URI: {REDIRECT_URI}")
+logger.info("Auth API using CLIENT_ID: %s and REDIRECT_URI: %s", CLIENT_ID, REDIRECT_URI)
 
 
 # One-time login codes: the OAuth callback hands the browser a code, not the tokens, and the
@@ -47,7 +47,7 @@ def _client_url(client: str | None) -> str:
 
 @auth_blueprint.route("/login", methods=["GET"])
 def login():
-    logger.info(f"Redirecting to Discord OAuth login for client_id: {CLIENT_ID} and REDIRECT_URI: {REDIRECT_URI}")
+    logger.info("Redirecting to Discord OAuth login for client_id: %s and REDIRECT_URI: %s", CLIENT_ID, REDIRECT_URI)
     # An officer login that follows an unfinished store login must not return to the store
     session.pop("store_login_org", None)
     session.pop("store_login_page", None)
@@ -160,7 +160,7 @@ def callback():
         except DiscordUnavailable:
             logger.exception("Discord unavailable during /callback")
             return jsonify({"error": "Authentication service temporarily unavailable."}), 503
-        logger.debug(f"Officer guilds: {guilds}")
+        logger.debug("Officer guilds: %s", guilds)
         if guilds:  # If user is officer in at least one organization
             # Server nickname in the first officer guild, else the Discord display name
             try:
@@ -186,37 +186,30 @@ def callback():
             full_url = f"{client_url}/auth/?error=Unauthorized Access"
             return redirect(full_url)
     else:
-        logger.error(f"Failed to retrieve access token from Discord: {token_response_data}")
+        logger.error("Failed to retrieve access token from Discord: %s", token_response_data)
         return jsonify({"error": "Failed to retrieve access token"}), 400
 
 
 @auth_blueprint.route("/refresh", methods=["POST"])
 def refresh_token():
-    """
-    Refresh access token using refresh token.
-    """
-    try:
-        data = request.get_json(silent=True)
-        if not data or "refresh_token" not in data:
-            return jsonify({"error": "Refresh token required"}), 400
+    """A new access token for a refresh token."""
+    data = request.get_json(silent=True)
+    if not data or "refresh_token" not in data:
+        return jsonify({"error": "Refresh token required"}), 400
 
-        refresh_token = data["refresh_token"]
+    refresh_token = data["refresh_token"]
 
-        new_access_token = token_manager.refresh_access_token(refresh_token)
+    new_access_token = token_manager.refresh_access_token(refresh_token)
 
-        if new_access_token:
-            return jsonify(
-                {
-                    "access_token": new_access_token,
-                    "token_type": "Bearer",  # nosec B105 - OAuth2 token type, not a password
-                    "expires_in": 1800,  # 30 minutes in seconds
-                }
-            ), 200
-        else:
-            return jsonify({"error": "Invalid or expired refresh token"}), 401
-
-    except Exception:
-        return internal_error("refresh_token")
+    if not new_access_token:
+        return jsonify({"error": "Invalid or expired refresh token"}), 401
+    return jsonify(
+        {
+            "access_token": new_access_token,
+            "token_type": "Bearer",  # nosec B105 - OAuth2 token type, not a password
+            "expires_in": 1800,  # 30 minutes in seconds
+        }
+    ), 200
 
 
 @auth_blueprint.route("/appToken", methods=["GET"])
@@ -235,30 +228,25 @@ def get_app_token():
     if not username:
         return jsonify({"error": "Invalid user token"}), 401
 
-    logger.info(f"Generating app token for user {username}, app: {appname}")
+    logger.info("Generating app token for user %s, app: %s", username, appname)
     app_token_value = token_manager.generate_app_token(username, appname, token_manager.retrieve_discord_id(token))
     return jsonify({"app_token": app_token_value}), 200
 
 
 @auth_blueprint.route("/logout", methods=["POST"])
 def logout():
-    """
-    Logout endpoint that revokes refresh token.
-    """
-    try:
-        data = request.get_json(silent=True)
-        if data and "refresh_token" in data:
-            token_manager.revoke_refresh_token(data["refresh_token"])
+    """Revoke the refresh token and the bearer token, and clear the session."""
+    data = request.get_json(silent=True)
+    if data and "refresh_token" in data:
+        token_manager.revoke_refresh_token(data["refresh_token"])
 
-        token = bearer_token()
-        if token:
-            token_manager.delete_token(token)
+    token = bearer_token()
+    if token:
+        token_manager.delete_token(token)
 
-        session.clear()
+    session.clear()
 
-        return jsonify({"message": "Logged out successfully"}), 200
-    except Exception:
-        return internal_error("logout")
+    return jsonify({"message": "Logged out successfully"}), 200
 
 
 @auth_blueprint.route("/appTokens", methods=["GET"])

@@ -56,7 +56,7 @@ class Config:
                 logger.warning("google-secret.json not found. Google Calendar features will be disabled.")
                 self.GOOGLE_SERVICE_ACCOUNT = None
             except Exception as e:
-                logger.warning(f"Error loading Google credentials: {e}. Google Calendar features will be disabled.")
+                logger.warning("Error loading Google credentials: %s. Google Calendar features will be disabled.", e)
                 self.GOOGLE_SERVICE_ACCOUNT = None
 
             self.NOTION_API_KEY = os.environ.get("NOTION_API_KEY", "")

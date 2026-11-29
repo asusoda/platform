@@ -1,5 +1,7 @@
 """GameCog: one Jeopardy GameSession for each Discord server, kept in active_game across restarts."""
 
+from typing import TYPE_CHECKING, cast
+
 import discord
 from discord.ext import commands
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,6 +13,9 @@ from modules.bot.submodules.games import service
 from modules.bot.submodules.games.jeopardy.game import JeopardyGame
 from modules.bot.submodules.games.session import SIGNUP_EMOJI, GameSession
 
+if TYPE_CHECKING:
+    from modules.bot.cogs.helper import HelperCog
+
 logger = get_logger(__name__)
 
 
@@ -20,6 +25,10 @@ class GameCog(commands.Cog):
     def __init__(self, bot: BotFork):
         self.bot = bot
         self.sessions: dict[int, GameSession] = {}
+
+    def _helper(self) -> "HelperCog":
+        """The HelperCog, which listens for the sign-up reactions. The bot always loads it."""
+        return cast("HelperCog", self.bot.get_cog("HelperCog"))
 
     def session(self, guild_id: int) -> GameSession | None:
         return self.sessions.get(guild_id)
@@ -49,7 +58,7 @@ class GameCog(commands.Cog):
         if session is None:
             return False
         signup = await session.setup()
-        self.bot.execute("HelperCog", "add_listener", signup, SIGNUP_EMOJI)
+        self._helper().add_listener(signup, SIGNUP_EMOJI)
         return True
 
     async def clear_game(self, guild_id: int) -> bool:
@@ -58,7 +67,7 @@ class GameCog(commands.Cog):
         if session is None:
             return False
         if session.signup is not None:
-            self.bot.execute("HelperCog", "remove_listener", session.signup, SIGNUP_EMOJI)
+            self._helper().remove_listener(session.signup, SIGNUP_EMOJI)
         await session.clear()
         session.forget()
         logger.info("game cleared org_id=%s guild_id=%s", session.org_id, guild_id)
@@ -104,6 +113,6 @@ class GameCog(commands.Cog):
             self.sessions[guild.id] = session
             session.save()
             if session.signup is not None:
-                self.bot.execute("HelperCog", "add_listener", session.signup, SIGNUP_EMOJI)
+                self._helper().add_listener(session.signup, SIGNUP_EMOJI)
             await session.reattach_views()
             logger.info("game restored org_id=%s guild_id=%s game=%s", org_id, guild.id, session.game.name)

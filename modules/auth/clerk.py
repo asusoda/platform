@@ -41,11 +41,11 @@ def verify_clerk_token(token):
             req, AuthenticateRequestOptions(authorized_parties=authorized_parties)
         )
         if not request_state.is_signed_in:
-            logger.warning(f"Token invalid. Reason: {request_state.reason}")
+            logger.warning("Token invalid. Reason: %s", request_state.reason)
             return None
         # Extract basic payload for debugging
         payload = request_state.payload
-        logger.debug(f"Token payload: {payload}")
+        logger.debug("Token payload: %s", payload)
         # Clerk tokens typically contain a user ID (sub) rather than an email.
         # Prefer request_state.user_id, fall back to sub in the payload if needed.
         user_id = getattr(request_state, "user_id", None) or (payload.get("sub") if payload else None)
@@ -55,7 +55,7 @@ def verify_clerk_token(token):
         try:
             user = clerk.users.get(user_id=user_id)
         except Exception as e:
-            logger.error(f"Failed to fetch Clerk user for id {user_id}: {e}")
+            logger.error("Failed to fetch Clerk user for id %s: %s", user_id, e)
             return None
         # Resolve the primary email address from the user object
         email = None
@@ -78,9 +78,9 @@ def verify_clerk_token(token):
             logger.warning("No email address could be resolved for user")
             return None
 
-        logger.info(f"Successfully verified token for: {email}")
+        logger.info("Successfully verified token for: %s", email)
         return email, user
 
     except Exception as e:
-        logger.error(f"Error verifying token: {e}")
+        logger.error("Error verifying token: %s", e)
         return None

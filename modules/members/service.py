@@ -209,7 +209,7 @@ def _recover_duplicate_email(db, organization_id, email):
         existing_user = db.query(User).filter_by(email=email).first()
         if not existing_user:
             return None
-        logger.warning(f"Duplicate email found for {email}, returning existing user.")
+        logger.warning("Duplicate email found for %s, returning existing user.", email)
 
         membership = (
             db.query(UserOrganizationMembership)
@@ -224,11 +224,11 @@ def _recover_duplicate_email(db, organization_id, email):
             db.add(UserOrganizationMembership(user_id=existing_user.id, organization_id=organization_id))
             db.commit()
 
-        logger.info(f"Successfully recovered existing user {existing_user.id}")
+        logger.info("Successfully recovered existing user %s", existing_user.id)
         return existing_user
     except Exception as recovery_error:
         db.rollback()
-        logger.error(f"Failed to recover from IntegrityError: {recovery_error}")
+        logger.error("Failed to recover from IntegrityError: %s", recovery_error)
         return None
 
 
@@ -327,12 +327,12 @@ def manage_user_in_organization(
             if existing_user:
                 return existing_user, True, "User already existed (recovered from duplicate email error)"
 
-        logger.error(f"IntegrityError in manage_user_in_organization: {e}")
+        logger.error("IntegrityError in manage_user_in_organization: %s", e)
         return None, False, str(e)
 
     except Exception as e:
         db.rollback()
-        logger.error(f"Unexpected error in manage_user_in_organization: {e}")
+        logger.error("Unexpected error in manage_user_in_organization: %s", e)
         return None, False, str(e)
 
 
@@ -355,9 +355,9 @@ def _clerk_name(clerk_user, email: str) -> str:
     name = f"{first_name} {last_name}".strip()
     if not name:
         name = email.split("@")[0]
-        logger.debug(f"No name from Clerk, using email username: {name}")
+        logger.debug("No name from Clerk, using email username: %s", name)
     else:
-        logger.debug(f"Extracted name from Clerk: {name}")
+        logger.debug("Extracted name from Clerk: %s", name)
     return name
 
 
@@ -368,7 +368,7 @@ def get_or_create_user_from_clerk(db, organization_id, clerk_user, email):
         return None
 
     if not email or not isinstance(email, str) or "@" not in email:
-        logger.error(f"get_or_create_user_from_clerk called with invalid email: {email!r}")
+        logger.error("get_or_create_user_from_clerk called with invalid email: %r", email)
         return None
 
     user_data = {
@@ -388,7 +388,7 @@ def get_or_create_user_from_clerk(db, organization_id, clerk_user, email):
             f"Clerk auth: {message} - User {user.id if user else 'None'} (name: {user.name if user else 'None'}) for org {organization_id}"
         )
         return user
-    logger.error(f"Failed to create/get user from Clerk: {message}")
+    logger.error("Failed to create/get user from Clerk: %s", message)
     return None
 
 
