@@ -56,3 +56,5 @@ docs/
 # OS
 .DS_Store
 Thumbs.db
+# Archived code, not shipped
+archive

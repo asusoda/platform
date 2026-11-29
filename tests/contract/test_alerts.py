@@ -8,7 +8,6 @@ import pytest
 from core import events, net
 
 BASE = "/api/dashboard/ais/alerts"
-OLD = "/api/dashboard/ais/webhooks"
 URL = "https://discord.com/api/webhooks/1234567890/secret-TOKEN"
 OTHER_URL = "https://discord.com/api/webhooks/1111111111/other-TOKEN"
 
@@ -61,22 +60,6 @@ def test_webhook_lifecycle(client, officer_headers, sent):
 
     assert client.delete(f"{BASE}/{hook['id']}", headers=officer_headers).get_json() == {"deleted": True}
     assert client.delete(f"{BASE}/{hook['id']}", headers=officer_headers).status_code == 404
-
-
-def test_old_webhooks_paths_still_work(client, officer_headers, sent):
-    created = client.post(OLD, json={"name": "Old", "url": URL, "events": ["errors"]}, headers=officer_headers)
-    assert created.status_code == 201
-    hook = created.get_json()
-    assert client.get(OLD, headers=officer_headers).get_json() == client.get(BASE, headers=officer_headers).get_json()
-    updated = client.put(f"{OLD}/{hook['id']}", json={"enabled": False}, headers=officer_headers)
-    assert updated.status_code == 200
-    tested = client.post(f"{OLD}/{hook['id']}/test", headers=officer_headers)
-    assert tested.get_json()["ok"] is True
-    old_log = client.get(f"{OLD}/deliveries", headers=officer_headers).get_json()
-    assert old_log == client.get(f"{BASE}/deliveries", headers=officer_headers).get_json()
-    assert old_log["deliveries"][0]["source"] == "test"
-    deleted = client.delete(f"{OLD}/{hook['id']}", headers=officer_headers)
-    assert deleted.get_json() == {"deleted": True}
 
 
 def test_bad_input_is_refused(client, officer_headers, sent, monkeypatch):

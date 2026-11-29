@@ -63,40 +63,24 @@ def test_an_unknown_or_expired_refresh_token_is_refused(client, pair):
         db.close()
 
 
-def test_revoke_ends_the_refresh_and_the_access_token(client, pair):
+def test_logout_revocation_holds_across_processes(client, pair):
     access, refresh = pair
     headers = _bearer(access)
-    assert client.post("/api/auth/revoke", headers=headers).status_code == 400
-    assert client.post("/api/auth/revoke", json={"refresh_token": "nope"}, headers=headers).status_code == 400
-
-    response = client.post("/api/auth/revoke", json={"refresh_token": refresh}, headers=headers)
-    assert response.status_code == 200
+    assert client.post("/api/auth/logout", json={"refresh_token": refresh}, headers=headers).status_code == 200
     assert client.post("/api/auth/refresh", json={"refresh_token": refresh}).status_code == 401
-    assert client.get("/api/auth/validateToken", headers=headers).status_code == 401
+    assert not token_manager.is_token_valid(access)
     # A fresh process reads the revocation from the database, not from the in-memory list
     token_manager.blacklist.discard(access)
-    assert client.get("/api/auth/validateToken", headers=headers).status_code == 401
+    assert not token_manager.is_token_valid(access)
+    assert client.get("/api/auth/appTokens", headers=headers).status_code == 401
 
 
-def test_validate_token_says_valid_expired_or_invalid(client, pair):
+def test_token_checks_tell_valid_expired_and_invalid(pair):
     access, _ = pair
-    assert client.get("/api/auth/validateToken").status_code == 401
-    assert client.get("/api/auth/validateToken", headers=_bearer(access)).get_json() == {
-        "status": "success",
-        "valid": True,
-        "expired": False,
-    }
-    assert client.get("/api/auth/validateToken", headers=_bearer("not-a-jwt")).status_code == 401
+    assert token_manager.is_token_valid(access) and not token_manager.is_token_expired(access)
+    assert not token_manager.is_token_valid("not-a-jwt")
     # An expired token fails the signature check, so it is not valid either
-    assert client.get("/api/auth/validateToken", headers=_bearer(expired_token())).status_code == 401
-
-
-def test_valid_token_and_name_need_a_good_token(client, pair):
-    access, _ = pair
-    assert client.get("/api/auth/validToken", headers=_bearer(access)).get_json()["valid"] is True
-    assert client.get("/api/auth/name", headers=_bearer(access)).get_json() == {"name": "officer"}
-    assert client.get("/api/auth/name").status_code == 401
-    assert client.get("/api/auth/name", headers=_bearer("not-a-jwt")).get_json() == {"message": "Token is invalid!"}
+    assert not token_manager.is_token_valid(expired_token())
 
 
 def test_app_tokens_are_issued_listed_and_revoked(client, pair):
