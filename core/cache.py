@@ -11,7 +11,6 @@ in the worker, the MCP server or another API process shows at the next read.
 """
 
 import json
-import select
 import threading
 import time
 from collections import OrderedDict
@@ -145,20 +144,9 @@ def _listen_once() -> None:
         # Messages sent while no connection listened are lost, so every org read is dropped once
         cache.invalidate("org")
         logger.info("cache listener connected channel=%s", CHANNEL)
-        if hasattr(conn, "poll"):
-            # psycopg2
-            while True:
-                ready, _, _ = select.select([conn], [], [], LISTEN_POLL_SECONDS)
-                if not ready:
-                    continue
-                conn.poll()
-                while conn.notifies:
-                    apply_message(conn.notifies.pop(0).payload)
-        else:
-            # psycopg 3
-            while True:
-                for notify in conn.notifies(timeout=LISTEN_POLL_SECONDS):
-                    apply_message(notify.payload)
+        while True:
+            for notify in conn.notifies(timeout=LISTEN_POLL_SECONDS):
+                apply_message(notify.payload)
     finally:
         conn.close()
 

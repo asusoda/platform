@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.config import config
 
-POSTGRES_SCHEMES = ("postgresql://", "postgresql+psycopg2://")
+POSTGRES_SCHEMES = ("postgresql://", "postgresql+psycopg://")
 
 
 class DBConnect:
