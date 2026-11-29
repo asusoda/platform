@@ -1,6 +1,5 @@
-"""The migration that renames the alert_* feed tables, the webhooks:manage scope and adds the calendar schedule, on
-SQLite and on Postgres. Rows keep their ids and links, and the downgrade brings the old names back. Postgres runs
-when TEST_DATABASE_URL is a Postgres URL, as in CI."""
+"""The migration that renames the alert_* feed tables, the webhooks:manage scope and adds the calendar schedule.
+Rows keep their ids and links, and the downgrade brings the old names back."""
 
 import datetime
 
@@ -118,12 +117,12 @@ def _config(engine, org_id: int) -> dict | None:
     return json.loads(config) if isinstance(config, str) else config
 
 
-def test_feed_tables_scopes_and_tool_groups_are_renamed_and_come_back(database_url):
-    _alembic(database_url, "upgrade", BEFORE)
-    engine = sa.create_engine(database_url)
+def test_feed_tables_scopes_and_tool_groups_are_renamed_and_come_back(fresh_database):
+    _alembic(fresh_database, "upgrade", BEFORE)
+    engine = sa.create_engine(fresh_database)
     try:
         _seed(engine)
-        _alembic(database_url, "upgrade", AFTER)
+        _alembic(fresh_database, "upgrade", AFTER)
         tables = set(sa.inspect(engine).get_table_names())
         assert {"feeds", "feed_posts", "feed_runs"} <= tables and not {"alert_feeds", "alert_posts"} & tables
         assert _rows(engine, "SELECT id, key FROM feeds") == [(5, "internships")]
@@ -149,7 +148,7 @@ def test_feed_tables_scopes_and_tool_groups_are_renamed_and_come_back(database_u
         [(new_id,)] = _rows(engine, "SELECT id FROM feeds WHERE key = 'hackathons'")
         assert new_id not in (None, 5)
 
-        _alembic(database_url, "downgrade", BEFORE)
+        _alembic(fresh_database, "downgrade", BEFORE)
         engine.dispose()
         tables = set(sa.inspect(engine).get_table_names())
         assert {"alert_feeds", "alert_posts", "alert_runs"} <= tables and "feeds" not in tables
@@ -159,7 +158,7 @@ def test_feed_tables_scopes_and_tool_groups_are_renamed_and_come_back(database_u
         assert _config(engine, 2) == {"mcp": {"tool_groups": ["access", "org"]}, "theme": "dark"}
         assert "calendar_sync_cron" not in {c["name"] for c in sa.inspect(engine).get_columns("organizations")}
 
-        _alembic(database_url, "upgrade", AFTER)
+        _alembic(fresh_database, "upgrade", AFTER)
         engine.dispose()
         assert _rows(engine, "SELECT key FROM feeds ORDER BY key") == [("hackathons",), ("internships",)]
     finally:

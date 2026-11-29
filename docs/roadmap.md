@@ -5,7 +5,7 @@ This page lists what is left to build and the known faults. The other pages desc
 ## Before wider use
 
 - [ ] Turn on access enforcement (`ACCESS_ENFORCE=true`) on each deployment when its `access decision=would_deny` lines show no real callers.
-- [ ] Move the SQLite deployments to Postgres with the copy script. Keep the SQLite file for one week of clean operation.
+- [ ] Move SoDA and the AIS server to Postgres, as [Move a SQLite server to Postgres](./operations.md#move-a-sqlite-server-to-postgres) tells. Keep the SQLite file for one week of clean operation.
 - [ ] Make `Check` a required status check on `main`.
 - [ ] Check the RunPod request and response field names against the live RunPod API. The godfather and runpod modules are tested against a fake only.
 - [ ] Tie Jeopardy to an org. It is global because the bot process has no command channel from the API.

@@ -18,7 +18,7 @@ Keeps the points that an org's members earn. Officers add members, give points b
 - Jobs: none. The CSV import job is in `points.checkins`.
 - Tools: `points.entries`, `points.history`, `points.imports` (scope `members:read`); `points.award`, `points.delete` (confirm) (scope `points:write`). `points.leaderboard` and `points.import_csv` are in the sub-modules. A member is an email, uuid, username or Discord id. `points.award` gives points to up to 100 members in one commit.
 - Tables: `points`, `points_imports`. Members and memberships are in `modules/members`.
-- Cache: `/<org_prefix>/users` and `/<org_prefix>/get_points` are kept for 30 seconds and the leaderboard for 300 seconds, with an ETag (`core/http/cached.py`). An API write, an MCP tool write and each batch of a CSV import drop them in every API process (`core.cache.publish`, over Postgres `NOTIFY`). On SQLite, a write from another process shows after the time runs out.
+- Cache: `/<org_prefix>/users` and `/<org_prefix>/get_points` are kept for 30 seconds and the leaderboard for 300 seconds, with an ETag (`core/http/cached.py`). An API write, an MCP tool write and each batch of a CSV import drop them in every API process (`core.cache.publish`, over Postgres `NOTIFY`).
 
 ## Known gaps
 

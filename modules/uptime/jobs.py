@@ -16,7 +16,7 @@ def check_due() -> None:
         db.close()
 
 
-@job("uptime.prune", cron="50 3 * * *")
+@job("uptime.prune", cron="50 3 * * *", always=True)
 def prune() -> None:
     """Delete checks older than UPTIME_RETENTION_DAYS (default 30)."""
     from modules.uptime import service

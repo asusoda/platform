@@ -13,8 +13,7 @@ services:
     # Memory and CPU cap of the container. See docs/operations.md, "Container limits".
     mem_limit: ${API_MEM_LIMIT:-1536m}
     cpus: ${API_CPUS:-1.5}
-    # One worker with threads: SQLite takes one writer at a time, and login codes live in memory.
-    # Raise the worker count after the move to Postgres.
+    # One worker with threads: the one-time sign-in codes live in process memory.
     # Migrations run first; the schema comes from Alembic, not from create_all at startup.
     command:
       - sh
@@ -28,6 +27,7 @@ services:
       - ./.env:/app/.env:ro
       - ./google-secret.json:/app/google-secret.json:ro
     environment:
+      - DATABASE_URL=postgresql://platform:${POSTGRES_PASSWORD:-}@postgres:5432/platform
       - FLASK_ENV=production
       - FLASK_DEBUG=0
       # Turns off the Werkzeug debugger and reloader. docker-compose.dev.yml overrides this to
@@ -67,6 +67,7 @@ services:
       - ./data:/app/data
       - ./.env:/app/.env:ro
     environment:
+      - DATABASE_URL=postgresql://platform:${POSTGRES_PASSWORD:-}@postgres:5432/platform
       - IS_PROD=true
       - LOG_FORMAT=json
     logging:
@@ -78,15 +79,14 @@ services:
       - soda-network
 
   worker:
-    # Background jobs (token cleanup, CSV imports, calendar sync). Postgres only: with SQLite
-    # the API runs jobs itself, so this service is under the postgres profile.
+    # Background jobs (token cleanup, CSV imports, calendar sync, crawls). WORKER_CONCURRENCY and
+    # WORKER_HEAVY_CONCURRENCY in .env set how many run at a time.
     image: soda-internal-api:latest
     container_name: soda-worker
     restart: always
     # Memory and CPU cap of the container. See docs/operations.md, "Container limits".
     mem_limit: ${WORKER_MEM_LIMIT:-1536m}
     cpus: ${WORKER_CPUS:-1}
-    profiles: ["postgres"]
     command: ["python3", "worker_main.py"]
     depends_on:
       - api
@@ -94,6 +94,7 @@ services:
       - ./.env:/app/.env:ro
       - ./google-secret.json:/app/google-secret.json:ro
     environment:
+      - DATABASE_URL=postgresql://platform:${POSTGRES_PASSWORD:-}@postgres:5432/platform
       - IS_PROD=true
       - LOG_FORMAT=json
     logging:
@@ -125,6 +126,7 @@ services:
       - ./data:/app/data
       - ./.env:/app/.env:ro
     environment:
+      - DATABASE_URL=postgresql://platform:${POSTGRES_PASSWORD:-}@postgres:5432/platform
       - IS_PROD=true
       - LOG_FORMAT=json
     logging:
@@ -262,23 +264,28 @@ services:
     networks:
       - browser-network
 
-  # Postgres, off unless started with --profile postgres and DATABASE_URL points at it.
-  # See docs/operations.md, "Move to Postgres".
+  # The database: Postgres 16 with pgvector. The data is in the named volume postgres-data, not in ./data, so
+  # the chown and chmod of ./data in make deploy do not touch it. The port is on loopback only, for make deploy and
+  # alembic on the host; the other containers reach it as postgres:5432 on soda-network (DATABASE_URL above).
+  # No service depends_on it: podman-compose 1.0.6 recreates the dependencies of each service it recreates, which
+  # would restart the database at each deploy. make deploy starts it first and waits for pg_isready; after a
+  # reboot, a service that starts before it exits and restarts.
   postgres:
-    # Postgres 16 with pgvector, for knowledge search
     image: mirror.gcr.io/pgvector/pgvector:pg16
     container_name: soda-postgres
     restart: always
     # Memory and CPU cap of the container. See docs/operations.md, "Container limits".
     mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     cpus: ${POSTGRES_CPUS:-1}
-    profiles: ["postgres"]
     environment:
       - POSTGRES_DB=platform
       - POSTGRES_USER=platform
+      # Required: letters and digits only, so the URLs need no escaping
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+    ports:
+      - "127.0.0.1:5432:5432"
     volumes:
-      - ./data/postgres:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "platform"]
       interval: 10s
@@ -289,6 +296,8 @@ services:
 
 volumes:
   data:
+    driver: local
+  postgres-data:
     driver: local
 
 networks:

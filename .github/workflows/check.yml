@@ -18,43 +18,9 @@ jobs:
       group: check-python-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      with:
-        version: "latest-known"
-        python-version: "3.12"
-        enable-cache: true
-
-    - name: Install dependencies
-      run: uv sync --frozen
-
-    # Lint, format check, type check, tests (including the API contract tests) and migrations.
-    # Nothing is fixed or committed here: a failure blocks the merge.
-    - name: Run all checks
-      run: make ci
-
-    - name: Run bandit security checks
-      run: uv run bandit -c pyproject.toml -r . -f txt
-
-    - name: Check the Ansible playbook
-      working-directory: deploy/ansible
-      run: uv run --frozen --only-group deploy ansible-playbook --syntax-check firewall.yml
-
-  # The same tests and migrations against Postgres, the production database from phase 2 on.
-  postgres:
-    timeout-minutes: 20
-    concurrency:
-      group: check-postgres-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
     services:
       postgres:
-        # pgvector for the knowledge module
+        # Postgres 16 with pgvector, as in production
         image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: postgres
@@ -83,11 +49,17 @@ jobs:
     - name: Install dependencies
       run: uv sync --frozen
 
-    - name: Run migrations and check them against the models
-      run: DATABASE_URL=$PG_URL uv run alembic upgrade head && DATABASE_URL=$PG_URL uv run alembic check
+    # Lint, format check, type check, tests (including the API contract tests) and migrations, on Postgres.
+    # Nothing is fixed or committed here: a failure blocks the merge.
+    - name: Run all checks
+      run: make ci TEST_DATABASE_URL="$PG_URL"
 
-    - name: Run tests
-      run: TEST_DATABASE_URL=$PG_URL uv run pytest tests -q
+    - name: Run bandit security checks
+      run: uv run bandit -c pyproject.toml -r . -f txt
+
+    - name: Check the Ansible playbook
+      working-directory: deploy/ansible
+      run: uv run --frozen --only-group deploy ansible-playbook --syntax-check firewall.yml
 
   # Type check, unit tests and build of the officer dashboard.
   dashboard:
@@ -180,7 +152,7 @@ jobs:
   # A pull request skips this job.
   deploy:
     name: Deploy to Production
-    needs: [check, postgres, dashboard, site, images, lint]
+    needs: [check, dashboard, site, images, lint]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'asusoda/platform'
     concurrency:
       group: cd-production

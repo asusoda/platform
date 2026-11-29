@@ -130,12 +130,9 @@ def test_the_csv_job_tells_the_other_processes(app, notices, remove_cache_check_
 
 
 def test_postgres_notify_reaches_a_listener(app):
-    from core import cache
-    from core.db import db_connect
-
-    if db_connect.engine.dialect.name != "postgresql":
-        pytest.skip("LISTEN/NOTIFY needs Postgres (set TEST_DATABASE_URL)")
     import time
+
+    from core import cache
 
     cache.start_listener()
     cache.cache.set(("org", "soda", "probe"), 1, 60)

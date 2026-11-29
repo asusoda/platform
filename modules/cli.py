@@ -13,6 +13,7 @@ import os
 import click
 from flask import Flask
 from flask.cli import AppGroup
+from sqlalchemy import text
 
 from core.config import config
 from core.db import db_connect
@@ -109,9 +110,9 @@ def jobs_list():
     """List registered jobs."""
     from core import jobs
 
-    click.echo(f"backend: {jobs.queue_backend()}")
     for name, entry in sorted(jobs.JOBS.items()):
-        click.echo(f"{name}\t{entry.cron or 'on demand'}\tretry={entry.retry}")
+        queue = jobs.HEAVY_QUEUE if entry.heavy else jobs.DEFAULT_QUEUE
+        click.echo(f"{name}\t{entry.cron or 'on demand'}\tqueue={queue}\tretry={entry.retry}")
 
 
 @jobs_cli.command("run")
@@ -217,13 +218,29 @@ def _check_database(report) -> None:
     except Exception as e:
         report("FAIL", f"database unreachable: {e}")
         return
-    report("ok", f"database reachable ({db_connect.engine.dialect.name})")
+    report("ok", "database reachable (postgresql)")
     head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
     if current == head:
         report("ok", f"migrations at head ({head})")
     else:
         report("FAIL", f"migrations at {current}, head is {head}: run `alembic upgrade head`")
-    report("ok", f"job backend: {jobs.queue_backend()}")
+    with db_connect.engine.connect() as conn:
+        vector = conn.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).first()
+        queue = conn.execute(text("SELECT to_regclass('procrastinate_jobs')")).scalar()
+    if vector:
+        report("ok", "pgvector extension installed")
+    else:
+        report("FAIL", "the vector extension is missing: run `CREATE EXTENSION vector` as a superuser")
+    if queue:
+        report("ok", "job queue tables present")
+    else:
+        report("FAIL", "procrastinate_jobs does not exist: run `alembic upgrade head`")
+    try:
+        slots = jobs.worker_concurrency()
+    except ValueError as e:
+        report("FAIL", str(e))
+        return
+    report("ok", f"worker concurrency {slots[jobs.DEFAULT_QUEUE]}, heavy {slots[jobs.HEAVY_QUEUE]}")
 
 
 def register_cli(app: Flask) -> None:

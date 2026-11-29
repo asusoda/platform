@@ -292,7 +292,7 @@ def server(db, bot_ready: bool | None) -> dict:
     """The server's health, whether the Discord bot answers, and the job queue."""
     return host.stats(db) | {
         "bot_ready": bot_ready,
-        "jobs": {"backend": jobs.queue_backend(), "queue": jobs.queue_counts(db)},
+        "jobs": {"backend": "procrastinate", "queue": jobs.queue_counts(db)},
     }
 
 

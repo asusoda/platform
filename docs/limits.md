@@ -76,9 +76,11 @@ An override can be a whole number, `null` (no limit) or `"default"` (remove the 
 
 | Protection | Setting | Default |
 | --- | --- | --- |
-| One run at a time of `knowledge.reindex` and `knowledge.reembed` for each org, of `knowledge.crawl_source` for each source, and of `feeds.run_feed` for each feed. A second request gets 409 | `once` on the job in `core/jobs.py` | on |
-| Jobs that run at the same time in a process with the inline (SQLite) backend | `JOB_THREADS` | 4 |
-| The crawl of due sources takes one source of each org in turn. Orgs that are inactive or have knowledge off are left out | `KNOWLEDGE_CRAWL_BATCH` | 20 |
+| One queued run at a time of `knowledge.reindex` and `knowledge.reembed` for each org, of `knowledge.crawl_source` for each source, and of `feeds.run_feed` for each feed. A second request gets 409 | `once` on the job in `core/jobs.py` | on |
+| One heavy job (crawl, reindex, re-embed, deploy check) at a time for each org, with the lock `org:<id>`. Other orgs' heavy jobs run meanwhile | `heavy=True` on the job in `core/jobs.py` | on |
+| Jobs that the worker runs at the same time on the default queue | `WORKER_CONCURRENCY` | 4 |
+| Heavy jobs that the worker runs at the same time, of different orgs | `WORKER_HEAVY_CONCURRENCY` | 2 |
+| The crawl of due sources runs one job for each org with due sources, of at most this many sources. Orgs that are inactive or have knowledge off are left out | `KNOWLEDGE_CRAWL_BATCH` | 20 |
 | The largest request body, in MB. A bigger body gets 413 | `MAX_REQUEST_MB` | 110 |
 | Memory and CPU of each container | `*_MEM_LIMIT`, `*_CPUS`. See [Operations](./operations.md#container-limits) | see Operations |
 

@@ -142,7 +142,7 @@ Migration `a99eddf1ca19` renamed `alert_feeds`, `alert_posts` and `alert_runs` t
 
 ## Migrations
 
-Alembic owns the schema on SQLite and Postgres. Nothing creates tables when the app starts. The API container runs `alembic upgrade head` before gunicorn. The tests make their schema with `create_all`.
+Alembic owns the schema. Platform runs only on Postgres 16 with pgvector. Nothing creates tables when the app starts. The API container runs `alembic upgrade head` before gunicorn. The tests make their schema with `create_all` and the Procrastinate schema on the database at `TEST_DATABASE_URL`.
 
 ```bash
 uv run alembic upgrade head                            # apply migrations (make migrate)
@@ -151,9 +151,8 @@ uv run alembic check                                   # fail if the models and 
 uv run alembic downgrade -1                            # go back one migration
 ```
 
-- `make ci` runs `alembic upgrade head` and `alembic check` on a new database. If you change a model and do not add a migration, CI fails.
-- `alembic/env.py` uses `render_as_batch=True`, because SQLite cannot alter a column. Alembic copies the table to make the change.
-- `DATABASE_URL` overrides the URL in `alembic.ini`.
+- `make ci` runs `alembic upgrade head` and `alembic check` on a new database on the test server (`make alembic-check`). If you change a model and do not add a migration, CI fails.
+- `alembic/env.py` reads the URL from `DATABASE_URL` and refuses a URL that is not `postgresql://`. The older migrations keep their SQLite branches. A new migration needs none.
 - `alembic/env.py` ignores the `procrastinate_*` tables and the indexes that migrations make with raw SQL (pgvector HNSW and full text GIN).
 
 The `migration` skill in `.agents/skills/` has the full procedure.

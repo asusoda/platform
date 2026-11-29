@@ -1,24 +1,20 @@
 """Hybrid search over knowledge chunks. No Flask here.
 
-Search fuses a vector leg and a text leg with reciprocal rank fusion over the caller's organization,
-public sources, and the sources of the submodules the org subscribes to. On Postgres with pgvector, both legs run in SQL. Elsewhere, including Postgres
-without pgvector, the vector leg runs in Python over the stored vectors. On SQLite the text leg runs
-in SQL over the FTS5 index, or in Python when the index is missing.
+Search fuses a vector leg (pgvector) and a text leg (Postgres full-text search) with reciprocal rank
+fusion over the caller's organization, public sources, and the sources of the submodules the org
+subscribes to. Both legs run in SQL.
 """
 
-import math
-import re
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import text
 
 from core import limits
 from core.log import get_logger
-from core.submodules import SubmoduleSubscription
 from core.time import iso
-from modules.knowledge import fts, settings
+from modules.knowledge import settings
 from modules.knowledge.embedder import Embedder, EmbeddingError
-from modules.knowledge.models import Embedding, KnowledgeChunk, KnowledgeSource, KnowledgeVersion, vector_sql
+from modules.knowledge.models import Embedding, KnowledgeChunk, KnowledgeSource
 from modules.knowledge.service import KnowledgeError, _optional_text, _text, _vector
 
 logger = get_logger("knowledge")
@@ -32,26 +28,6 @@ VISIBLE_SQL = (
     "(c.organization_id = :org OR c.public OR c.submodule_id IN"
     " (SELECT submodule_id FROM submodule_subscriptions WHERE organization_id = :org))"
 )
-
-
-def _dialect(db) -> str:
-    return db.get_bind().dialect.name
-
-
-def subscribed(org_id: int):
-    """The ids of the submodules the org subscribes to, as a subquery."""
-    return select(SubmoduleSubscription.submodule_id).where(SubmoduleSubscription.organization_id == org_id)
-
-
-def _scope(query, org_id: int, category: str | None):
-    query = query.filter(
-        or_(
-            KnowledgeChunk.organization_id == org_id,
-            KnowledgeChunk.public.is_(True),
-            KnowledgeChunk.submodule_id.in_(subscribed(org_id)),
-        )
-    )
-    return query.filter(KnowledgeChunk.category == category) if category else query
 
 
 def _dense_sql(db, org_id: int, category: str | None, vector: list[float], model: str, limit: float) -> list[str]:
@@ -76,24 +52,6 @@ def _dense_sql(db, org_id: int, category: str | None, vector: list[float], model
     return [row[0] for row in db.execute(text(sql), params)]
 
 
-def _dense_python(db, org_id: int, category: str | None, vector: list[float], model: str, limit: float) -> list[str]:
-    query = db.query(KnowledgeChunk.id, KnowledgeChunk.embedding).join(
-        KnowledgeVersion, KnowledgeVersion.id == KnowledgeChunk.version_id
-    )
-    query = _scope(query, org_id, category).filter(
-        KnowledgeVersion.embedding_model == model, KnowledgeChunk.embedding.isnot(None)
-    )
-    norm = math.sqrt(sum(x * x for x in vector)) or 1.0
-    scored = []
-    for chunk_id, embedding in query.all():
-        other = math.sqrt(sum(x * x for x in embedding)) or 1.0
-        distance = 1.0 - sum(a * b for a, b in zip(vector, embedding, strict=False)) / (norm * other)
-        if distance <= limit:
-            scored.append((distance, chunk_id))
-    scored.sort()
-    return [chunk_id for _, chunk_id in scored[:CANDIDATES]]
-
-
 def _lexical_sql(db, org_id: int, category: str | None, query_text: str) -> list[str]:
     params: dict[str, Any] = {"org": org_id, "q": query_text, "n": CANDIDATES}
     where = VISIBLE_SQL
@@ -107,46 +65,6 @@ def _lexical_sql(db, org_id: int, category: str | None, query_text: str) -> list
         f" ORDER BY ts_rank_cd({tsv}, {tsq}) DESC LIMIT :n"
     )
     return [row[0] for row in db.execute(text(sql), params)]
-
-
-def _terms(value: str) -> set[str]:
-    return {t for t in re.findall(r"[a-z0-9]+", value.lower()) if len(t) > 1}
-
-
-def _lexical_fts(db, org_id: int, category: str | None, query_text: str) -> list[str]:
-    terms = _terms(query_text)
-    if not terms:
-        return []
-    params: dict[str, Any] = {"org": org_id, "q": fts.match(terms), "n": CANDIDATES}
-    where = VISIBLE_SQL
-    if category:
-        where += " AND c.category = :category"
-        params["category"] = category
-    sql = (
-        f"SELECT c.id FROM {fts.TABLE} f JOIN knowledge_chunks c ON c.id = f.chunk_id"  # nosec B608 - fixed fragments
-        f" WHERE {fts.TABLE} MATCH :q AND {where} ORDER BY bm25({fts.TABLE}) LIMIT :n"
-    )
-    return [row[0] for row in db.execute(text(sql), params)]
-
-
-def _lexical(db):
-    if _dialect(db) == "postgresql":
-        return _lexical_sql
-    return _lexical_fts if fts.available(db) else _lexical_python
-
-
-def _lexical_python(db, org_id: int, category: str | None, query_text: str) -> list[str]:
-    terms = _terms(query_text)
-    if not terms:
-        return []
-    query = _scope(db.query(KnowledgeChunk.id, KnowledgeChunk.content), org_id, category)
-    scored = []
-    for chunk_id, content in query.all():
-        score = len(terms & _terms(content))
-        if score:
-            scored.append((-score, chunk_id))
-    scored.sort()
-    return [chunk_id for _, chunk_id in scored[:CANDIDATES]]
 
 
 def rrf(lists: list[list[str]], k: float = 60.0) -> list[tuple[str, float]]:
@@ -205,10 +123,9 @@ def search(
         vector = None
     legs: list[list[str]] = []
     if vector is not None and model is not None:
-        dense = _dense_sql if vector_sql(db, "knowledge_chunks") else _dense_python
-        legs.append(dense(db, org_id, category, vector, model, tuning["max_distance"]))
+        legs.append(_dense_sql(db, org_id, category, vector, model, tuning["max_distance"]))
     if not legs or tuning["mode"] != "vector":
-        legs.append(_lexical(db)(db, org_id, category, query_text))
+        legs.append(_lexical_sql(db, org_id, category, query_text))
 
     fused = rrf(legs, float(tuning["rrf_k"]))
     if not fused:

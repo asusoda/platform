@@ -88,13 +88,9 @@ def disk(path: str) -> dict[str, int] | None:
 
 
 def database_size(db) -> int | None:
-    """The database size in bytes: the SQLite file, or pg_database_size on Postgres."""
-    bind = db.get_bind()
+    """The database size in bytes, from pg_database_size."""
     try:
-        if bind.dialect.name == "postgresql":
-            return int(db.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
-        path = bind.url.database
-        return os.path.getsize(path) if path and os.path.exists(path) else None
+        return int(db.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
     except Exception:
         logger.warning("database size not readable", exc_info=True)
         return None
@@ -112,7 +108,7 @@ def stats(db, data_dir: str = "data") -> dict[str, Any]:
         else None,
         "disk": disk(data_dir),
         "database_bytes": database_size(db),
-        "database": db.get_bind().dialect.name,
+        "database": "postgresql",
         "container": container(),
     }
 

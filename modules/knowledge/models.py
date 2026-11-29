@@ -1,8 +1,7 @@
 """Sources, their versions, and the chunks search runs over.
 
-On Postgres, chunk embeddings are pgvector columns with an HNSW index and the text has a full-text
-GIN index (both created in the migration, named pg_*). On SQLite, embeddings are JSON text and
-search runs in Python, which is enough for development and tests.
+Chunk embeddings are pgvector columns with an HNSW index, and the text has a full-text GIN index
+(both created in the migration).
 """
 
 import json
@@ -18,7 +17,6 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator, UserDefinedType
@@ -27,27 +25,6 @@ from core.db import Base, new_uuid
 from core.time import utcnow
 
 DIMENSIONS = 1024  # Qwen3-Embedding-0.6B
-
-
-_PGVECTOR: dict[tuple[str, str], bool] = {}
-
-
-def vector_sql(db, table: str) -> bool:
-    """Whether the embedding column of table is pgvector, so nearest rows come from SQL."""
-    bind = db.get_bind()
-    if bind.dialect.name != "postgresql":
-        return False
-    key = (str(bind.url), table)
-    if key not in _PGVECTOR:
-        row = db.execute(
-            text(
-                "SELECT data_type FROM information_schema.columns "
-                "WHERE table_name = :table AND column_name = 'embedding'"
-            ),
-            {"table": table},
-        ).first()
-        _PGVECTOR[key] = row is not None and row[0] == "USER-DEFINED"
-    return _PGVECTOR[key]
 
 
 class _PgVector(UserDefinedType):
@@ -61,7 +38,7 @@ class _PgVector(UserDefinedType):
 
 
 class Embedding(TypeDecorator):
-    """A float vector: pgvector on Postgres, JSON text elsewhere. Both use the [a,b,c] literal."""
+    """A float vector in a pgvector column, written and read as the [a,b,c] literal."""
 
     impl = Text
     cache_ok = True
@@ -71,9 +48,7 @@ class Embedding(TypeDecorator):
         self.dimensions = dimensions
 
     def load_dialect_impl(self, dialect):
-        if dialect.name == "postgresql":
-            return dialect.type_descriptor(_PgVector(self.dimensions))
-        return dialect.type_descriptor(Text())
+        return dialect.type_descriptor(_PgVector(self.dimensions))
 
     def process_bind_param(self, value, dialect):
         if value is None:

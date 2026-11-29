@@ -1,10 +1,9 @@
-"""The migration that adds the knowledge and feeds sub-module switches, on SQLite and on Postgres.
+"""The migration that adds the knowledge and feeds sub-module switches.
 
 For every mix of the old switches, subscriptions, the ASU sign-in secret and feed kinds, each org can search the
 same shared pages, runs the same feeds, has the same web search tool and the same ASU sign-in after the upgrade.
 Its feed presets are the same or more: an org with a feed of a kind it did not subscribe to gets that kind's
-presets. The downgrade brings back the old rows and switches. Postgres runs when TEST_DATABASE_URL is a Postgres
-URL, as in CI.
+presets. The downgrade brings back the old rows and switches.
 """
 
 import datetime
@@ -211,14 +210,14 @@ def _read(url: str) -> tuple[dict[int, dict], dict[int, set[str]], dict[str, int
         engine.dispose()
 
 
-def test_every_org_keeps_what_it_searches_runs_and_signs_in_with(database_url):
-    _alembic(database_url, "upgrade", BEFORE)
+def test_every_org_keeps_what_it_searches_runs_and_signs_in_with(fresh_database):
+    _alembic(fresh_database, "upgrade", BEFORE)
     orgs = _orgs()
-    asu_id = _seed(database_url, orgs)
-    configs_before, subscribed_before, keys_before, _ = _read(database_url)
+    asu_id = _seed(fresh_database, orgs)
+    configs_before, subscribed_before, keys_before, _ = _read(fresh_database)
 
-    _alembic(database_url, "upgrade", AFTER)
-    configs, subscribed, keys, shared = _read(database_url)
+    _alembic(fresh_database, "upgrade", AFTER)
+    configs, subscribed, keys, shared = _read(fresh_database)
     assert keys == {"knowledge.asu": asu_id, "feeds.jobs": 9, "feeds.hackathons": keys["feeds.hackathons"]}
     # The shared page keeps its row
     assert shared == [("asu/library_hours", asu_id)]
@@ -237,20 +236,20 @@ def test_every_org_keeps_what_it_searches_runs_and_signs_in_with(database_url):
             assert ((configs[i] or {})["modules"][key] is True) == (key in subscribed.get(i, set())), (key, *case)
         assert configs[i]["theme"] == "dark"
 
-    _alembic(database_url, "downgrade", BEFORE)
-    restored, restored_subscribed, restored_keys, shared = _read(database_url)
+    _alembic(fresh_database, "downgrade", BEFORE)
+    restored, restored_subscribed, restored_keys, shared = _read(fresh_database)
     assert restored == configs_before
     assert restored_subscribed == subscribed_before
     assert restored_keys == keys_before
     assert shared == [("asu/library_hours", asu_id)]
 
-    _alembic(database_url, "upgrade", AFTER)
-    again, again_subscribed, again_keys, _ = _read(database_url)
+    _alembic(fresh_database, "upgrade", AFTER)
+    again, again_subscribed, again_keys, _ = _read(fresh_database)
     assert again == configs and again_subscribed == subscribed
     assert set(again_keys) == set(keys)
 
 
-def test_an_empty_database_upgrades_and_downgrades(database_url):
-    _alembic(database_url, "upgrade", AFTER)
-    _alembic(database_url, "downgrade", BEFORE)
-    _alembic(database_url, "upgrade", AFTER)
+def test_an_empty_database_upgrades_and_downgrades(fresh_database):
+    _alembic(fresh_database, "upgrade", AFTER)
+    _alembic(fresh_database, "downgrade", BEFORE)
+    _alembic(fresh_database, "upgrade", AFTER)

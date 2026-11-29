@@ -288,44 +288,30 @@ def test_superadmin_server_health(client, superadmin):
     server = client.get("/api/superadmin/server", headers=superadmin)
     assert server.status_code == 200, server.get_json()
     body = server.get_json()
-    from core import jobs
-    from core.db import db_connect
-
-    assert body["cpus"] >= 1 and body["database"] == db_connect.engine.dialect.name
-    assert body["jobs"]["backend"] == jobs.queue_backend()
-    assert (body["jobs"]["queue"] is None) == (jobs.queue_backend() == "inline")
+    assert body["cpus"] >= 1 and body["database"] == "postgresql"
+    assert body["jobs"]["backend"] == "procrastinate"
+    assert isinstance(body["jobs"]["queue"], dict)
     assert set(body["container"]) == {"memory_used", "memory_limit", "cpu_limit", "process_uptime_seconds"}
     assert body["disk"]["total"] >= body["disk"]["used"]
 
 
-def test_a_heavy_job_runs_once_per_org(app):
+def test_a_job_with_once_is_queued_once_per_org(app, run_jobs):
     from core import jobs
 
-    release = threading.Event()
-    started = threading.Event()
-
-    @jobs.job("test.limits_heavy", once=("org_id",), audit=False)
-    def heavy(org_id: int) -> None:
-        started.set()
-        release.wait(5)
-
+    ran = []
+    jobs.job("test.limits_once", once=("org_id",), audit=False)(lambda org_id: ran.append(org_id))
     try:
-        thread = jobs.defer("test.limits_heavy", org_id=1)
-        assert started.wait(5)
+        jobs.defer("test.limits_once", org_id=1)
         with pytest.raises(jobs.JobBusy) as busy:
-            jobs.defer("test.limits_heavy", org_id=1)
+            jobs.defer("test.limits_once", org_id=1)
         assert busy.value.status == 409
-        other = jobs.defer("test.limits_heavy", org_id=2)  # another org is not blocked
-        release.set()
-        for t in (thread, other):
-            assert t is not None
-            t.join(5)
-        again = jobs.defer("test.limits_heavy", org_id=1)
-        assert again is not None
-        again.join(5)
+        jobs.defer("test.limits_once", org_id=2)  # another org is not blocked
+        run_jobs()
+        jobs.defer("test.limits_once", org_id=1)  # the first run ended, so a new one can queue
+        run_jobs()
     finally:
-        release.set()
-        jobs.JOBS.pop("test.limits_heavy", None)
+        jobs.JOBS.pop("test.limits_once", None)
+    assert sorted(ran) == [1, 1, 2]
 
 
 def test_crawl_batch_is_fair_and_skips_orgs(db):

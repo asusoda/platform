@@ -1,65 +1,55 @@
 """Member id and standing columns: the migration, legacy and neutral request keys, and legacy response keys."""
 
-import os
-import sqlite3
-import subprocess
-import sys
-from pathlib import Path
-
+import psycopg
 import pytest
 
 from tests.contract.conftest import MEMBER_EMAIL
+from tests.contract.migrations import alembic as _alembic
+from tests.contract.migrations import connect
 
-ROOT = Path(__file__).resolve().parents[2]
 BEFORE = "cfdd092e0a0e"
 AFTER = "b7d9f1a3c5e8"
 EMAIL = "carol@example.edu"
 
 
-def _alembic(db_path, *args):
-    env = {**os.environ, "DATABASE_URL": f"sqlite:///{db_path}"}
-    result = subprocess.run(
-        [sys.executable, "-m", "alembic", *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False
-    )
-    assert result.returncode == 0, result.stderr
-
-
 def _columns(db, table):
-    return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    query = "SELECT column_name FROM information_schema.columns WHERE table_name = %s"
+    return {row[0] for row in db.execute(query, (table,))}
 
 
 def _indexes(db):
-    return {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users'")}
+    return {row[0] for row in db.execute("SELECT indexname FROM pg_indexes WHERE tablename = 'users'")}
 
 
-def test_migration_renames_columns_and_keeps_data(tmp_path):
-    db_path = tmp_path / "members.db"
-    _alembic(db_path, "upgrade", BEFORE)
-    db = sqlite3.connect(db_path)
-    db.execute("INSERT INTO organizations (id, name, prefix, guild_id, is_active) VALUES (1, 'SoDA', 'soda', '1', 1)")
+def test_migration_renames_columns_and_keeps_data(fresh_database):
+    _alembic(fresh_database, "upgrade", BEFORE)
+    db = connect(fresh_database)
+    db.execute(
+        "INSERT INTO organizations (id, name, prefix, guild_id, is_active) VALUES (1, 'SoDA', 'soda', '1', true)"
+    )
     db.execute(
         "INSERT INTO users (id, name, email, asu_id, academic_standing, uuid) "
         "VALUES (1, 'A', 'a@x', '120', 'Senior', 'u1')"
     )
     db.execute(
-        "INSERT INTO user_organization_memberships (id, user_id, organization_id, is_active) VALUES (1, 1, 1, 1)"
+        "INSERT INTO user_organization_memberships (id, user_id, organization_id, is_active) VALUES (1, 1, 1, true)"
     )
     db.commit()
     db.close()
 
-    _alembic(db_path, "upgrade", AFTER)
-    db = sqlite3.connect(db_path)
+    _alembic(fresh_database, "upgrade", AFTER)
+    db = connect(fresh_database)
     assert {"student_id", "class_standing"} <= _columns(db, "users")
     assert not {"asu_id", "academic_standing"} & _columns(db, "users")
     assert "ix_users_student_id" in _indexes(db)
     assert db.execute("SELECT student_id, class_standing FROM users").fetchall() == [("120", "Senior")]
-    assert db.execute("SELECT profile_fields FROM user_organization_memberships").fetchall() == [("{}",)]
-    with pytest.raises(sqlite3.IntegrityError):
+    assert db.execute("SELECT profile_fields FROM user_organization_memberships").fetchall() == [({},)]
+    with pytest.raises(psycopg.errors.UniqueViolation):
         db.execute("INSERT INTO users (id, name, student_id, uuid) VALUES (2, 'B', '120', 'u2')")
     db.close()
 
-    _alembic(db_path, "downgrade", BEFORE)
-    db = sqlite3.connect(db_path)
+    _alembic(fresh_database, "downgrade", BEFORE)
+    db = connect(fresh_database)
     assert {"asu_id", "academic_standing"} <= _columns(db, "users")
     assert "profile_fields" not in _columns(db, "user_organization_memberships")
     assert "ix_users_asu_id" in _indexes(db)

@@ -351,8 +351,6 @@ def test_two_orders_at_once_cannot_spend_the_same_points(app):
     from modules.points.submodules.store import service
     from modules.points.submodules.store.models import Order, OrderItem, Product
 
-    if db_connect.engine.dialect.name != "postgresql":
-        pytest.skip("Row locks need Postgres (set TEST_DATABASE_URL)")
     with db_connect.SessionLocal() as db:
         dana = User(username="dana-race", email="dana-race@asu.edu", name="Dana", uuid=str(uuid.uuid4()))
         db.add(dana)

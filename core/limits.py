@@ -25,7 +25,6 @@ from typing import Any, cast
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, UniqueConstraint, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base, session
@@ -240,8 +239,7 @@ def take(
         # A read first, so a refused call takes no write lock. The WHERE below covers a call that runs at the same time.
         return False
     values = {"organization_id": org_id, "key": stored, "window_start": start, "count": amount}
-    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-    statement = insert(UsageCounter).values(**values)
+    statement = pg_insert(UsageCounter).values(**values)
     statement = statement.on_conflict_do_update(
         index_elements=["organization_id", "key", "window_start"],
         set_={"count": UsageCounter.count + amount},

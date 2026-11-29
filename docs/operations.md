@@ -1,6 +1,6 @@
 # Operations
 
-This page tells you how to deploy Platform, roll it back, move it to Postgres, run org apps on the server, and turn off routes. To run Platform on one RunPod pod, see [Getting started](./getting-started.md).
+This page tells you how to deploy Platform, back up its database, roll it back, move a SQLite server to Postgres, run org apps on the server, and turn off routes. To run Platform on one RunPod pod, see [Getting started](./getting-started.md).
 
 ## Compose services
 
@@ -11,8 +11,8 @@ This page tells you how to deploy Platform, roll it back, move it to Postgres, r
 | `api` | `alembic upgrade head`, then gunicorn with 1 worker and 8 threads on `127.0.0.1:8000` | default |
 | `bot` | `python3 bot_main.py`. Run exactly one, or each scheduled post goes out more than once | default |
 | `dashboard` | The dashboard build (`Dockerfile.dashboard`) on port 5001, for admin.thesoda.io | default |
-| `postgres` | Postgres 16 with pgvector | `postgres` |
-| `worker` | `python3 worker_main.py` | `postgres` |
+| `postgres` | Postgres 16 with pgvector, on `127.0.0.1:5432`. The data is in the named volume `postgres-data` | default |
+| `worker` | `python3 worker_main.py`: runs the jobs. See [Jobs](./architecture.md#jobs) | default |
 | `mcp` | `python3 mcp_main.py` on `127.0.0.1:8001`, reached at `<API URL>/mcp` | `mcp` |
 | `site` | The landing and docs site (`Dockerfile.site`, Next.js) on `127.0.0.1:3010`, for platform.thesoda.io | `site` |
 | `searxng` | SearXNG, the deployment default for web search, on `soda-network` only | `search` |
@@ -20,7 +20,9 @@ This page tells you how to deploy Platform, roll it back, move it to Postgres, r
 
 The `api` and `mcp` ports bind only `127.0.0.1`, so a client reaches them only through the reverse proxy and its TLS. Nginx Proxy Manager forwards the API host to `127.0.0.1:8000` and its `/mcp` location to `127.0.0.1:8001`.
 
-The API mounts `./data` (SQLite database and JWT keys), `./.env` and `./google-secret.json`.
+The API mounts `./data` (JWT keys, database dumps and the host agent's file), `./.env` and `./google-secret.json`. `docker-compose.yml` sets `DATABASE_URL` of `api`, `bot`, `worker` and `mcp` to `postgresql://platform:<POSTGRES_PASSWORD>@postgres:5432/platform`. The `DATABASE_URL` in `.env` is for the commands on the host, such as `alembic`, and names `127.0.0.1:5432`.
+
+No service has `depends_on: postgres`. podman-compose 1.0.6 recreates the dependencies of each service that it recreates, so a deploy would restart the database. `make deploy` starts `postgres` before the other services instead.
 
 Caution: make sure that `google-secret.json` is on the host, also if it is empty. If it is not there, the API container does not start.
 
@@ -174,7 +176,7 @@ The Dockerfiles, the compose file and CI pull base images (Python, Node, pgvecto
 DEPLOY_FROM="$(git rev-parse HEAD)"          # the commit that runs now
 git fetch origin "$DEPLOY_SHA"               # the commit that passed Check
 git checkout --detach --force "$DEPLOY_SHA"
-make backup                                  # copy data/user.db to data/backups/, keep the last 14
+make backup                                  # pg_dump the database to data/backups/, keep the last 14
 make deploy DEPLOY_FROM="$DEPLOY_FROM" DEPLOY_SHA="$DEPLOY_SHA"
 make health
 ```
@@ -205,14 +207,15 @@ flowchart TD
 2. Select the changed images. A change in `dashboard/` or `Dockerfile.dashboard` selects `dashboard`. A change in `site/`, `docs/` or `Dockerfile.site` selects `site`. A change in a compose file or the `Makefile` selects all three. A change in `.github/`, `deploy/ansible/` or another `.md` file selects nothing. All other changes select `api`.
 3. Tag the current images as `:previous`.
 4. Pull each changed image from GHCR as `$(IMAGE_REPO)-<service>:<commit>` and tag it with the local `:latest` name, for example `soda-internal-api:latest`. `IMAGE_REPO` defaults to `ghcr.io/asusoda/platform`. If a pull fails, build that image on the server. With `IMAGE_SOURCE=build`, build all of them on the server. The old containers keep running during this step.
-5. Run `uv run alembic upgrade head` on the host. If it fails, the deploy stops and the old containers keep running.
-6. If the `soda-web` container of the removed `web` service exists, remove it. Remove the `soda-web` images if they exist. If this deploy changed `api` or `dashboard`, recreate `api`, `bot` and `dashboard` together with `up -d --force-recreate`, and `mcp` and `worker` too when their containers exist. podman-compose 1.0.6 recreates a container only when the compose config hash changes, and a pulled image does not change the hash. Docker Compose gets `--remove-orphans`, so a container of a removed service does not keep a port. podman-compose 1.0.6 does not get that flag, because its `--remove-orphans` removes every project container this command did not name, including `soda-site`. Then wait up to 60 seconds for each container to be healthy. When the app answers on its host port, the deploy runs `podman healthcheck run`, so the container does not wait for the next health check. Check that each container runs the new image. They are recreated together because `dashboard`, `bot`, `mcp` and `worker` require the `api` container. podman-compose 1.0.6 recreates a service's dependencies with it. It cannot replace `api` while other containers require it.
-7. If this deploy changed `site`, and `soda-site:latest` or the `soda-site` container exists, recreate `site` alone with `up -d --no-deps --force-recreate`. If this deploy did not change `site` and `soda-site:latest` exists, start `soda-site` with `up -d --no-deps`. `site` does not require `api`, so the other containers keep running.
-8. If an image did not change and its container exists, that container must run the `:latest` tag. Copy the current SHA to `.deploy/rollback-sha` when it differs from the new commit. Write the new commit to `.deploy/deployed-sha`. Each write replaces the file in one step.
+5. Start `postgres` with `up -d --no-deps` when it does not run, and wait up to 90 seconds for `pg_isready`. Run `make backup`. If the backup fails, the deploy stops and the old containers keep running.
+6. Run `uv run alembic upgrade head` on the host. If it fails, the deploy stops and the old containers keep running.
+7. If the `soda-web` container of the removed `web` service exists, remove it. Remove the `soda-web` images if they exist. If this deploy changed `api` or `dashboard`, recreate `api`, `bot`, `dashboard` and `worker` together with `up -d --force-recreate`, and `mcp` too when its container exists. podman-compose 1.0.6 recreates a container only when the compose config hash changes, and a pulled image does not change the hash. Docker Compose gets `--remove-orphans`, so a container of a removed service does not keep a port. podman-compose 1.0.6 does not get that flag, because its `--remove-orphans` removes every project container this command did not name, including `soda-site`. Then wait up to 60 seconds for each container to be healthy. When the app answers on its host port, the deploy runs `podman healthcheck run`, so the container does not wait for the next health check. Check that each container runs the new image. They are recreated together because `dashboard`, `bot`, `mcp` and `worker` require the `api` container. podman-compose 1.0.6 recreates a service's dependencies with it. It cannot replace `api` while other containers require it.
+8. If this deploy changed `site`, and `soda-site:latest` or the `soda-site` container exists, recreate `site` alone with `up -d --no-deps --force-recreate`. If this deploy did not change `site` and `soda-site:latest` exists, start `soda-site` with `up -d --no-deps`. `site` does not require `api`, so the other containers keep running.
+9. If an image did not change and its container exists, that container must run the `:latest` tag. Copy the current SHA to `.deploy/rollback-sha` when it differs from the new commit. Write the new commit to `.deploy/deployed-sha`. Each write replaces the file in one step.
 
 Caution: set `VITE_API_URL` in `.env` before you deploy. If it is empty, the `dashboard` container stops and the deploy fails.
 
-Caution: when the `soda-worker` container exists, the deploy fails if `worker` stops. The worker stops at once on SQLite. On a SQLite server, remove it with `podman rm -f soda-worker`.
+Caution: the deploy fails if `worker` is not healthy. It stops at once with an error when `WORKER_CONCURRENCY` or `WORKER_HEAVY_CONCURRENCY` is not a whole number of 1 or more.
 
 ### Image pulls
 
@@ -227,6 +230,8 @@ If the packages are public, the server needs no login. If a pull fails, `make de
 ## Upgrade an existing deployment
 
 Do the first deploy after a large upgrade by hand. For an upgrade from `asusoda/platform` at `579a6a84` or older, do these steps on the server:
+
+Caution: these steps are for a SQLite server. Do them with the last commit that runs on SQLite, the commit before the switch to Postgres, in place of `origin/main`. Then do [Move a SQLite server to Postgres](#move-a-sqlite-server-to-postgres).
 
 1. Pause CD, or do the deploy before the next push to `main`.
 2. Run `make backup`. If the old `Makefile` has no `backup` target, copy `data/user.db` to `data/user.db.pre-upgrade`. Keep `data/jwt_*.pem`.
@@ -243,9 +248,9 @@ LeetCode: the API now posts the daily question as a job and keeps the "posted to
 
 ## Roll back
 
-`make rollback` restores an image only when this deploy tagged it. If `.deploy/rollback-api` is present, it tags `soda-internal-api:previous` as `latest` and recreates `api`, `bot` and `dashboard`, and `mcp` and `worker` when their containers exist. It does not start `postgres`, or `worker` when its container does not exist. If `.deploy/rollback-site` is present, it tags `soda-site:previous` as `latest` and recreates `soda-site`. If `.deploy/rollback-sha` is present, `make rollback` writes that SHA back to `.deploy/deployed-sha`. The next deploy then builds the changes from that commit. `make deploy` removes the rollback files at the start of the next deploy.
+`make rollback` restores an image only when this deploy tagged it. If `.deploy/rollback-api` is present, it tags `soda-internal-api:previous` as `latest` and recreates `api`, `bot`, `dashboard` and `worker`, and `mcp` when its container exists. It does not touch `postgres`: the old image runs on the same database. If `.deploy/rollback-site` is present, it tags `soda-site:previous` as `latest` and recreates `soda-site`. If `.deploy/rollback-sha` is present, `make rollback` writes that SHA back to `.deploy/deployed-sha`. The next deploy then builds the changes from that commit. `make deploy` removes the rollback files at the start of the next deploy.
 
-Caution: the rollback does not change the dashboard image or the database. If the failed deploy ran a migration, run `uv run alembic downgrade -1`, or copy back the file that `make backup` wrote to `data/backups/`.
+Caution: the rollback does not change the dashboard image or the database. If the failed deploy ran a migration, run `uv run alembic downgrade -1`, or restore the dump that `make backup` wrote. See [Back up the database](#back-up-the-database).
 
 Caution: `make rollback` alone does not work across the upgrade from `a1b2c3d4e5f6`. Migration `b7d9f1a3c5e8` renames `users.asu_id` to `student_id`, and the old image has no `alembic/` folder. To go back:
 
@@ -253,16 +258,43 @@ Caution: `make rollback` alone does not work across the upgrade from `a1b2c3d4e5
 2. Check out the old commit: `git checkout "$OLD"`.
 3. Run `make build`, then `make up`.
 
-## Move to Postgres
+## Back up the database
 
-The API reads `DATABASE_URL`. CI runs the tests on SQLite and Postgres 16. Do these steps on a staging server first.
+`make backup` runs `pg_dump -Fc` in `soda-postgres` and writes `data/backups/platform-<date>-<time>.dump` with mode 0600. It keeps the last 14 dumps. It is safe while the services run. `cd.yml` and `make deploy` run it before each migration.
 
-1. Add `POSTGRES_PASSWORD` to `.env`. Start the database: `docker compose --profile postgres up -d postgres`.
-2. Make the schema: `DATABASE_URL=postgresql://platform:<password>@localhost:5432/platform uv run alembic upgrade head`.
-3. Stop the writers: `docker compose stop api bot`.
-4. Copy the data: `uv run python deploy/copy_sqlite_to_postgres.py sqlite:///./data/user.db <postgres url>`. The script refuses tables that have rows. It stops with an error if a row count or an org's points total is different.
-5. Set `DATABASE_URL=postgresql://platform:<password>@postgres:5432/platform` in `.env`. Run `docker compose --profile postgres up -d`. The `worker` service starts and runs the jobs.
-6. Keep `data/user.db` for two weeks or more. To go back, remove `DATABASE_URL` and restart.
+To restore a dump, stop the writers, restore, then start them again:
+
+```bash
+podman stop soda-internal-api soda-bot soda-worker soda-mcp
+podman exec -i soda-postgres pg_restore -U platform -d platform --clean --if-exists < data/backups/platform-<date>-<time>.dump
+podman start soda-internal-api soda-bot soda-worker soda-mcp
+```
+
+The dumps are on the same disk as the database. Copy them to another computer as well.
+
+## Move a SQLite server to Postgres
+
+Platform runs only on Postgres 16 with pgvector. A server that ran on SQLite moves once, by hand. `deploy/copy_sqlite_to_postgres.py` copies `data/user.db` into an empty Postgres database at the same Alembic revision and then compares them. It stops before it writes anything when:
+
+- the revisions differ (exit 2);
+- a SQLite row points at a row that does not exist (exit 3). SQLite did not enforce foreign keys and Postgres does. The script lists each row and a `DELETE` for it;
+- a target table has rows, or a SQLite column has no target column (exit 2).
+
+The copy runs in one transaction. Verification compares the row count of each table and the points total of each org. It exits 1 on a difference. The script does not change `data/user.db`. `--verify-only` compares again without copying.
+
+Do these steps on the server. Do them before CD deploys the switch to Postgres, or pause CD: the first deploy of the switch needs `POSTGRES_PASSWORD` and the copied data.
+
+1. Make sure that the server runs the last commit that runs on SQLite and that `uv run alembic current` shows the head of that commit.
+2. Run `make backup` with that commit. It copies `data/user.db` to `data/backups/`. Keep `data/jwt_*.pem`.
+3. Add `POSTGRES_PASSWORD` (letters and digits only, because it goes into a URL) to `.env`. Set `DATABASE_URL=postgresql://platform:<POSTGRES_PASSWORD>@127.0.0.1:5432/platform` in `.env`.
+4. Check out the commit to deploy. Start the database: `podman-compose -f docker-compose.yml up -d --no-deps postgres`. Wait until `podman exec soda-postgres pg_isready -U platform -d platform` succeeds.
+5. Stop the writers: `podman stop soda-internal-api soda-bot soda-mcp`, and `soda-worker` if it exists.
+6. Make the schema: `uv run alembic upgrade head`. It must stop at the same revision as `data/user.db`.
+7. Copy the data: `uv run python deploy/copy_sqlite_to_postgres.py sqlite:///./data/user.db "$DATABASE_URL"`. It must print `Verified`. On exit 2 with tables or columns that "would be lost", check that no code uses them. Then name each one with `--leave <table>` or `--leave <table>.<column>`. They stay in `data/user.db` only. On exit 3, run the `DELETE` statements it prints on `data/user.db`, then go back to step 6 with an empty database: `podman exec soda-postgres psql -U platform -d platform -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION vector'`.
+8. Deploy: `make deploy DEPLOY_SHA=<commit>`. Then run `podman exec soda-internal-api flask --app main config check`. It must show the vector extension, the queue tables and the worker concurrency, and no `FAIL`. Run `make health`.
+9. Keep `data/user.db` for one week. Remove a `data/postgres` folder that an older Postgres test left.
+
+To go back to SQLite, check out the last commit that runs on SQLite and remove `DATABASE_URL` from `.env`. The writes made on Postgres are lost.
 
 ## Host the docs site
 

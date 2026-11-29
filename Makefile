@@ -1,4 +1,4 @@
-.PHONY: help build up down logs shell clean deploy dev prod rollback status health discard-local-changes check ci backup migrate
+.PHONY: help build up down logs shell clean deploy dev prod rollback status health discard-local-changes check ci alembic-check backup migrate
 
 # Use bash as the shell for all commands
 SHELL := /usr/bin/env bash
@@ -15,7 +15,7 @@ DEPLOY_SHA ?=
 IMAGE_SOURCE ?= registry
 IMAGE_REPO ?= ghcr.io/asusoda/platform
 # The last lines of each container's log. podman-compose 1.0.6 logs stops with exit code 125 when a
-# service has no container (worker, postgres), so this reads each container that exists.
+# service has no container (mcp, site), so this reads each container that exists.
 CONTAINERS := soda-internal-api soda-bot soda-worker soda-mcp soda-dashboard soda-site soda-postgres
 define container_logs
 for CONTAINER_NAME in $(CONTAINERS); do \
@@ -27,6 +27,8 @@ done
 endef
 COMPOSE_CMD := $(shell if command -v podman-compose > /dev/null 2>&1; then echo "podman-compose"; elif docker compose version > /dev/null 2>&1; then echo "docker compose"; else echo "docker-compose"; fi)
 CONTAINER_CMD := $(shell if command -v podman > /dev/null 2>&1; then echo "podman"; else echo "docker"; fi)
+# The Postgres database of make ci and make check. .agents/setup creates it on a cloud agent; CI sets its own.
+TEST_DATABASE_URL ?= postgresql://platform@127.0.0.1:5432/platform_test
 
 # Colors for output
 RED := \033[0;31m
@@ -52,7 +54,7 @@ help:
 	@echo "  make health                 - Check container health"
 	@echo "  make check                  - Run lint (auto-fix), format, type check, and tests"
 	@echo "  make ci                     - Run the same checks without changing files (what CI runs)"
-	@echo "  make backup                 - Copy the SQLite database to data/backups (keeps the last 14)"
+	@echo "  make backup                 - pg_dump the database to data/backups (keeps the last 14)"
 	@echo "  make migrate                - Run alembic database migrations"
 
 # Build container images
@@ -95,10 +97,10 @@ logs-follow:
 shell:
 	@$(COMPOSE_CMD) exec api /bin/bash
 
-# Clean up everything
+# Clean up containers and unused images. The postgres-data volume stays: it holds the database.
 clean:
-	@echo -e "$(YELLOW)[WARNING]$(NC) Cleaning up containers and volumes..."
-	@$(COMPOSE_CMD) down -v
+	@echo -e "$(YELLOW)[WARNING]$(NC) Cleaning up containers..."
+	@$(COMPOSE_CMD) down
 	@$(CONTAINER_CMD) system prune -f
 
 # Discard local changes (used by CD workflow)
@@ -112,10 +114,11 @@ discard-local-changes:
 # all of them are recreated together. podman-compose 1.0.6 recreates a service's dependencies with it, so
 # `up -d dashboard` also tries to replace api. It then removes the other containers that require api and
 # fails to replace api ("has dependent containers"), which leaves only api and dashboard running.
-# soda-mcp (profile mcp) and soda-worker (profile postgres) are recreated when they exist. Docker Compose
-# gets --profile mcp and --profile postgres; podman-compose 1.0.6 has no --profile option and ignores
-# profiles, so it gets the service names only. soda-worker requires api, so podman cannot remove api
-# while soda-worker exists and is not recreated with it.
+# soda-worker is always recreated with them: it requires api, so podman cannot remove api while soda-worker
+# exists and is not recreated with it. soda-mcp (profile mcp) is recreated when it exists. Docker Compose gets
+# --profile mcp; podman-compose 1.0.6 has no --profile option and ignores profiles, so it gets the service names only.
+# postgres is never recreated here: the target starts it when it is not running, waits for pg_isready, and runs
+# make backup before the migrations. No service depends_on it, so recreating api does not restart it.
 # soda-site (profile site) does not require api. When soda-site:latest or the soda-site
 # container exists and site/ or docs/ changes, this target rebuilds site and recreates it
 # with --no-deps. When this deploy does not rebuild site and soda-site:latest exists, it
@@ -213,13 +216,9 @@ deploy:
 		SERVICES_TO_BUILD=""; \
 		if [ "$$BUILD_API" -eq 1 ]; then SERVICES_TO_BUILD="$$SERVICES_TO_BUILD api"; fi; \
 		if [ "$$BUILD_DASHBOARD" -eq 1 ]; then SERVICES_TO_BUILD="$$SERVICES_TO_BUILD dashboard"; fi; \
-		MCP_ON=0; WORKER_ON=0; PROFILE_ARGS=""; \
+		MCP_ON=0; PROFILE_ARGS=""; \
 		if $(CONTAINER_CMD) inspect soda-mcp >/dev/null 2>&1; then MCP_ON=1; fi; \
-		if $(CONTAINER_CMD) inspect soda-worker >/dev/null 2>&1; then WORKER_ON=1; fi; \
-		if [ "$(COMPOSE_CMD)" != "podman-compose" ]; then \
-			if [ "$$MCP_ON" -eq 1 ]; then PROFILE_ARGS="$$PROFILE_ARGS --profile mcp"; fi; \
-			if [ "$$WORKER_ON" -eq 1 ]; then PROFILE_ARGS="$$PROFILE_ARGS --profile postgres"; fi; \
-		fi; \
+		if [ "$(COMPOSE_CMD)" != "podman-compose" ] && [ "$$MCP_ON" -eq 1 ]; then PROFILE_ARGS="--profile mcp"; fi; \
 		SITE_ON=0; SITE_IMAGE=0; SITE_PROFILE_ARGS=""; \
 		if $(CONTAINER_CMD) inspect soda-site >/dev/null 2>&1; then SITE_ON=1; fi; \
 		if $(CONTAINER_CMD) image inspect soda-site:latest >/dev/null 2>&1; then SITE_IMAGE=1; fi; \
@@ -267,6 +266,15 @@ deploy:
 			done; \
 			if [ -n "$$LOCAL_BUILDS" ]; then build_images $$LOCAL_BUILDS; fi; \
 		fi; \
+		echo -e "$(GREEN)[INFO]$(NC) Starting Postgres..."; \
+		$(COMPOSE_CMD) -f docker-compose.yml up -d --no-deps postgres; \
+		PG_WAIT=0; \
+		until $(CONTAINER_CMD) exec soda-postgres pg_isready -q -U platform -d platform; do \
+			PG_WAIT=$$((PG_WAIT + 2)); \
+			if [ "$$PG_WAIT" -ge 90 ]; then echo -e "$(RED)[ERROR]$(NC) Postgres is not ready after 90 seconds."; exit 1; fi; \
+			sleep 2; \
+		done; \
+		$(MAKE) --no-print-directory backup || { echo -e "$(RED)[ERROR]$(NC) The backup failed; nothing was migrated."; exit 1; }; \
 		echo -e "$(GREEN)[INFO]$(NC) Running database migrations..."; \
 		uv run alembic upgrade head || { echo -e "$(RED)[ERROR]$(NC) Database migration failed!"; exit 1; }; \
 		if $(CONTAINER_CMD) inspect soda-web >/dev/null 2>&1; then \
@@ -276,9 +284,8 @@ deploy:
 		$(CONTAINER_CMD) rmi soda-web:latest 2>/dev/null || true; \
 		$(CONTAINER_CMD) rmi soda-web:previous 2>/dev/null || true; \
 		if [ -n "$$SERVICES_TO_BUILD" ]; then \
-			SERVICES_TO_START="api bot dashboard"; \
+			SERVICES_TO_START="api bot dashboard worker"; \
 			if [ "$$MCP_ON" -eq 1 ]; then SERVICES_TO_START="$$SERVICES_TO_START mcp"; fi; \
-			if [ "$$WORKER_ON" -eq 1 ]; then SERVICES_TO_START="$$SERVICES_TO_START worker"; fi; \
 			echo -e "$(GREEN)[INFO]$(NC) Recreating changed services:$$SERVICES_TO_START"; \
 			$(COMPOSE_CMD) -f docker-compose.yml $$PROFILE_ARGS up -d --force-recreate $$ORPHAN_ARGS $$SERVICES_TO_START; \
 		else \
@@ -334,10 +341,8 @@ deploy:
 				wait_for_health soda-mcp 60; \
 				check_image soda-mcp soda-internal-api:latest; \
 			fi; \
-			if [ "$$WORKER_ON" -eq 1 ]; then \
-				wait_for_health soda-worker 60; \
-				check_image soda-worker soda-internal-api:latest; \
-			fi; \
+			wait_for_health soda-worker 60; \
+			check_image soda-worker soda-internal-api:latest; \
 		fi; \
 		if [ "$$BUILD_API" -eq 1 ]; then \
 			if ! curl -fsS http://127.0.0.1:8000/health | grep -q "$$NEW_HEAD"; then \
@@ -373,6 +378,7 @@ deploy:
 			check_if_present soda-internal-api soda-internal-api:latest; \
 			check_if_present soda-bot soda-internal-api:latest; \
 			check_if_present soda-dashboard soda-dashboard:latest; \
+			check_if_present soda-worker soda-internal-api:latest; \
 			if [ "$$MCP_ON" -eq 1 ]; then check_if_present soda-mcp soda-internal-api:latest; fi; \
 		fi; \
 		if [[ ! "$$NEW_HEAD" =~ ^[0-9a-f]{40}$$ ]]; then \
@@ -397,8 +403,8 @@ dev:
 
 
 # Rollback to previous version
-# It recreates only the services that make deploy recreates. podman-compose 1.0.6 ignores profiles, so a
-# bare `up -d` also starts worker and postgres.
+# It recreates only the services that make deploy recreates, on the same database. podman-compose 1.0.6
+# ignores profiles, so a bare `up -d` would also start the services of every profile.
 rollback:
 	@echo -e "$(YELLOW)[WARNING]$(NC) Rolling back to previous version..."
 	@set -e; \
@@ -422,14 +428,10 @@ rollback:
 		$(CONTAINER_CMD) tag soda-internal-api:latest soda-internal-api:rollback-$$(date +%Y%m%d-%H%M%S); \
 		$(CONTAINER_CMD) tag soda-internal-api:previous soda-internal-api:latest; \
 		ROLLED=1; \
-		SERVICES="api bot dashboard"; PROFILE_ARGS=""; \
+		SERVICES="api bot dashboard worker"; PROFILE_ARGS=""; \
 		if $(CONTAINER_CMD) inspect soda-mcp >/dev/null 2>&1; then \
 			SERVICES="$$SERVICES mcp"; \
 			if [ "$(COMPOSE_CMD)" != "podman-compose" ]; then PROFILE_ARGS="$$PROFILE_ARGS --profile mcp"; fi; \
-		fi; \
-		if $(CONTAINER_CMD) inspect soda-worker >/dev/null 2>&1; then \
-			SERVICES="$$SERVICES worker"; \
-			if [ "$(COMPOSE_CMD)" != "podman-compose" ]; then PROFILE_ARGS="$$PROFILE_ARGS --profile postgres"; fi; \
 		fi; \
 		$(COMPOSE_CMD) -f docker-compose.yml $$PROFILE_ARGS up -d --force-recreate $$SERVICES; \
 	fi; \
@@ -469,11 +471,9 @@ check:
 	@uv run ruff format .
 	@echo -e "$(GREEN)[INFO]$(NC) Running ty type checking..."
 	@uv run ty check .
-	@echo -e "$(GREEN)[INFO]$(NC) Running tests..."
-	@uv run pytest -v
-	@echo -e "$(GREEN)[INFO]$(NC) Checking alembic migrations are up to date..."
-	@uv run alembic upgrade head
-	@uv run alembic check
+	@echo -e "$(GREEN)[INFO]$(NC) Running tests on $(TEST_DATABASE_URL)..."
+	@TEST_DATABASE_URL="$(TEST_DATABASE_URL)" uv run pytest -v
+	@$(MAKE) --no-print-directory alembic-check
 	@echo -e "$(GREEN)[INFO]$(NC) All checks passed!"
 
 # Run every check without changing files. CI runs this; a failure blocks the merge.
@@ -486,31 +486,37 @@ ci:
 	@uv run ty check .
 	@echo -e "$(GREEN)[INFO]$(NC) Checking module boundaries..."
 	@uv run lint-imports --no-cache
-	@echo -e "$(GREEN)[INFO]$(NC) Running tests, including the API contract tests..."
-	@uv run pytest -v
-	@echo -e "$(GREEN)[INFO]$(NC) Checking alembic migrations against a fresh database..."
-	@TMP_DB=$$(mktemp -d) && \
-		DATABASE_URL=sqlite:///$$TMP_DB/ci.db uv run alembic upgrade head && \
-		DATABASE_URL=sqlite:///$$TMP_DB/ci.db uv run alembic check; \
-		STATUS=$$?; rm -rf $$TMP_DB; exit $$STATUS
+	@echo -e "$(GREEN)[INFO]$(NC) Running tests on $(TEST_DATABASE_URL), including the API contract tests..."
+	@TEST_DATABASE_URL="$(TEST_DATABASE_URL)" uv run pytest -v
+	@$(MAKE) --no-print-directory alembic-check
 	@echo -e "$(GREEN)[INFO]$(NC) All checks passed!"
 
-# Copy the SQLite database before a deploy. Uses SQLite's online backup, so it is safe while the API runs.
+# Run every migration on a new, empty database on the test server, compare it with the models, and drop it.
+alembic-check:
+	@echo -e "$(GREEN)[INFO]$(NC) Checking alembic migrations against a fresh database..."
+	@URL=$$(uv run python -m tests.pg scratch "$(TEST_DATABASE_URL)") && \
+		{ DATABASE_URL="$$URL" uv run alembic upgrade head && DATABASE_URL="$$URL" uv run alembic check; \
+		STATUS=$$?; uv run python -m tests.pg drop "$$URL"; exit $$STATUS; }
+
+# pg_dump the database to data/backups (custom format; restore with pg_restore). Safe while the services run.
+# make deploy runs it before the migrations. It keeps the last 14 dumps.
 backup:
 	@mkdir -p data/backups
-	@if [ -f data/user.db ]; then \
-		BACKUP=data/backups/user-$$(date +%Y%m%d-%H%M%S).db; \
-		uv run python -c 'import sqlite3, sys; src = sqlite3.connect("data/user.db"); dst = sqlite3.connect(sys.argv[1]); src.backup(dst); dst.close(); src.close()' "$$BACKUP" && \
-		echo -e "$(GREEN)[INFO]$(NC) Database copied to $$BACKUP"; \
-	else \
-		echo -e "$(YELLOW)[WARNING]$(NC) data/user.db not found, nothing to back up"; \
-	fi
-	@ls -1t data/backups/user-*.db 2>/dev/null | tail -n +15 | xargs -r rm -f
+	@BACKUP=data/backups/platform-$$(date +%Y%m%d-%H%M%S).dump; \
+		if (umask 077 && $(CONTAINER_CMD) exec soda-postgres pg_dump -U platform -Fc platform > "$$BACKUP.tmp"); then \
+			mv "$$BACKUP.tmp" "$$BACKUP"; \
+			echo -e "$(GREEN)[INFO]$(NC) Database dumped to $$BACKUP"; \
+		else \
+			rm -f "$$BACKUP.tmp"; \
+			echo -e "$(RED)[ERROR]$(NC) pg_dump failed. Is soda-postgres running?"; \
+			exit 1; \
+		fi
+	@ls -1t data/backups/platform-*.dump 2>/dev/null | tail -n +15 | xargs -r rm -f
 
 # Health check
 health:
 	@FAILED=0; \
-	CONTAINERS="soda-internal-api soda-bot soda-dashboard"; \
+	CONTAINERS="soda-internal-api soda-bot soda-worker soda-postgres soda-dashboard"; \
 	if $(CONTAINER_CMD) inspect soda-mcp >/dev/null 2>&1; then CONTAINERS="$$CONTAINERS soda-mcp"; fi; \
 	if $(CONTAINER_CMD) inspect soda-site >/dev/null 2>&1; then CONTAINERS="$$CONTAINERS soda-site"; fi; \
 	for CONTAINER_NAME in $$CONTAINERS; do \

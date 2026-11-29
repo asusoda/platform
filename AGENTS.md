@@ -2,7 +2,7 @@
 
 Instructions for AI agents in this repo. `CLAUDE.md` is a link to this file, and `.claude/` is a link to `.agents/`.
 
-Platform is shared infrastructure for student orgs: a Flask API, a Discord bot, a job worker and an MCP server on one database. Each org is a Discord server and turns modules on or off. Agent memory is not on Platform; each agent keeps its own. In prose, call the project "Platform" and use the terms in the `technical-writing` skill.
+Platform is shared infrastructure for student orgs: a Flask API, a Discord bot, a job worker and an MCP server on one Postgres database. Each org is a Discord server and turns modules on or off. Agent memory is not on Platform; each agent keeps its own. In prose, call the project "Platform" and use the terms in the `technical-writing` skill.
 
 ## Skills
 
@@ -26,6 +26,7 @@ make ci                          # the same checks with no changes to files; CI 
 uv run bandit -q -c pyproject.toml -r .
 uv run pytest tests/contract/test_godfather.py -v
 uv run alembic upgrade head      # make migrate
+make backup                      # pg_dump of the database into data/backups/
 make deploy | health | rollback  # on the server
 flask --app main org|jobs|config ...
 ```
@@ -34,13 +35,13 @@ flask --app main org|jobs|config ...
 
 | Path | Holds |
 | --- | --- |
-| `main.py`, `bot_main.py`, `worker_main.py`, `mcp_main.py` | API, Discord bot, job worker (Postgres only), MCP server on port 8001 |
+| `main.py`, `bot_main.py`, `worker_main.py`, `mcp_main.py` | API, Discord bot, job worker, MCP server on port 8001 |
 | `core/` | Config, database (`core/db/`), jobs, events and notifications (`core/events.py`), tools, secrets, audit, logs, the in-process cache, HTTP hooks, the Discord client, the public URL and OAuth sign-in helpers (`core/sign_in.py`), hosting providers (`core/hosting/`: the RunPod client and provider in `runpod.py`, This server in `server.py`), per-org limits (`core/limits.py`), server health and the host agent's file (`core/host.py`), the browser and its request guard (`core/browser.py`) |
 | `modules/<name>/` | One module: `README.md`, `service.py`, `api.py`, `models.py`, `jobs.py`, `tools.py`, `SKILL.md` (for agents, when it has tools), only the files it needs |
 | `modules/registry.py`, `modules/manifest.py` | Blueprint mounts and module switches; categories, the module catalog, the modules of a new org, and model, job and tool modules |
 | `apps/` | App templates that officers create apps from on the Hosting page, such as Hermes and Vaultwarden. No Platform code |
 | `skills/` | Skills for agents that use Platform MCP, served by the `guide` tool and installable as a Hermes tap |
-| `deploy/` | The SQLite to Postgres copy script, the RunPod start script, the `config.js` writer and the `serve` config of the dashboard image (`deploy/frontend-config.mjs`, `deploy/dashboard-serve.json`), the read-only host agent (`deploy/host-agent/`), the This server runner (`deploy/runner/`), the shared browser image (`deploy/browser/`), the SearXNG settings (`deploy/searxng/`), and the firewall playbook that `cd.yml` runs (`deploy/ansible/`) |
+| `deploy/` | The SQLite to Postgres copy script (one time, for a server that ran on SQLite), the AIS server start script (`deploy/runpod/start.sh`), the `config.js` writer and the `serve` config of the dashboard image (`deploy/frontend-config.mjs`, `deploy/dashboard-serve.json`), the read-only host agent (`deploy/host-agent/`), the This server runner (`deploy/runner/`), the shared browser image (`deploy/browser/`), the SearXNG settings (`deploy/searxng/`), and the firewall playbook that `cd.yml` runs (`deploy/ansible/`) |
 | `alembic/` | Migrations. Nothing creates tables at startup |
 | `tests/contract/` | Route tests, `snapshots.json`, and `routes.txt`, the list of every route |
 | `tests/test_module_layout.py` | Checks that each module is registered and documented in every place |
@@ -69,9 +70,9 @@ Modules: alerts, auth, bot, calendar, dashboard, feeds, godfather, integrations,
 
 Cloud Agents do not use Docker. `uv` and Node 26 are on `PATH`. `uv sync --frozen` installs the Python dependencies. `npm ci` in `dashboard/` and in `site/` installs those apps.
 
-Amp orbs run `.agents/setup` once and keep the result in a snapshot. It installs the Node version in `.nvmrc`, Python 3.12, the uv environment, and the npm dependencies of `dashboard/` and `site/`. Login shells in the repo put that Node first on `PATH`. A second run takes less than a second. Change it when you add a toolchain or a dependency manager.
+Amp orbs run `.agents/setup` once and keep the result in a snapshot. It installs the Node version in `.nvmrc`, Python 3.12, the uv environment, and the npm dependencies of `dashboard/` and `site/`. It also starts Postgres 16 with pgvector on 127.0.0.1:5432, creates the `platform` and `platform_test` databases, and writes `DATABASE_URL` and `TEST_DATABASE_URL` to `.env`. Login shells in the repo put that Node first on `PATH`. A second run takes less than a second. Change it when you add a toolchain or a dependency manager.
 
-On boot, the API listens on port 8000 and the dashboard listens on port 5173. The database is SQLite at `data/user.db`. `RUN_BOT_IN_API` is `false`. The boot script creates an org with prefix `robotics` when that prefix is missing.
+On boot, the API listens on port 8000 and the dashboard listens on port 5173. The database is Postgres: `platform` on 127.0.0.1:5432, which `.agents/setup` starts. The tests and `make ci` use `platform_test` (`TEST_DATABASE_URL`). `RUN_BOT_IN_API` is `false`. The boot script creates an org with prefix `robotics` when that prefix is missing.
 
 Discord sign-in needs `BOT_TOKEN`, `CLIENT_ID` and `CLIENT_SECRET` in `.env`. `make ci` does not need them.
 

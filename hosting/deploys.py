@@ -8,7 +8,7 @@ A job polls the health path and marks the deployment healthy or failed.
 
 import datetime
 import json
-from typing import Any, NoReturn, cast
+from typing import Any, Literal, NoReturn, cast
 
 from core import events, hosting, secrets
 from core.log import get_logger
@@ -92,7 +92,7 @@ class _Call:
 def _claim(db, app: App) -> None:
     """Lock the app row until the next commit and refuse a deploy while the first deploy creates the pod.
 
-    The update locks the row on Postgres and takes the write lock on SQLite, so a second deploy waits here
+    The update locks the row, so a second deploy waits here
     and then reads the pod id and deployments that the first deploy committed.
     """
     db.query(App).filter(App.id == app.id).update({App.id: App.id}, synchronize_session=False)
@@ -263,12 +263,31 @@ def _check(health: dict) -> str | None:
     return health.get("path")
 
 
-def check_deployments(db, now: datetime.datetime | None = None) -> dict:
-    """Mark running deployments healthy when their health path answers, failed after HEALTH_TIMEOUT. Commits."""
+def deploying_orgs(db) -> list[int | None]:
+    """The orgs with a deployment that is deploying. None stands for the shared apps, which have no org."""
+    rows = (
+        db.query(App.organization_id)
+        .join(AppDeployment, AppDeployment.app_id == App.id)
+        .filter(AppDeployment.status == "deploying")
+        .distinct()
+        .all()
+    )
+    return [row[0] for row in rows]
+
+
+def check_deployments(db, now: datetime.datetime | None = None, org_id: int | None | Literal["all"] = "all") -> dict:
+    """Mark running deployments healthy when their health path answers, failed after HEALTH_TIMEOUT. Commits.
+
+    org_id limits the check to the apps of one org, or to the shared apps when it is None.
+    """
     now = now or utcnow()
     counts = {"healthy": 0, "failed": 0, "waiting": 0}
     ended = []
     running = db.query(AppDeployment, App).join(App, App.id == AppDeployment.app_id)
+    if org_id is None:
+        running = running.filter(App.organization_id.is_(None))
+    elif org_id != "all":
+        running = running.filter(App.organization_id == org_id)
     for deployment, app in running.filter(AppDeployment.status == "deploying").all():
         health = base.manifest_of(app)["health"]
         if app.pod_id and base.provider_of(app).healthy(str(app.pod_id), health.get("port", 0), _check(health)):

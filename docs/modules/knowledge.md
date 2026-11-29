@@ -231,14 +231,14 @@ See [Sub-module](../writing-a-module.md#sub-module). A knowledge sub-module with
 ## Search
 
 1. Vector search: the chunks nearest to the query vector, of the same embedding model. It drops chunks farther than the org's `max_distance` (cosine distance). Mode `text` skips it.
-2. Text search: Postgres full text search (`websearch_to_tsquery`, ranked by `ts_rank_cd`). On SQLite, a count of shared words. Mode `vector` skips it when the vector search ran.
+2. Text search: Postgres full text search (`websearch_to_tsquery`, ranked by `ts_rank_cd`). Mode `vector` skips it when the vector search ran.
 3. Reciprocal rank fusion (k is the org's `rrf_k`) merges the lists.
 4. A row is dropped if its summary has a higher rank.
 5. With `window`, a page text result also has that number of rows on each side.
 
 If the embedder fails during a search, the search uses text only. If it fails during a write, the write returns 502.
 
-On Postgres with pgvector, the embedding column is `vector(1024)` with an HNSW index, and the text has a GIN index. If pgvector is not installed, the migration keeps the column as text and the vector search runs in Python. On SQLite both searches run in Python.
+The embedding column is `vector(1024)` with an HNSW index, and the text has a GIN index. Both searches run in Postgres, which needs the `vector` extension. `flask --app main config check` fails when it is not installed.
 
 ## Settings
 
