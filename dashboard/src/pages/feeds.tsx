@@ -27,7 +27,7 @@ import {
 import { api, send } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { useCurrentOrg } from '../lib/org';
-import type { Feed, FeedRuns, FeedPreset, FeedRun, WebhookList } from '../lib/types';
+import type { Feed, FeedRuns, FeedPreset, FeedRun, AlertList } from '../lib/types';
 
 type Kind = Feed['kind'];
 type Draft = { key: string; repo: string; label: string; destination: string; every: string };
@@ -43,7 +43,7 @@ function NewFeed({ prefix, kind, initial, onDone }: { prefix: string; kind: Kind
     queryFn: () => api<{ presets: FeedPreset[] }>(`/api/feeds/${prefix}/presets`),
   });
   // A feed posts to a Discord destination of Alerts
-  const alerts = useQuery({ queryKey: ['webhooks', prefix], queryFn: () => api<WebhookList>(`/api/dashboard/${prefix}/webhooks`) });
+  const alerts = useQuery({ queryKey: ['alerts', prefix], queryFn: () => api<AlertList>(`/api/dashboard/${prefix}/alerts`) });
   const destinations = (alerts.data?.webhooks ?? []).filter((h) => h.kind === 'discord');
   const choices = (presets.data?.presets ?? []).filter((p) => !p.added && p.kind === kind);
   const feeds = useQuery({ queryKey: ['feeds', prefix], queryFn: () => api<{ feeds: Feed[] }>(`/api/feeds/${prefix}/feeds`) });

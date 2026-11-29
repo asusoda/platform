@@ -1,6 +1,6 @@
 ---
 name: platform-access
-description: Use to manage how people, apps and services reach a Platform org, with machine tokens, org secrets, webhooks, and connected services such as GitHub, Notion, Google and RunPod.
+description: Use to manage how people, apps and services reach a Platform org, with machine tokens, org secrets, alert destinations, and connected services such as GitHub, Notion, Google and RunPod.
 ---
 
 # Access and connections
@@ -21,10 +21,10 @@ Give each app or agent its own token with the fewest scopes it needs.
 
 Never echo a secret value, in chat or in a tool argument you show.
 
-## Webhooks
+## Alerts
 
-- `access.webhooks`: destinations, the events to pick from, and the org's feeds. URLs are never returned.
-- `access.save_webhook` adds or changes one. `access.test_webhook` sends a test now. `access.delete_webhook` needs confirm.
+- `alerts.list`: destinations, the events to pick from, and the org's feeds. URLs are never returned.
+- `alerts.save` adds or changes one. `alerts.test` sends a test now. `alerts.delete` needs confirm. `alerts.history` lists the messages sent and the errors.
 
 ## Connections
 

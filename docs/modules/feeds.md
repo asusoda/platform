@@ -1,6 +1,6 @@
 # Feeds
 
-The Feeds module (`feeds`) posts listings to Discord channels: new internship and new grad roles from GitHub job lists, and upcoming hackathons. It is in the Automations category and starts off. Each feed reads one source on a schedule and posts the new items to one Discord destination of [Alerts](../webhooks.md). Org events such as errors go through Alerts too.
+The Feeds module (`feeds`) posts listings to Discord channels: new internship and new grad roles from GitHub job lists, and upcoming hackathons. It is in the Automations category and starts off. Each feed reads one source on a schedule and posts the new items to one Discord destination of [Alerts](../alerts.md). Org events such as errors go through Alerts too.
 
 ```mermaid
 flowchart LR
@@ -89,7 +89,7 @@ A hackathon feed fails only if all its sources fail. MLH and Devpost refuse auto
 
 ## Schedule
 
-The `feeds.run_due` job runs every 15 minutes. It runs each enabled feed whose `every_hours` has passed since its last run, if the Feeds module is on for the org. A failed run keeps its reason in `last_error`. Each run, scheduled or started with Run now, adds a row to `alert_runs`; Platform keeps the last 50 for each feed. The next run occurs at the next due time.
+The `feeds.run_due` job runs every 15 minutes. It runs each enabled feed whose `every_hours` has passed since its last run, if the Feeds module is on for the org. A failed run keeps its reason in `last_error`. Each run, scheduled or started with Run now, adds a row to `feed_runs`; Platform keeps the last 50 for each feed. The next run occurs at the next due time.
 
 ## Move from a webhook script
 

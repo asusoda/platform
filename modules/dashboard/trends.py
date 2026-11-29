@@ -5,7 +5,7 @@ from collections.abc import Iterable
 
 from core.audit import AuditEntry
 from core.time import utcnow
-from modules.feeds.models import AlertFeed, AlertRun
+from modules.feeds.models import Feed, FeedRun
 from modules.knowledge.models import KnowledgeRun
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
@@ -96,9 +96,9 @@ def trends(db, org: Organization, days: int = DEFAULT_DAYS) -> dict:
     series.append(_series("knowledge", "Knowledge runs", "runs", dates, ((t, 1, bool(err)) for t, err in rows)))
     if on("feeds"):
         rows = (
-            db.query(AlertRun.started_at, AlertRun.posted, AlertRun.error)
-            .join(AlertFeed, AlertFeed.id == AlertRun.feed_id)
-            .filter(AlertFeed.organization_id == org_id, AlertRun.started_at >= since)
+            db.query(FeedRun.started_at, FeedRun.posted, FeedRun.error)
+            .join(Feed, Feed.id == FeedRun.feed_id)
+            .filter(Feed.organization_id == org_id, FeedRun.started_at >= since)
         )
         series.append(_series("feed_posts", "Webhook posts", "posts", dates, ((t, p or 0, False) for t, p, _ in rows)))
     series = [item for item in series if item["key"] != "knowledge" or item["total"]]

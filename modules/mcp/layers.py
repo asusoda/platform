@@ -17,7 +17,7 @@ from core.tools import ToolSpec
 from modules import manifest
 from modules.integrations.servers import SERVERS
 
-BASE = ("org", "activity", "members", "discord", "access", "connections", "hosting", "modules", "server")
+BASE = ("org", "activity", "members", "discord", "access", "alerts", "connections", "hosting", "modules", "server")
 TOP = ("search", "batch", "guide")
 
 ROOT = Path(__file__).resolve().parent.parent.parent

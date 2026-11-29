@@ -26,11 +26,11 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Members", ("members", "discord", "points", "store")),
     ("Content", ("calendar", "knowledge", "feeds", "asu")),
     ("Hosting", ("apps", "godfather", "uptime", "server")),
-    ("Access and keys", ("tokens", "secrets", "integrations", "webhooks")),
+    ("Access and keys", ("tokens", "secrets", "integrations", "alerts")),
 )
 
 # Scopes that give tokens, secrets or keys. The "Read and write" preset leaves them out.
-ADMIN = frozenset({"tokens:manage", "secrets:manage", "integrations:manage", "webhooks:manage", "server:manage"})
+ADMIN = frozenset({"tokens:manage", "secrets:manage", "integrations:manage", "alerts:manage", "server:manage"})
 
 
 def is_read(name: str) -> bool:

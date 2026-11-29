@@ -46,5 +46,5 @@ export function joinNames(names: string[]): string {
 export const builtByLabel = (orgs: BuiltBy[] = BUILT_BY, short = false) =>
   `Built by ${joinNames(orgs.map((o) => o.short))}${short ? '' : ' at ASU'}`;
 
-// A page of the docs site, such as modules/calendar or codebase/webhooks.
+// A page of the docs site, such as modules/calendar or codebase/alerts.
 export const docsPage = (path: string) => `${SITE_URL}/docs/${path}`;

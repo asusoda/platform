@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from core import webhooks
+from core import events
 from core.db import session
 from core.jobs import job
 from core.log import get_logger
@@ -15,7 +15,7 @@ logger = get_logger("alerts.jobs")
 
 KEEP_DAYS = 30
 
-webhooks.on_deliver(delivery.send_event)
+events.on_deliver(delivery.send_event)
 
 
 @job("alerts.prune", cron="20 4 * * *", audit=False)

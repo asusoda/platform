@@ -1,5 +1,7 @@
 """Notion API client for an org's events database. An org can bring its own integration token."""
 
+from typing import cast
+
 from notion_client import APIResponseError
 from notion_client import Client as NotionClient
 from notion_client.helpers import collect_paginated_api
@@ -9,6 +11,7 @@ from core.config import config
 from core.log import get_logger
 
 from ..errors import APIErrorHandler
+from ..events import PROPERTIES, Property
 from ..tracing import operation_span
 
 logger = get_logger(__name__)
@@ -65,6 +68,18 @@ class NotionCalendarClient:
                 return self.error_handler.handle_generic_error(e, context_data)
             finally:
                 self.error_handler.transaction = None
+
+    def missing_properties(self, data_source_id: str) -> list[Property] | None:
+        """Each property of PROPERTIES that the data source lacks or has with another type. None when Notion fails."""
+        try:
+            source = cast(dict, self.notion.data_sources.retrieve(data_source_id=data_source_id))
+        except Exception as e:
+            self.logger.warning(
+                "notion properties not read data_source=%s error=%s: %s", data_source_id, type(e).__name__, e
+            )
+            return None
+        found = {name: (prop or {}).get("type") for name, prop in (source.get("properties") or {}).items()}
+        return [p for p in PROPERTIES if found.get(p.name) != p.type]
 
     def update_page_with_gcal_id(
         self, page_id: str, gcal_id: str, gcal_link: str | None = None, parent_transaction=None

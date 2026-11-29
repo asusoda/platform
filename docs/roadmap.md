@@ -38,7 +38,7 @@ flowchart LR
 - [ ] Terms and role assignments for each term. Officer access stops when the term stops.
 - [ ] Handover: a list of the org's outside accounts and the role that owns each. Show an alert when that role is empty.
 - [ ] Visibility levels on shared tables (public, member, officer, restricted), applied in queries.
-- [ ] Sync cursors, so that a sync continues from where the last run stopped. `knowledge_runs` and `alert_runs` already log each run and its error.
+- [ ] Sync cursors, so that a sync continues from where the last run stopped. `knowledge_runs` and `feed_runs` already log each run and its error.
 - [ ] Webhooks that start jobs, at `/api/webhooks/<module>/<name>`.
 - [ ] Dashboard pages for job history and retry.
 - [ ] Shared tracing for agents on Platform (OpenTelemetry, with a self-hosted viewer).

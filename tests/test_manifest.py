@@ -33,11 +33,11 @@ STARTS = {
 @pytest.mark.parametrize("process", sorted(STARTS))
 def test_each_process_registers_every_job_and_the_event_handler(process, tmp_path):
     code = STARTS[process] + (
-        "from core import jobs, webhooks\n"
+        "from core import events, jobs\n"
         "from modules import manifest\n"
         "from modules.alerts import delivery\n"
         "assert 'events.deliver' in jobs.JOBS, sorted(jobs.JOBS)\n"
-        "assert delivery.send_event in webhooks._handlers, webhooks._handlers\n"
+        "assert delivery.send_event in events._handlers, events._handlers\n"
         "print('registered', len(jobs.JOBS))\n"
     )
     env = {

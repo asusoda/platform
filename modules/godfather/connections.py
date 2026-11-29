@@ -5,7 +5,7 @@ from typing import cast
 
 from sqlalchemy.orm.attributes import flag_modified
 
-from core import hosting, webhooks
+from core import events, hosting
 from core.errors import ServiceError
 from core.log import get_logger
 from core.time import utcnow
@@ -76,6 +76,16 @@ def member_connections(db, org_id: int, discord_id: str) -> list[dict]:
     ]
 
 
+def announce_root(org_id: int, name: str, pod_id: str, user: str) -> None:
+    """Send pod.root_access for a one-hour root certificate."""
+    message = events.Message(
+        title=f"Root on pod {name}",
+        fields=(("Pod", pod_id), ("Officer", user), ("Valid for", "1 hour")),
+        color=events.AMBER,
+    )
+    events.emit(org_id, "pod.root_access", message)
+
+
 def connect(
     db,
     org_id: int,
@@ -115,15 +125,7 @@ def connect(
     certificate = ssh.sign_user_key(ca_private, cast(str, public_key), pod_id, discord_id, user, is_admin)
     record_connection(db, org_id, pod_id, discord_id, user, is_admin)
     if is_admin:
-        webhooks.emit(
-            org_id,
-            "pod.root_access",
-            webhooks.Message(
-                title=f"Root on pod {row.name}",
-                fields=(("Pod", pod_id), ("Officer", user), ("Valid for", "1 hour")),
-                color=webhooks.AMBER,
-            ),
-        )
+        announce_root(org_id, str(row.name), pod_id, user)
     logger.info("godfather certificate org=%s pod=%s discord_id=%s admin=%s", org_id, pod_id, discord_id, is_admin)
     return {
         "host": address[0],

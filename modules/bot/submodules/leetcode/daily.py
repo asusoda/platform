@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import aiohttp
 from sqlalchemy.exc import IntegrityError
 
-from core import webhooks
+from core import events
 from core.config import config
 from core.integrations.discord import DiscordDirectory, DiscordUnavailable, add_reaction, send_message
 from core.integrations.registry import use
@@ -219,14 +219,14 @@ def _log_failure(db, target: Target, today: datetime.date, title: str, error: st
     if failed_today is not None:
         return
     delivery.log_post(db, org_id, "leetcode", target.scope, title, str(target.channel_id), error=error)
-    message = webhooks.Message(
+    message = events.Message(
         title="The daily LeetCode post failed",
         text=error[:1000],
         fields=(("Channel", str(target.channel_id)), ("Retries", "every 5 minutes today")),
-        color=webhooks.RED,
+        color=events.RED,
         footer="LeetCode",
     )
-    webhooks.emit(org_id, "leetcode.post_failed", message)
+    events.emit(org_id, "leetcode.post_failed", message)
 
 
 def _solved_on(submissions: list[dict], slugs: set[str], day: datetime.date, zone: ZoneInfo) -> str | None:

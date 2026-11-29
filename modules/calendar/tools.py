@@ -29,7 +29,10 @@ def calendar_settings(db, org, caller):
 
 @tool(
     "calendar.update_settings",
-    description="Change the Notion database, the Google Calendar or the sync switch. An empty id clears it.",
+    description=(
+        "Change the Notion database, the Google Calendar, the sync switch or the sync schedule (a cron in the "
+        "server's time zone). An empty id clears it; an empty sync_cron gives the server default."
+    ),
     scope="calendar:manage",
     module="calendar",
     input_schema={
@@ -38,6 +41,7 @@ def calendar_settings(db, org, caller):
             "notion_database_id": {"type": ["string", "null"], "maxLength": 200},
             "google_calendar_id": {"type": ["string", "null"], "maxLength": 300},
             "calendar_sync_enabled": {"type": "boolean"},
+            "sync_cron": {"type": ["string", "null"], "maxLength": 100},
         },
         "minProperties": 1,
         "additionalProperties": False,
