@@ -17,9 +17,12 @@ export HOME="${HOME:-/root}"
 
 APP_DIR=${APP_DIR:-/var/www/soda-internal-api}
 TARGET_BRANCH=claude/project-thread-6y9tg9-postgres454
-TARGET_SHA=03071cb86672bbb4bbddaaaa799c58ca36f74a9e
+TARGET_SHA=f8ff3a884a10952a0269d39a6ebf633a5197cc22
 EXPECTED_REVISION=a99eddf1ca19
 WRITERS=(soda-internal-api soda-bot soda-worker soda-mcp)
+# Data of features that #114 removed. No code reads it; it stays in data/user.db and the backups only.
+LEAVE=(--leave marketing_config --leave marketing_events --leave marketing_logs --leave summarizer_config
+  --leave summary_logs --leave ocp_officers --leave ocp_officer_points --leave organizations.ocp_sync_enabled)
 STAMP=$(date -u +%Y%m%d-%H%M%S)
 BACKUP_DIR=/root/soda-backups/$STAMP-pre-postgres
 CHECK_ONLY=0
@@ -194,7 +197,7 @@ echo "Postgres revision: $PG_REVISION"
 
 # --- 6. Copy the data -------------------------------------------------------------------------------
 log "6. Copy SQLite into Postgres and verify"
-if uv run --frozen python deploy/copy_sqlite_to_postgres.py sqlite:///./data/user.db "$DB_URL" > "$BACKUP_DIR/copy.log" 2>&1; then COPY_EXIT=0; else COPY_EXIT=$?; fi
+if uv run --frozen python deploy/copy_sqlite_to_postgres.py "${LEAVE[@]}" sqlite:///./data/user.db "$DB_URL" > "$BACKUP_DIR/copy.log" 2>&1; then COPY_EXIT=0; else COPY_EXIT=$?; fi
 grep -v '^ok ' "$BACKUP_DIR/copy.log" | tail -60 || true
 if [ "$COPY_EXIT" -ne 0 ]; then
   echo "Full output: $BACKUP_DIR/copy.log" >&2
@@ -223,7 +226,8 @@ fi
 log "8. config check and make health"
 podman exec soda-internal-api flask --app main config check
 make health
-uv run python deploy/copy_sqlite_to_postgres.py --verify-only sqlite:///./data/user.db "$DB_URL" || echo "WARNING: verify-only reports a difference. Writes since the deploy can cause this."
+uv run --frozen python deploy/copy_sqlite_to_postgres.py --verify-only "${LEAVE[@]}" sqlite:///./data/user.db "$DB_URL" > "$BACKUP_DIR/verify.log" 2>&1 || echo "WARNING: verify-only reports a difference. Writes since the deploy can cause this."
+grep -v '^ok ' "$BACKUP_DIR/verify.log" | tail -20 || true
 
 log "Done. Platform runs on Postgres at $TARGET_SHA."
 echo "Backups: $BACKUP_DIR (user.db, .env, JWT keys). Keep data/user.db for one week."
