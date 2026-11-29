@@ -66,7 +66,12 @@ fi
 echo "Migration dry run at the target commit: OK (imports, .env and env.py load)"
 
 if podman volume ls --format '{{.Name}}' | grep -q 'postgres-data$'; then
-  echo "NOTE: a postgres-data volume already exists. If its password differs from POSTGRES_PASSWORD, step 5 fails and the script rolls back."
+  echo "NOTE: a postgres-data volume already exists. Step 2 dumps and empties any tables in it."
+fi
+if [ "$(podman inspect -f '{{.State.Running}}' soda-postgres 2>/dev/null)" = "true" ]; then
+  PG_TABLES=$(podman exec soda-postgres psql -tA -U platform -d platform -c "select count(*) from pg_tables where schemaname = 'public'" 2>/dev/null | tr -d '[:space:]') || true
+  PG_REV=$(podman exec soda-postgres psql -tA -U platform -d platform -c "select version_num from alembic_version" 2>/dev/null | tr -d '[:space:]') || true
+  echo "Postgres now: ${PG_TABLES:-?} tables, revision ${PG_REV:-none}"
 fi
 for c in "${WRITERS[@]}"; do
   podman inspect "$c" >/dev/null 2>&1 && echo "Writer present: $c ($(podman inspect -f '{{.State.Status}}' "$c"))"
@@ -140,6 +145,15 @@ echo "Postgres is ready"
 # A volume from an earlier run keeps its first password; set the one this run uses over the local socket
 podman exec soda-postgres psql -q -U platform -d platform -c "ALTER USER platform PASSWORD '$PG_PASSWORD'"
 echo "Postgres password set"
+# Tables left by an earlier test make the copy refuse to run (exit 2). Keep a dump, then empty the schema.
+PG_TABLES=$(podman exec soda-postgres psql -tA -U platform -d platform -c "select count(*) from pg_tables where schemaname = 'public'" | tr -d '[:space:]')
+if [ "$PG_TABLES" != 0 ]; then
+  echo "Postgres holds $PG_TABLES tables from an earlier test. Dumping them to $BACKUP_DIR/postgres-before.sql.gz"
+  podman exec soda-postgres pg_dump -U platform -d platform | gzip > "$BACKUP_DIR/postgres-before.sql.gz"
+  ls -l "$BACKUP_DIR/postgres-before.sql.gz"
+  podman exec soda-postgres psql -q -U platform -d platform -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION IF NOT EXISTS vector'
+  echo "Postgres schema emptied"
+fi
 
 # --- 3. Stop the writers ----------------------------------------------------------------------------
 log "3. Stop the writers (downtime starts)"
@@ -180,8 +194,10 @@ echo "Postgres revision: $PG_REVISION"
 
 # --- 6. Copy the data -------------------------------------------------------------------------------
 log "6. Copy SQLite into Postgres and verify"
-if uv run python deploy/copy_sqlite_to_postgres.py sqlite:///./data/user.db "$DB_URL"; then COPY_EXIT=0; else COPY_EXIT=$?; fi
+if uv run --frozen python deploy/copy_sqlite_to_postgres.py sqlite:///./data/user.db "$DB_URL" > "$BACKUP_DIR/copy.log" 2>&1; then COPY_EXIT=0; else COPY_EXIT=$?; fi
+grep -v '^ok ' "$BACKUP_DIR/copy.log" | tail -60 || true
 if [ "$COPY_EXIT" -ne 0 ]; then
+  echo "Full output: $BACKUP_DIR/copy.log" >&2
   [ "$COPY_EXIT" = 3 ] && echo "Exit 3: orphan rows. The DELETE statements are above. Run them on data/user.db, empty the Postgres schema (docs/operations.md step 7) and run this script again." >&2
   die "copy_sqlite_to_postgres.py exited $COPY_EXIT"
 fi
