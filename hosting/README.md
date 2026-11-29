@@ -30,4 +30,19 @@ Deploys an org's own apps to pods on a hosting provider: register an app's manif
 - One deploy of an app at a time creates its pod. While the first deploy of an app creates the pod, another deploy of that app gets 409. The first deploy adopts a pod with the app's name, before the create and after a create that timed out or got a 5xx, so a retry makes no second pod.
 - An app name has no two dashes in a row. On This server, each deploy saves the container name that the runner answers as the app's `pod_id`, because the runner moves a container with an old name to `app-<org>--<app>`.
 
+## Flow
+
+```mermaid
+flowchart LR
+  ci[app CI] -->|apps:deploy token| deploy["POST deploy"] --> d[deploys.py] --> prov[core/hosting provider]
+  prov --> pod[pod or container]
+  d --> check[deploy check job: health path] -->|answers| ok[app.deployed event]
+  check -->|15 min, no answer| fail[deployment failed]
+  ok --> up[uptime monitor]
+```
+
+- Each deploy is a `runpod_deployments` row with its status and error. Rollback deploys the newest healthy tag other than the current one.
+- A deploy that never ends: check the app's health path from outside; the deploy check waits 15 minutes.
+- Provider calls go through `core/hosting/`; the app row keeps its `provider`.
+
 See [docs/modules/hosting.md](../docs/modules/hosting.md).

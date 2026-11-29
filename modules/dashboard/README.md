@@ -21,4 +21,17 @@ Routes for the officer dashboard in `dashboard/`: one overview of all that the o
 - Tools: `org.overview`, `org.trends`, `activity.notifications`, `activity.errors`, `activity.log`, `activity.ci_runs` (scope `activity:read`); `activity.resolve_notification`, `activity.reopen_notification`, `activity.delete_notification` (confirm), `activity.resolve_error`, `activity.reopen_error`, `activity.delete_error` (confirm), `activity.set_ci_repos` (scope `settings:write`); `connections.list`, `connections.save` (confirm), `connections.test`, `connections.disconnect` (confirm) (scope `integrations:manage`). Secret values are never returned. Tools marked confirm run only with `confirm=true`.
 - Tables: none here. Errors are in `error_groups` (`core/error_log.py`) and saved events in `notifications` (`core/events.py`). The repo list is `dashboard.repos`; it is also the org's linked repos, the only repos that `github.*` writes may change, the resolved notifications are `dashboard.resolved`, and the branding is `branding` in the org config. The optional org secret `github_token` reads private repos.
 
+## Flow
+
+```mermaid
+flowchart LR
+  ui[dashboard/ page] --> api["/api/dashboard/<org>/..."] --> svc[service.py, trends.py, notices.py, errors.py, ci.py]
+  svc --> mods[other modules' services]
+  svc --> tables[(error_groups, notifications, org config)]
+```
+
+- The overview reads each module through its service. A wrong number on the page is a bug in that module's service, not here.
+- Errors come from `core/error_log.py`. A JSON 500 anywhere gives an `error_id` that matches a row there.
+- CI runs are cached for 120 seconds (`ci.py`).
+
 See [docs/frontends.md](../../docs/frontends.md).

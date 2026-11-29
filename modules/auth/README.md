@@ -24,6 +24,20 @@ Signs officers and members in with Discord and decides who can call a route: pla
 
 See [docs/authentication.md](../../docs/authentication.md).
 
+## Flow
+
+```mermaid
+flowchart LR
+  login["/api/auth/login"] --> discord[Discord OAuth] --> cb["/callback: state check, token exchange, officer guilds"]
+  cb --> code[one-time login code] --> app[dashboard] --> ex["/exchange: code for access and refresh tokens"]
+  req[later request] --> dec[decorator in decorators.py] -->|ok| view[view]
+  dec -->|refused| r401["401 / 403 JSON"]
+```
+
+- A refusal comes from a decorator, before the view runs. The body names the reason, such as "Token is expired!".
+- The decorators run the view outside their checks, so a crash in the view is a JSON 500 with an `error_id`, not an auth error.
+- Officer checks are cached for 60 seconds (`access.py`). With `ACCESS_ENFORCE` off, an officer refusal is logged and the call goes on.
+
 ## Known gaps
 
 - No `service.py`. The app token routes in `api.py` query and commit `app_tokens` in the view.

@@ -24,7 +24,7 @@ Syncs an org's Notion events database to its Google Calendar, and serves the org
 
 See [docs/modules/calendar.md](../../docs/modules/calendar.md).
 
-## Debugging
+## Flow
 
 ```mermaid
 flowchart LR

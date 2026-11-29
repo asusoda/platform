@@ -6,7 +6,7 @@ This page lists the files a module can have, the places to register it, and the 
 
 | File | Holds | Add it when |
 | --- | --- | --- |
-| `README.md` | What the module does, a Files table and a Surface list (routes, jobs, tools, tables). A Known gaps list if the module breaks a rule on this page | always |
+| `README.md` | What the module does, a Files table, a Surface list (routes, jobs, tools, tables), and a Flow section: one Mermaid diagram of the main path and a few lines on where to look when it fails. A Known gaps list if the module breaks a rule on this page | always |
 | `service.py` | The logic. It takes a database session and plain values, returns plain values and raises a `ServiceError`. It does not import Flask | the module does more than read a table |
 | `api.py` | A Flask blueprint. Each route reads the request, calls `service.py` and returns JSON | the module has routes |
 | `models.py` | SQLAlchemy tables that use `Base` from `core/db/base.py`, with `Mapped[...]` columns from `mapped_column` | the module keeps data |

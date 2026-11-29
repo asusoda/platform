@@ -20,3 +20,16 @@ Members and their org memberships. The points routes and the `members.*` tools l
 - Officer adds and updates: an officer changes a user's own fields and Discord id only when the user is a member of that org and of no other. A user of another org only gets the membership and profile fields.
 - Events: `member.joined`, when `manage_user_in_organization()` adds a membership. See [docs/alerts.md](../../docs/alerts.md).
 - Tables: `users`, `user_organization_memberships`.
+
+## Flow
+
+```mermaid
+flowchart LR
+  pts[points routes and members tools] --> svc[service.py]
+  sync["POST discord/sync"] --> svc --> dir[Discord directory] --> users[(users, org memberships)]
+  svc --> users
+```
+
+- Members are users joined to an org. A missing member: check the membership row, not only `users`.
+- The sync reads the org's Discord server through the bot, so it needs the bot up and the `members` intent on.
+- Old keys `asu_id` and `academic_standing` map to `student_id` and `class_standing`.

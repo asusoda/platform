@@ -22,4 +22,18 @@ Checks public URLs and the health URLs of Hosting apps on a schedule. Keeps each
 - Tables: `uptime_monitors`, `uptime_checks`.
 - Limits: `uptime.monitors` (default 50). The monitor that Hosting adds for a new app is skipped when the org is at the limit. See [docs/limits.md](../../docs/limits.md).
 
+## Flow
+
+```mermaid
+flowchart LR
+  due["uptime.check_due (every minute)"] --> svc["service.check(monitors)"] --> probe[probe.py: one HTTP check, public addresses only]
+  probe --> row[(uptime_checks)]
+  svc --> change{state changed?}
+  change -->|yes| ev[monitor.down / monitor.up event] --> alerts
+```
+
+- Each check writes a row with status and time. A monitor that never checks: is the module on, is the monitor due?
+- A URL that resolves to a private address fails the probe on purpose.
+- Old checks are removed by `uptime.prune` at 03:50.
+
 See [docs/modules/uptime.md](../../docs/modules/uptime.md).
