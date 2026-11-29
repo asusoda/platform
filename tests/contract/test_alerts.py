@@ -68,12 +68,15 @@ def test_old_webhooks_paths_still_work(client, officer_headers, sent):
     assert created.status_code == 201
     hook = created.get_json()
     assert client.get(OLD, headers=officer_headers).get_json() == client.get(BASE, headers=officer_headers).get_json()
-    assert client.put(f"{OLD}/{hook['id']}", json={"enabled": False}, headers=officer_headers).status_code == 200
-    assert client.post(f"{OLD}/{hook['id']}/test", headers=officer_headers).get_json()["ok"] is True
+    updated = client.put(f"{OLD}/{hook['id']}", json={"enabled": False}, headers=officer_headers)
+    assert updated.status_code == 200
+    tested = client.post(f"{OLD}/{hook['id']}/test", headers=officer_headers)
+    assert tested.get_json()["ok"] is True
     old_log = client.get(f"{OLD}/deliveries", headers=officer_headers).get_json()
     assert old_log == client.get(f"{BASE}/deliveries", headers=officer_headers).get_json()
     assert old_log["deliveries"][0]["source"] == "test"
-    assert client.delete(f"{OLD}/{hook['id']}", headers=officer_headers).get_json() == {"deleted": True}
+    deleted = client.delete(f"{OLD}/{hook['id']}", headers=officer_headers)
+    assert deleted.get_json() == {"deleted": True}
 
 
 def test_bad_input_is_refused(client, officer_headers, sent, monkeypatch):
