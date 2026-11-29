@@ -1,4 +1,4 @@
-"""Helpers for the migration tests: run alembic on a database URL, and the database_url fixture in conftest.py."""
+"""Helpers for the migration tests: run alembic on a database URL from the fresh_database fixture in conftest.py."""
 
 import os
 import subprocess
@@ -17,6 +17,9 @@ def alembic(url: str, *args: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def postgres_url() -> str | None:
-    url = os.environ.get("TEST_DATABASE_URL") or ""
-    return url if url.startswith("postgresql") else None
+def connect(url: str):
+    """A psycopg connection to url. Queries take %s parameters, and json columns come back as Python values."""
+    import psycopg
+    import sqlalchemy as sa
+
+    return psycopg.connect(sa.make_url(url).set(drivername="postgresql").render_as_string(hide_password=False))

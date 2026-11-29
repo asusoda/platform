@@ -168,7 +168,7 @@ The older routes `/api/organizations/<id>/secrets/<name>` still work and write t
 
 A setting stays in `.env` when it is the same for every org or when it is about the server itself:
 
-- Server and security: `DATABASE_URL`, `SECRET_KEY`, `SECRETS_KEY`, `ACCESS_ENFORCE`, `DISABLED_ROUTES`, `SENTRY_DSN`, `LOG_FORMAT`, `JOBS_BACKEND`, `MCP_PORT`.
+- Server and security: `DATABASE_URL`, `SECRET_KEY`, `SECRETS_KEY`, `ACCESS_ENFORCE`, `DISABLED_ROUTES`, `SENTRY_DSN`, `LOG_FORMAT`, `WORKER_CONCURRENCY`, `WORKER_HEAVY_CONCURRENCY`, `MCP_PORT`.
 - The one Discord app and the sign-in: `BOT_TOKEN`, `CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URI`, `SYS_ADMIN`, the Clerk keys.
 - The Google OAuth app (`ACCOUNTS_GOOGLE_*`) and the public URL of the API (`ACCOUNTS_BASE_URL`). The callback URL is on the API, so one app serves every org.
 - URLs of the frontends and CORS: `CLIENT_URL`, `DASHBOARD_URL`, `CORS_EXTRA_ORIGINS`.

@@ -37,7 +37,7 @@ The dashboard calls modules features and shared sub-modules shared content. Each
 | MCP server | `mcp_main.py` | 8001 |
 | Dashboard and member store | `dashboard/` | 5001 (5173 in dev) |
 
-The database is Postgres, or SQLite for a small deployment. Alembic makes the schema.
+The database is Postgres 16 with pgvector. Alembic makes the schema.
 
 ## Start
 

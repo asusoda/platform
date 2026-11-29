@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Runs the platform on one RunPod pod: API on 8000, dashboard on 5000, MCP server on 8001, bot when BOT_TOKEN is set.
-# RUN_BOT=false skips the bot, for a BOT_TOKEN that another bot process already uses.
+# Runs Platform on the AIS server, a RunPod pod: API on 8000, dashboard on 5000, MCP server on 8001, the job worker,
+# and the bot when BOT_TOKEN is set. RUN_BOT=false skips the bot, for a BOT_TOKEN that another bot process already uses.
 # RUN_BROWSER=true and RUN_SEARCH=true also run the shared browser and SearXNG on 127.0.0.1. Both are off by default.
 # The pod clones PLATFORM_BRANCH into /workspace on each start, so a restart deploys the branch head.
-# State (SQLite database, generated keys) lives in /workspace/data on the pod's volume.
+# RunPod pods have no Docker, so Postgres 16 with pgvector runs as a process on 127.0.0.1:5432. Only /workspace
+# survives a restart: the packages install again at each start, and the data is in /workspace/postgres/16.
+# State (generated keys, the old SQLite file) is in /workspace/data, and pg_dump backups are in /workspace/backups.
+# A stop (SIGTERM) stops the services, then Postgres, so Postgres does not start in crash recovery.
 set -euo pipefail
 
 REPO="${PLATFORM_REPO:-https://github.com/theaisocietyasu/bedrock.git}"
@@ -25,14 +28,97 @@ if [ ! -f "$DATA/keys.env" ]; then
   python3 -c 'import base64, os, secrets; print(f"SECRET_KEY={secrets.token_urlsafe(48)}"); print("SECRETS_KEY=" + base64.urlsafe_b64encode(os.urandom(32)).decode())' > "$DATA/keys.env"
   chmod 600 "$DATA/keys.env"
 fi
+# The Postgres password: letters and digits only, so the URL needs no escaping
+if ! grep -q '^POSTGRES_PASSWORD=' "$DATA/keys.env"; then
+  python3 -c 'import secrets; print(f"POSTGRES_PASSWORD={secrets.token_hex(24)}")' >> "$DATA/keys.env"
+fi
 set -a
 # shellcheck disable=SC1091
 . "$DATA/keys.env"
 set +a
 
+PG_BIN=/usr/lib/postgresql/16/bin
+PG_ROOT=/workspace/postgres
+export PGDATA="$PG_ROOT/16"
+PG_SOCKET=/var/run/postgresql
+BACKUPS=/workspace/backups
+
+install_postgres() {
+  if [ -x "$PG_BIN/postgres" ] && [ -f /usr/share/postgresql/16/extension/vector.control ]; then
+    return
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq ca-certificates curl gnupg lsb-release
+  install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common
+  curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+  echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+    > /etc/apt/sources.list.d/pgdg.list
+  # The package must not create and start its own cluster on 5432; this script runs the one in $PGDATA
+  echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf
+  apt-get update -qq
+  apt-get install -y -qq postgresql-16 postgresql-16-pgvector
+}
+
+as_postgres() {
+  runuser -u postgres -- "$@"
+}
+
+psql_admin() {
+  as_postgres "$PG_BIN/psql" -h "$PG_SOCKET" -v ON_ERROR_STOP=1 -qAt "$@"
+}
+
+start_postgres() {
+  install -d -o postgres -g postgres -m 700 "$PG_ROOT"
+  install -d -o postgres -g postgres -m 2775 "$PG_SOCKET"
+  if [ ! -f "$PGDATA/PG_VERSION" ]; then
+    install -d -o postgres -g postgres -m 700 "$PGDATA"
+    as_postgres "$PG_BIN/initdb" -D "$PGDATA" -U postgres --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8
+  fi
+  chown -R postgres:postgres "$PG_ROOT"
+  chmod 700 "$PGDATA"
+  # The container is new at each start, so a pid file is left from the last run and no server is running
+  rm -f "$PGDATA/postmaster.pid"
+  as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PG_ROOT/server.log" -w -t 120 \
+    -o "-c listen_addresses=127.0.0.1 -p 5432 -k $PG_SOCKET" start
+  if [ "$(psql_admin -c "SELECT 1 FROM pg_roles WHERE rolname = 'platform'")" != "1" ]; then
+    psql_admin -c "CREATE ROLE platform LOGIN CREATEDB"
+  fi
+  # From stdin, so the password is not in the process list
+  psql_admin -v password="$POSTGRES_PASSWORD" <<< "ALTER ROLE platform PASSWORD :'password'"
+  if [ "$(psql_admin -c "SELECT 1 FROM pg_database WHERE datname = 'platform'")" != "1" ]; then
+    as_postgres "$PG_BIN/createdb" -h "$PG_SOCKET" -O platform platform
+  fi
+  psql_admin -d platform -c "CREATE EXTENSION IF NOT EXISTS vector"
+}
+
+stop_postgres() {
+  as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -m fast -w stop || true
+}
+
+# One pg_dump -Fc file, then the oldest ones past PG_BACKUP_KEEP (default 14) go
+backup_postgres() {
+  local file
+  mkdir -p -m 700 "$BACKUPS"
+  file="$BACKUPS/platform-$(date -u +%Y%m%d-%H%M%S).dump"
+  if (umask 077 && as_postgres "$PG_BIN/pg_dump" -h "$PG_SOCKET" -Fc platform > "$file.tmp"); then
+    mv "$file.tmp" "$file"
+    echo "database backed up to $file"
+  else
+    rm -f "$file.tmp"
+    echo "pg_dump failed" >&2
+    return 1
+  fi
+  find "$BACKUPS" -maxdepth 1 -name 'platform-*.dump' -printf '%T@ %p\n' | sort -rn |
+    tail -n +"$((${PG_BACKUP_KEEP:-14} + 1))" | cut -d' ' -f2- | xargs -r rm -f
+}
+
+install_postgres
+start_postgres
+
 API_URL="${API_URL:-https://${RUNPOD_POD_ID}-8000.proxy.runpod.net}"
 WEB_URL="${WEB_URL:-https://${RUNPOD_POD_ID}-5000.proxy.runpod.net}"
-export DATABASE_URL="${DATABASE_URL:-sqlite:///$DATA/user.db}"
+export DATABASE_URL="${DATABASE_URL:-postgresql://platform:$POSTGRES_PASSWORD@127.0.0.1:5432/platform}"
 export REDIRECT_URI="${REDIRECT_URI:-$API_URL/api/auth/callback}"
 export ACCOUNTS_BASE_URL="${ACCOUNTS_BASE_URL:-$API_URL}"
 # The MCP server has its own proxy host on the pod, so OAuth cannot use <API_URL>/mcp
@@ -49,6 +135,19 @@ else
   uv sync --frozen --no-dev
 fi
 (cd dashboard && npm ci --no-audit --no-fund && VITE_API_URL="$API_URL" npm run build)
+
+# One time: copy the SQLite database of the releases before Postgres. The SQLite file stays; the marker stops a
+# second copy. A failed copy stops the start, and Postgres keeps no rows of it.
+if [ -f "$DATA/user.db" ] && [ ! -f "$DATA/user.db.copied" ]; then
+  uv run alembic upgrade head
+  if ! uv run python deploy/copy_sqlite_to_postgres.py "sqlite:///$DATA/user.db" "$DATABASE_URL"; then
+    echo "The copy of $DATA/user.db to Postgres failed; see the lines above. The start stops here." >&2
+    stop_postgres
+    exit 1
+  fi
+  date -u +%FT%TZ > "$DATA/user.db.copied"
+fi
+backup_postgres
 uv run alembic upgrade head
 # Logs the Discord app of BOT_TOKEN and any setting that is missing. A failure does not stop the start.
 uv run flask --app main config check || true
@@ -110,9 +209,39 @@ if [ "${RUN_SEARCH:-false}" = "true" ] && [ -z "${SEARXNG_URL:-}" ]; then
   start_searxng || echo "SearXNG did not start; web search answers 503" >&2
 fi
 
+# A pg_dump every PG_BACKUP_HOURS (default 24)
+(
+  while sleep "$((${PG_BACKUP_HOURS:-24} * 3600))"; do
+    backup_postgres || true
+  done
+) &
+
+stop_all() {
+  trap - TERM INT
+  echo "stopping the services and Postgres"
+  # shellcheck disable=SC2046
+  kill $(jobs -p) 2>/dev/null || true
+  wait || true
+  stop_postgres
+  exit 0
+}
+trap stop_all TERM INT
+
 npx --yes serve@14 -s dashboard/dist -l 5000 &
 uv run python mcp_main.py &
+uv run python worker_main.py &
 if [ -n "${BOT_TOKEN:-}" ] && [ "${RUN_BOT:-true}" != "false" ]; then
   uv run python bot_main.py &
 fi
-exec uv run gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:8000 main:app
+uv run gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:8000 main:app &
+API_PID=$!
+# The pod stops when the API stops, as before; a TERM runs stop_all first
+status=0
+wait "$API_PID" || status=$?
+echo "the API stopped with status $status" >&2
+trap - TERM INT
+# shellcheck disable=SC2046
+kill $(jobs -p) 2>/dev/null || true
+wait || true
+stop_postgres
+exit "$status"

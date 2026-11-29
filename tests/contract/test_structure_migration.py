@@ -1,7 +1,7 @@
-"""The migration that renames the switches of hosting and the new sub-modules, on SQLite and on Postgres.
+"""The migration that renames the switches of hosting and the new sub-modules.
 
 For every mix of the old switches, each old feature is on after the upgrade exactly when it was on before, and the
-downgrade brings back the old switches. Postgres runs when TEST_DATABASE_URL is a Postgres URL, as in CI.
+downgrade brings back the old switches.
 """
 
 import itertools
@@ -63,13 +63,13 @@ def _read(url: str) -> dict[int, dict | None]:
         engine.dispose()
 
 
-def test_every_old_feature_keeps_its_switch_and_comes_back(database_url):
+def test_every_old_feature_keeps_its_switch_and_comes_back(fresh_database):
     from modules.organizations.models import Organization
     from modules.organizations.service import module_enabled
 
-    _alembic(database_url, "upgrade", BEFORE)
+    _alembic(fresh_database, "upgrade", BEFORE)
     before = dict(enumerate(_configs(), start=1))
-    engine = sa.create_engine(database_url)
+    engine = sa.create_engine(fresh_database)
     with engine.begin() as conn:
         conn.execute(
             organizations.insert(),
@@ -81,8 +81,8 @@ def test_every_old_feature_keeps_its_switch_and_comes_back(database_url):
         )
     engine.dispose()
 
-    _alembic(database_url, "upgrade", AFTER)
-    after = _read(database_url)
+    _alembic(fresh_database, "upgrade", AFTER)
+    after = _read(fresh_database)
     for org_id, config in before.items():
         org = Organization(config=after[org_id])
         for feature in OLD_FEATURES:
@@ -104,12 +104,12 @@ def test_every_old_feature_keeps_its_switch_and_comes_back(database_url):
             k: v for k, v in (config or {}).items() if k != "modules"
         }
 
-    _alembic(database_url, "downgrade", BEFORE)
-    restored = _read(database_url)
+    _alembic(fresh_database, "downgrade", BEFORE)
+    restored = _read(fresh_database)
     for org_id, config in before.items():
         for feature in OLD_FEATURES:
             assert _old_on(restored[org_id], feature) == _old_on(config, feature), (org_id, feature, config)
         assert not set((restored[org_id] or {}).get("modules") or {}) & {"hosting", "bot.games", "points.store"}
 
-    _alembic(database_url, "upgrade", AFTER)
-    assert _read(database_url) == after
+    _alembic(fresh_database, "upgrade", AFTER)
+    assert _read(fresh_database) == after

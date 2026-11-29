@@ -12,7 +12,7 @@ Platform is a Flask API with a Discord bot, a job worker and an MCP server. All 
 | MCP server | `mcp_main.py` | 8001 | Module tools for agents, over MCP |
 | Dashboard | `dashboard/` | 5001 (5173 in dev) | The officer pages for each org and the member store (Vite, React) |
 
-The database is Postgres in production, or SQLite for a small deployment. Alembic makes the schema.
+The database is Postgres 16 with pgvector. Alembic makes the schema.
 
 This diagram shows the processes, their clients and the outside services.
 
@@ -22,7 +22,7 @@ flowchart LR
   website["thesoda.io"] --> api
   agents["Apps and agents"] -->|"Bearer plat_..."| mcp["MCP server: mcp_main.py, port 8001"]
   agents -->|"/api/tools"| api
-  api --> db[("Postgres or SQLite")]
+  api --> db[("Postgres + pgvector")]
   mcp --> db
   bot["Discord bot: bot_main.py"] --> db
   worker["Job worker: worker_main.py, Postgres only"] --> db
@@ -44,7 +44,7 @@ hosting/       the Hosting layer: an org's own apps on a hosting provider
 alembic/       migrations
 tests/         pytest; tests/contract/ checks every route a client uses
 dashboard/, site/   the dashboard and member store, the docs and landing site
-deploy/        the RunPod start script and the SQLite to Postgres copy script
+deploy/        the AIS server start script (RunPod) and the SQLite to Postgres copy script
 ```
 
 `core/` imports nothing from `modules/`. Only the route files (`api.py`, `member_api.py`), `registry.py`, `cli.py` and the route helpers in `modules/auth/` import Flask. `make ci` checks both with import-linter.
@@ -167,12 +167,26 @@ The superadmins (`SYS_ADMIN`) see the server's health and each org's use in the 
 
 ## Jobs
 
-A module declares a job in its `jobs.py` with `@job(name, cron=..., retry=...)` from `core/jobs.py`. Code starts a job with `jobs.defer(name, **kwargs)`. Each module README lists its jobs. `flask --app main jobs list` lists all of them.
+A module declares a job in its `jobs.py` with `@job(name, cron=..., retry=...)` from `core/jobs.py`. Code starts a job with `jobs.defer(name, **kwargs)`, which adds a row to the Procrastinate queue in Postgres. The worker (`worker_main.py`) runs the job, tries it again if it fails, and runs the periodic jobs. The API, the bot and the MCP server only queue jobs. Each module README lists its jobs. `flask --app main jobs list` lists all of them.
 
-- On Postgres, `defer` adds a row to the Procrastinate queue. The worker runs the job, tries it again if it fails, and runs the periodic jobs.
-- On SQLite, there is no queue. `defer` runs the job in a thread of the calling process. A scheduler thread in the API runs the periodic jobs, and `worker_main.py` stops. The API starts the scheduler at its first request, so a `flask --app main` command starts none. Each due job runs in its own thread, so a slow job does not delay the others. If the last run of a job still runs, the scheduler skips the next run of that job.
+```mermaid
+flowchart LR
+  D["defer()"] --> H{"heavy?"}
+  H -->|no| DQ["queue default<br/>WORKER_CONCURRENCY=4"]
+  H -->|yes| HQ["queue heavy<br/>WORKER_HEAVY_CONCURRENCY=2"]
+  HQ --> L1["lock org:1<br/>crawl, then reindex"]
+  HQ --> L2["lock org:2<br/>runs at the same time"]
+  HQ --> L3["lock org:shared"]
+  G{"periodic job:<br/>any org has the module on?"} -->|no| S[skipped]
+  G -->|yes| DQ
+```
 
-`JOBS_BACKEND=inline|procrastinate` sets the choice. The tests use `inline`. `JOBS_SCHEDULER=false` stops the thread that runs periodic jobs with the inline backend; the tests set it, so no periodic job changes rows during a test. Each run of a job with `audit=True` (the default) is written to `audit_log`.
+- Two queues. One worker process runs two loops: `default` with `WORKER_CONCURRENCY` jobs at a time (default 4) and `heavy` with `WORKER_HEAVY_CONCURRENCY` (default 2), so long crawls cannot take every slot from `uptime.check_due` and the other light jobs.
+- Heavy jobs (`heavy=True`): the crawls, reindex, re-embed and the deploy check. Each takes the lock `org:<org_id>`, or `org:shared` with no org. The worker runs one job of a lock at a time and takes other jobs past it, so one org's heavy jobs wait for each other and the other orgs go on. A periodic dispatcher (`knowledge.crawl_due`, `hosting.check_deployments`) queues one heavy job for each org.
+- `once=("org_id",)` names the arguments that make a run unique. While a run with the same values is queued, `defer` raises `JobBusy` (409).
+- The module gate. A job belongs to the module before the first dot of its name, or the one `@job(module=...)` names. A periodic job of a module (or sub-module) that no active org has on does not run; the worker logs `job skipped`. Core jobs always run, and `always=True` runs a job also when every org has its module off, such as `uptime.prune`, which deletes old data.
+
+Each run of a job with `audit=True` (the default) is written to `audit_log`. The tests set `JOBS_PERIODIC=false`, so no periodic job changes rows during a test, and run the queued jobs with the `run_jobs` fixture.
 
 ## Tools and the MCP server
 

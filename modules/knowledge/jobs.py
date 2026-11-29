@@ -1,26 +1,45 @@
 """Crawling scheduled knowledge sources, and indexing live query results."""
 
 from core.db import db_connect
-from core.jobs import job
+from core.jobs import JobBusy, defer, job
 
 
 @job("knowledge.crawl_due", cron="*/10 * * * *", audit=False, once=())
 def crawl_due() -> None:
-    """Crawl every enabled source whose fetch_every_hours has passed since its last attempt."""
+    """Queue knowledge.crawl_org for each org with a due source, and once for the shared submodules' sources."""
+    from modules.knowledge import crawl
+
+    db = db_connect.SessionLocal()
+    try:
+        owners = crawl.due_owners(db)
+    finally:
+        db.close()
+    for org_id in owners:
+        try:
+            defer("knowledge.crawl_org", org_id=org_id)
+        except JobBusy:
+            crawl.logger.info("crawl of due sources already queued org=%s", org_id)
+
+
+@job("knowledge.crawl_org", audit=False, heavy=True, once=("org_id",))
+def crawl_org(org_id: int | None) -> None:
+    """Crawl the org's sources whose fetch_every_hours has passed. None crawls the shared submodules' sources."""
     from modules.knowledge import crawl, embedder
 
     db = db_connect.SessionLocal()
     try:
         result = crawl.crawl_due(
-            db, lambda org_id: embedder.for_org(db, org_id) if org_id is not None else embedder.configured()
+            db,
+            lambda owner: embedder.for_org(db, owner) if owner is not None else embedder.configured(),
+            only=org_id,
         )
         if result["crawled"]:
-            crawl.logger.info("crawl run %s", result)
+            crawl.logger.info("crawl run org=%s %s", org_id, result)
     finally:
         db.close()
 
 
-@job("knowledge.crawl_source", once=("org_id", "key"))
+@job("knowledge.crawl_source", heavy=True, once=("org_id", "key"))
 def crawl_source(org_id: int, key: str, force: bool = False, org_prefix: str | None = None) -> None:
     """Crawl one source now, on request."""
     from modules.knowledge import crawl, embedder
@@ -32,7 +51,7 @@ def crawl_source(org_id: int, key: str, force: bool = False, org_prefix: str | N
         db.close()
 
 
-@job("knowledge.reindex", once=("org_id",))
+@job("knowledge.reindex", heavy=True, once=("org_id",))
 def reindex(org_id: int) -> None:
     """Crawl every crawled source of the org again with force, so new chunk settings apply."""
     from modules.knowledge import crawl, embedder
@@ -45,7 +64,7 @@ def reindex(org_id: int) -> None:
         db.close()
 
 
-@job("knowledge.reembed", once=("org_id",))
+@job("knowledge.reembed", heavy=True, once=("org_id",))
 def reembed(org_id: int, org_prefix: str | None = None) -> None:
     """Embed every passage of the org that is not on the org's current embedding model."""
     from modules.knowledge import embedder, reembed

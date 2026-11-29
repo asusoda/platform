@@ -22,7 +22,7 @@ Deploys an org's own apps to pods on a hosting provider: register an app's manif
 ## Surface
 
 - Routes: `/api/apps`, and `/api/apps/templates` for app templates, for machine tokens with `apps:read`, `apps:manage` or `apps:deploy`. Officers: `/api/dashboard/<org>/apps...`, `/api/dashboard/<org>/hosting/providers` and `/api/dashboard/<org>/shared-apps...`. Shared apps for the superadmin: `/api/superadmin/shared-apps`.
-- Jobs: `runpod.check_deployments`, schedule `* * * * *`.
+- Jobs: `hosting.check_deployments`, schedule `* * * * *`, queues the heavy job `hosting.check_org_deployments` for each org with a deploying app (and once for the shared apps, lock `org:shared`).
 - Tools: `hosting.list`, `hosting.get`, `hosting.pod`, `hosting.templates`, `hosting.mcp_tools`, `hosting.providers` (scope `apps:read`); `hosting.mcp_call` (scope `apps:manage`), which calls a tool on the app's own MCP server; `hosting.register`, `hosting.create_from_template`, `hosting.delete` (confirm), `hosting.rollback` (confirm) (scope `apps:manage`); `hosting.deploy` (confirm, scope `apps:deploy`); `hosting.action` (confirm, scope `apps:manage`) and `hosting.logs` (scope `apps:read`); `hosting.shared` (scope `submodules:read`) and `hosting.subscribe_shared` (confirm, scope `submodules:manage`), which work with the module off. Without `confirm=true`, deploy and rollback return their dry run. Tools marked confirm run only with `confirm=true`.
 - Webhook events: `app.deployed`, when a deploy becomes healthy or fails. See [docs/webhooks.md](../docs/webhooks.md).
 - Tables: `runpod_apps`, `runpod_deployments`, `shared_app_subscriptions`.

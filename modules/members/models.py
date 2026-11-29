@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,7 +48,7 @@ class UserOrganizationMembership(Base):
     is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
     # Fields the org defines for its members, such as major or shirt size
     profile_fields: Mapped[dict[str, Any]] = mapped_column(
-        JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=dict, server_default=text("'{}'")
+        JSONB(), nullable=False, default=dict, server_default=text("'{}'")
     )
 
     user = relationship("User", back_populates="memberships")

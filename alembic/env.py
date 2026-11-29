@@ -3,10 +3,10 @@ from logging.config import fileConfig
 
 from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
-from sqlalchemy.engine import make_url
 
 from alembic import context
 from core.db import Base
+from core.db.session import POSTGRES_SCHEMES
 from modules.manifest import load_models
 
 config = context.config
@@ -18,35 +18,13 @@ load_models()
 
 target_metadata = Base.metadata
 
-# DATABASE_URL, from the environment or .env, overrides sqlalchemy.url in alembic.ini
+# DATABASE_URL, from the environment or .env, is the only database URL
 load_dotenv()
-database_url = os.environ.get("DATABASE_URL")
-if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
-
-
-def _ensure_sqlite_parent_dir_exists() -> None:
-    """Create the parent directory for SQLite databases before connecting."""
-    url = config.get_main_option("sqlalchemy.url")
-    if not url:
-        return
-
-    try:
-        parsed_url = make_url(url)
-    except Exception:
-        return
-
-    if parsed_url.get_backend_name() != "sqlite":
-        return
-
-    database = parsed_url.database
-    if not database or database == ":memory:":
-        return
-
-    db_path = database if os.path.isabs(database) else os.path.abspath(database)
-    db_dir = os.path.dirname(db_path)
-    if db_dir:
-        os.makedirs(db_dir, exist_ok=True)
+database_url = os.environ.get("DATABASE_URL", "").strip()
+if not database_url.startswith(POSTGRES_SCHEMES):
+    raise RuntimeError("DATABASE_URL must be a postgresql:// URL. See docs/getting-started.md")
+# configparser reads % as interpolation, so an escaped password needs %%
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 
 # Postgres-only indexes created in migrations with raw SQL (pgvector HNSW, full-text GIN).
@@ -57,11 +35,10 @@ UNMODELED_INDEXES = {
 
 
 def include_object(obj, name, type_, reflected, compare_to):
-    """Procrastinate's tables and the SQLite knowledge text index come from SQL, not from our models."""
+    """Procrastinate's tables and the raw SQL indexes come from SQL, not from our models."""
     if type_ == "index" and reflected and compare_to is None and name in UNMODELED_INDEXES:
         return False
-    unmodeled = name.startswith(("procrastinate_", "knowledge_chunks_fts"))
-    return not (type_ == "table" and reflected and compare_to is None and unmodeled)
+    return not (type_ == "table" and reflected and compare_to is None and name.startswith("procrastinate_"))
 
 
 def run_migrations_offline() -> None:
@@ -72,7 +49,6 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=True,
         include_object=include_object,
     )
 
@@ -82,8 +58,6 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run the migrations on a connection to the configured database."""
-    _ensure_sqlite_parent_dir_exists()
-
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
@@ -94,7 +68,6 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            render_as_batch=True,
             include_object=include_object,
         )
 

@@ -5,10 +5,9 @@ prefix, so invalidate("points", "soda") drops every entry of that org's points. 
 the same key run the compute function once; the other callers wait for its value. An exception in
 the compute function goes to each caller and nothing is cached.
 
-Each process has its own cache. publish(*prefix) drops the entries in this process and, on Postgres,
-sends the prefix with NOTIFY on CHANNEL. start_listener() runs a thread that LISTENs and drops the same
-entries, so a write in the worker, the MCP server or another API process shows at the next read. On
-SQLite there is no NOTIFY: a write in another process shows after the entry's time to live.
+Each process has its own cache. publish(*prefix) drops the entries in this process and sends the prefix
+with NOTIFY on CHANNEL. start_listener() runs a thread that LISTENs and drops the same entries, so a write
+in the worker, the MCP server or another API process shows at the next read.
 """
 
 import json
@@ -94,13 +93,11 @@ cache = TTLCache()
 
 
 def _notify(prefix: tuple[str, ...]) -> None:
-    """Send the prefix to every listening process. Does nothing on SQLite. A failure is logged, not raised."""
+    """Send the prefix to every listening process. A failure is logged, not raised."""
     from sqlalchemy import text
 
     from core.db import db_connect
 
-    if db_connect.engine.dialect.name != "postgresql":
-        return
     try:
         with db_connect.engine.begin() as conn:
             conn.execute(
@@ -175,13 +172,9 @@ def _listen_forever() -> None:
         time.sleep(RECONNECT_SECONDS)
 
 
-def start_listener() -> threading.Thread | None:
-    """Start the LISTEN thread once per process on Postgres. Returns it, or None on SQLite."""
+def start_listener() -> threading.Thread:
+    """Start the LISTEN thread once per process. Returns it."""
     global _listener
-    from core.db import db_connect
-
-    if db_connect.engine.dialect.name != "postgresql":
-        return None
     with _listener_lock:
         if _listener is None or not _listener.is_alive():
             _listener = threading.Thread(target=_listen_forever, name="cache-listener", daemon=True)

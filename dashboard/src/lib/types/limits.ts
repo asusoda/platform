@@ -57,7 +57,7 @@ export type ServerHealth = {
     process_uptime_seconds: number;
   };
   bot_ready: boolean | null;
-  jobs: { backend: string; queue: Record<string, number> | null };
+  jobs: { backend: string; queue: Record<string, number> };
 };
 
 // A container or host process that the host agent lists (deploy/host-agent), with its owner.

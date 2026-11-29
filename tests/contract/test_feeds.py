@@ -271,24 +271,10 @@ def test_an_item_another_run_claimed_is_not_posted_again(client, officer_headers
     assert len(alerts["sent"]) == 1
 
 
-def test_run_now_is_refused_while_a_run_is_queued(client, officer_headers, alerts, monkeypatch):
-    from core import jobs
-
-    if jobs.queue_backend() != "inline":
-        pytest.skip("This test sets the state of the inline job queue")
-    from modules.organizations.models import Organization
-
+def test_run_now_is_refused_while_a_run_is_queued(client, officer_headers, alerts):
     _put(client, officer_headers)
-    from core.db import db_connect
-
-    db = db_connect.SessionLocal()
-    try:
-        org_id = db.query(Organization.id).filter_by(prefix="soda").scalar()
-    finally:
-        db.close()
-    lock = jobs._lock_key(jobs.JOBS["feeds.run_feed"], {"org_id": org_id, "key": "internships"})
-    assert lock is not None
-    monkeypatch.setattr(jobs, "_running", {lock})
+    first = client.post("/api/feeds/soda/feeds/internships/run", json={}, headers=officer_headers)
+    assert first.status_code == 202, first.get_json()
     response = client.post("/api/feeds/soda/feeds/internships/run", json={}, headers=officer_headers)
     assert response.status_code == 409
 

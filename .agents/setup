@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prepare a fresh Amp orb: the Node version in .nvmrc, Python 3.12 and the uv
-# environment, and the npm dependencies of dashboard/ and site/. Safe to run
-# again on a warm orb.
+# Prepare a fresh Amp orb or cloud agent: the Node version in .nvmrc, Python
+# 3.12 and the uv environment, the npm dependencies of dashboard/ and site/,
+# and a local Postgres 16 with pgvector. Safe to run again on a warm orb.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -106,3 +106,47 @@ npm_install() {
 
 step "npm ci dashboard" npm_install dashboard
 step "npm ci site" npm_install site
+
+# Platform runs on Postgres only. The local cluster listens on loopback and
+# trusts the platform role there, so the URLs need no password. The role is a
+# superuser because the tests and migrations run CREATE EXTENSION vector.
+pg_version=16
+as_root() {
+  if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi
+}
+as_postgres() {
+  if [ "$(id -u)" -eq 0 ]; then runuser -u postgres -- "$@"; else sudo -u postgres "$@"; fi
+}
+
+setup_postgres() {
+  local hba="/etc/postgresql/$pg_version/main/pg_hba.conf" rule="host all platform 127.0.0.1/32 trust" db
+  if [ ! -f "/usr/share/postgresql/$pg_version/extension/vector.control" ]; then
+    as_root apt-get update -qq
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+      "postgresql-$pg_version" "postgresql-$pg_version-pgvector"
+  fi
+  if ! as_root grep -Fqx "$rule" "$hba"; then
+    # The first matching line wins, so the rule goes before the scram-sha-256 lines.
+    as_root sed -i "1i $rule" "$hba"
+    as_root pg_ctlcluster "$pg_version" main reload 2>/dev/null || true
+  fi
+  if ! pg_lsclusters -h | awk -v v="$pg_version" '$1 == v && $2 == "main" { print $4 }' | grep -q online; then
+    as_root pg_ctlcluster "$pg_version" main start
+  fi
+  if [ "$(as_postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'platform'")" != "1" ]; then
+    as_postgres psql -qc "CREATE ROLE platform LOGIN CREATEDB SUPERUSER"
+  fi
+  for db in platform platform_test; do
+    if [ "$(as_postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'")" != "1" ]; then
+      as_postgres createdb -O platform "$db"
+      as_postgres psql -qd "$db" -c "CREATE EXTENSION IF NOT EXISTS vector"
+    fi
+  done
+  touch .env
+  grep -q '^DATABASE_URL=' .env || echo "DATABASE_URL=postgresql://platform@127.0.0.1:5432/platform" >> .env
+  grep -q '^TEST_DATABASE_URL=' .env ||
+    echo "TEST_DATABASE_URL=postgresql://platform@127.0.0.1:5432/platform_test" >> .env
+  echo "Postgres $pg_version is up on 127.0.0.1:5432 (databases platform and platform_test)"
+}
+
+step "postgres" setup_postgres
