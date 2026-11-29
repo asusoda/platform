@@ -152,10 +152,10 @@ class MultiOrgCalendarService:
             missing: list[Property] = []
             try:
                 result = self._sync(db, org, missing)
-            except Exception as e:
+            except Exception:
                 self.logger.exception("calendar sync crashed org=%s", organization_id)
                 db.rollback()
-                result = {"status": "error", "message": f"{type(e).__name__}: {e}"}
+                result = {"status": "error", "message": "The sync crashed. The server log has the error."}
             _finish(db, org, result, missing)
             return result
         finally:
