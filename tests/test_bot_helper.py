@@ -61,7 +61,7 @@ def test_sign_up_reaction_adds_the_member_to_the_game_of_its_server():
     executed: list[tuple] = []
     bot = SimpleNamespace(user=SimpleNamespace(id=1), execute=lambda *args: executed.append(args))
     cog = HelperCog(cast(Any, bot))
-    cog.add_to_listner(cast(Any, SimpleNamespace(id=50)), "✅")
+    cog.add_listener(cast(Any, SimpleNamespace(id=50)), "✅")
     member = SimpleNamespace(id=7)
 
     def reaction(user_id, message_id=50, emoji="✅"):

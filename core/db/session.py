@@ -15,7 +15,6 @@ class DBConnect:
     def __init__(self, db_url: str) -> None:
         if not db_url.startswith(POSTGRES_SCHEMES):
             raise RuntimeError("DATABASE_URL must be a postgresql:// URL. See docs/getting-started.md")
-        self.SQLALCHEMY_DATABASE_URL = db_url
         self.engine = create_engine(db_url, pool_pre_ping=True)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
 
