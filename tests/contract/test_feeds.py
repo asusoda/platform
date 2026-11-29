@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from .conftest import WebhookResponse
+from tests.fakes.http import FakeResponse
 
 WEBHOOK = "https://discord.com/api/webhooks/123/abc-DEF_1"
 
@@ -263,7 +263,7 @@ def test_an_item_another_run_claimed_is_not_posted_again(client, officer_headers
             other.commit()
         finally:
             other.close()
-        return WebhookResponse(204)
+        return FakeResponse({}, 204)
 
     monkeypatch.setattr(net, "post", post_while_another_run_claims_the_rest)
     result = _run()

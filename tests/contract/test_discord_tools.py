@@ -7,8 +7,8 @@ import pytest
 from core.db import db_connect
 from core.integrations.discord import DiscordDirectory
 from modules.organizations.models import Organization
-from tests.contract.test_discord_directory import FakeResponse
 from tests.contract.test_officer_tools import _call, _issue, _result
+from tests.fakes.http import FakeResponse
 
 OTHER = "999999"
 
@@ -80,8 +80,8 @@ class Http:
             found = self.messages.get(channel, [])
             if "before" in query:
                 found = [m for m in found if int(m["id"]) < int(query["before"][0])]
-            return FakeResponse(200, found[: int(query["limit"][0])])
-        return FakeResponse(200, routes[path]) if path in routes else FakeResponse(404)
+            return FakeResponse(status_code=200, body=found[: int(query["limit"][0])])
+        return FakeResponse(status_code=200, body=routes[path]) if path in routes else FakeResponse(status_code=404)
 
 
 @pytest.fixture

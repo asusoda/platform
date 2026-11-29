@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from tests.fakes.http import FakeResponse
+
 BASE = "/api/dashboard/ais/integrations"
 
 
@@ -157,21 +159,6 @@ def test_org_firecrawl_and_searxng(client, officer_headers, cleared, public_dns,
         db.close()
 
 
-class _Response:
-    def __init__(self, status_code, body):
-        self.status_code = status_code
-        self._body = body
-
-    def json(self):
-        return self._body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            import requests
-
-            raise requests.HTTPError(str(self.status_code))
-
-
 def test_openrouter_key_and_test(client, officer_headers, cleared, monkeypatch):
     from core.integrations import openrouter
 
@@ -192,7 +179,7 @@ def test_openrouter_key_and_test(client, officer_headers, cleared, monkeypatch):
 
     def fake_get(url, headers, **kwargs):
         calls.append((url, headers))
-        return _Response(200, {"data": {"label": "club", "limit": 10, "limit_remaining": 7.5}})
+        return FakeResponse(status_code=200, body={"data": {"label": "club", "limit": 10, "limit_remaining": 7.5}})
 
     monkeypatch.setattr(openrouter.requests, "get", fake_get)
     result = client.post(f"{BASE}/openrouter/test", headers=officer_headers).get_json()
@@ -202,12 +189,12 @@ def test_openrouter_key_and_test(client, officer_headers, cleared, monkeypatch):
     monkeypatch.setattr(
         openrouter.requests,
         "get",
-        lambda *a, **k: _Response(200, {"data": {"label": "sk-or-v1-abc...", "limit": None}}),
+        lambda *a, **k: FakeResponse(status_code=200, body={"data": {"label": "sk-or-v1-abc...", "limit": None}}),
     )
     result = client.post(f"{BASE}/openrouter/test", headers=officer_headers).get_json()
     assert result == {"ok": True, "message": "Connected. The key has no credit limit."}
 
-    monkeypatch.setattr(openrouter.requests, "get", lambda *a, **k: _Response(401, {}))
+    monkeypatch.setattr(openrouter.requests, "get", lambda *a, **k: FakeResponse(status_code=401, body={}))
     result = client.post(f"{BASE}/openrouter/test", headers=officer_headers).get_json()
     assert result == {"ok": False, "message": "OpenRouter refused the key"}
 
@@ -244,7 +231,7 @@ def test_embeddings_use_the_openrouter_key(client, officer_headers, cleared, pub
 
     def fake_post(url, json, headers, **kwargs):
         posted.append((url, json, headers))
-        return _Response(200, {"data": [{"embedding": [0.5] * embedder.DIMENSIONS}]})
+        return FakeResponse(status_code=200, body={"data": [{"embedding": [0.5] * embedder.DIMENSIONS}]})
 
     monkeypatch.setattr(embedder.requests, "post", fake_post)
     monkeypatch.setattr(embedder.net, "post", fake_post)

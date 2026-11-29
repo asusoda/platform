@@ -9,6 +9,14 @@ import { TooltipProvider } from '../components/tooltip';
 
 export const SODA = { id: 1, name: 'SoDA', prefix: 'soda', guild_id: '1', icon_url: null };
 
+// What every org page reads first: the org list and its module switches, all on.
+export const BASE = { '/api/organizations/': [SODA], '/api/organizations/1/modules': { modules: [] } };
+
+// The module switches with one module off, for the page's module gate.
+export function moduleOff(name: string) {
+  return { '/api/organizations/1/modules': { modules: [{ name, description: '', enabled: false }] } };
+}
+
 // The requests the app made, as method and path, such as "PUT /api/organizations/1/modules".
 export const requests: string[] = [];
 
@@ -31,15 +39,17 @@ export function serve(table: Record<string, unknown>) {
   );
 }
 
-// jsdom has no ResizeObserver. The tabs of some pages use it.
-class NoResize {
+// jsdom has no ResizeObserver or IntersectionObserver. The tabs of some pages and the Settings outline use them.
+class NoObserver {
   observe() {}
+  unobserve() {}
   disconnect() {}
 }
 
-// Stand-ins for what jsdom lacks: ResizeObserver, and the modal dialog methods.
+// Stand-ins for what jsdom lacks: the observers, and the modal dialog methods.
 export function stubBrowser() {
-  vi.stubGlobal('ResizeObserver', NoResize);
+  vi.stubGlobal('ResizeObserver', NoObserver);
+  vi.stubGlobal('IntersectionObserver', NoObserver);
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
     this.open = true;
   };

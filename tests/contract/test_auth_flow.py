@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from tests.contract.conftest import MEMBER_DISCORD_ID, MEMBER_EMAIL, OFFICER_DISCORD_ID
+from tests.fakes.http import FakeResponse
 
 
 class LoginBot:
@@ -16,14 +17,6 @@ class LoginBot:
 
     def get_display_name(self, guild_id, user_id):
         return "officer"
-
-
-class FakeResponse:
-    def __init__(self, payload):
-        self.payload = payload
-
-    def json(self):
-        return self.payload
 
 
 @pytest.fixture

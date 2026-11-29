@@ -84,6 +84,8 @@ class TokenManager:
             "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=exp_minutes),
             "username": username,
             "type": "access",
+            # Two logins in the same second get different tokens, so revoking one leaves the other
+            "jti": secrets.token_urlsafe(16),
         }
         if discord_id:
             payload["discord_id"] = str(discord_id)

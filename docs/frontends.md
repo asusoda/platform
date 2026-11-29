@@ -101,6 +101,7 @@ cp .env.example .env     # VITE_API_URL=http://localhost:8000
 npm install
 npm run dev              # http://localhost:5173
 npm test
+npm run coverage         # tests with the coverage floors, as in CI
 npm run build            # dist/
 ```
 
@@ -144,7 +145,8 @@ Put a part in `src/components/` or `src/lib/` only when two or more pages use it
 3. Add the types of the API responses to the domain file in `src/lib/types/`. If you add a file, export it from `src/lib/types/index.ts`.
 4. Add a response for each API path the page reads to `dashboard/scripts/fixtures.ts`.
 5. Add a row for the page to the page table in this file.
-6. Run `npm test` and `npm run build`.
+6. Add a test file for the page and add it to `PAGE_TESTS` in `src/pages/registry.test.ts`. See [Testing](./testing.md).
+7. Run `npm run coverage` and `npm run build`.
 
 These fields of a registry entry control who sees the page:
 

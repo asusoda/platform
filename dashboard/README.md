@@ -7,6 +7,7 @@ cp .env.example .env   # VITE_API_URL
 npm install
 npm run dev
 npm test
+npm run coverage       # tests with the coverage floors in vite.config.ts, as in CI
 npm run build          # tsc, then vite build to dist/
 npm run screenshots    # images for the landing page, see docs/frontends.md
 npm run demo-video     # the demo video for the landing page, see docs/frontends.md

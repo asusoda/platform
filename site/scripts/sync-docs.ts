@@ -39,6 +39,7 @@ const sections: Record<string, Section> = {
       ['authentication.md', 'authentication'],
       ['integrations.md', 'integrations'],
       ['writing-a-module.md', 'writing-a-module'],
+      ['testing.md', 'testing'],
       ['api-contract.md', 'api-contract'],
       ['operations.md', 'operations'],
       ['frontends.md', 'frontends'],

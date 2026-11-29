@@ -209,7 +209,7 @@ def refresh_token():
     Refresh access token using refresh token.
     """
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data or "refresh_token" not in data:
             return jsonify({"error": "Refresh token required"}), 400
 
@@ -239,7 +239,7 @@ def revoke_token():
     Revoke refresh token (logout).
     """
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data or "refresh_token" not in data:
             return jsonify({"error": "Refresh token required"}), 400
 
@@ -312,7 +312,7 @@ def logout():
     Logout endpoint that revokes refresh token.
     """
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if data and "refresh_token" in data:
             token_manager.revoke_refresh_token(data["refresh_token"])
 

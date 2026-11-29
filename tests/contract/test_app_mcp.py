@@ -107,3 +107,91 @@ def test_tools_are_listed_and_called_with_the_app_token(client, manager, fake, m
 def test_bad_mcp_manifests_are_refused(client, manager, mcp):
     response = client.put(f"/api/apps/{_name()}", json={"manifest": MANIFEST | {"mcp": mcp}}, headers=manager)
     assert response.status_code == 400
+
+
+def _mcp_tools(client, manager, name):
+    return client.post("/api/tools/hosting.mcp_tools", json={"name": name}, headers=manager)
+
+
+def test_an_app_not_on_a_pod_needs_an_mcp_url(client, manager, fake):
+    name = _name()
+    manifest = MANIFEST | {"mcp": {"port": 6006}}
+    assert client.put(f"/api/apps/{name}", json={"manifest": manifest}, headers=manager).status_code == 200
+    response = _mcp_tools(client, manager, name)
+    assert response.status_code == 409 and "mcp.url" in response.get_json()["error"]
+
+
+def test_the_mcp_url_must_be_public_and_the_token_set(client, manager, fake, monkeypatch):
+    from core import net, secrets
+
+    name = _name()
+    client.put(f"/api/apps/{name}", json={"manifest": WITH_MCP, "pod_id": "8pgxxcyb1slrc6"}, headers=manager)
+
+    def private(url):
+        raise net.NotPublic(f"{url} is not a public address")
+
+    monkeypatch.setattr(app_mcp.net, "check_public", private)
+    response = _mcp_tools(client, manager, name)
+    assert response.status_code == 400 and "not a public address" in response.get_json()["error"]
+
+    monkeypatch.setattr(app_mcp.net, "check_public", lambda url: None)
+    monkeypatch.setattr(secrets, "get_secret", lambda db, org_id, key: None)
+    response = _mcp_tools(client, manager, name)
+    assert response.status_code == 503 and "app_tracing_key" in response.get_json()["error"]
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "message"),
+    [
+        (TimeoutError(), 504, "did not answer within"),
+        (ExceptionGroup("task group", [ConnectionError("refused")]), 502, "failed: refused"),
+        (RuntimeError(), 502, "failed: RuntimeError"),
+    ],
+)
+def test_a_failing_mcp_server_is_reported(client, manager, fake, monkeypatch, error, status, message):
+    from core import secrets
+
+    name = _name()
+    client.put(f"/api/apps/{name}", json={"manifest": WITH_MCP, "pod_id": "8pgxxcyb1slrc6"}, headers=manager)
+    monkeypatch.setattr(app_mcp.net, "check_public", lambda url: None)
+    monkeypatch.setattr(secrets, "get_secret", lambda db, org_id, key: "px-key")
+
+    async def session(url, token, work):
+        raise error
+
+    monkeypatch.setattr(app_mcp, "_session", session)
+    response = _mcp_tools(client, manager, name)
+    assert response.status_code == status and message in response.get_json()["error"]
+
+
+def test_a_long_tool_result_is_cut(client, manager, fake, monkeypatch):
+    from core import secrets
+
+    name = _name()
+    client.put(f"/api/apps/{name}", json={"manifest": WITH_MCP, "pod_id": "8pgxxcyb1slrc6"}, headers=manager)
+    monkeypatch.setattr(app_mcp.net, "check_public", lambda url: None)
+    monkeypatch.setattr(secrets, "get_secret", lambda db, org_id, key: "px-key")
+
+    class Block:
+        text = None
+
+        def model_dump(self, mode):
+            return {"type": "image", "size": 3}
+
+    class Called:
+        content = [type("C", (), {"text": "x" * app_mcp.MAX_RESULT_CHARS})(), Block()]
+        structured_content = {"rows": 1}
+        is_error = True
+
+    class Session:
+        async def call_tool(self, tool, arguments):
+            return Called()
+
+    async def session(url, token, work):
+        return await work(Session())
+
+    monkeypatch.setattr(app_mcp, "_session", session)
+    body = {"name": name, "tool": "dump"}
+    result = client.post("/api/tools/hosting.mcp_call", json=body, headers=manager).get_json()["result"]
+    assert result["text"].endswith("\n[result cut]") and len(result["text"]) == app_mcp.MAX_RESULT_CHARS + 13
+    assert result["structured"] == {"rows": 1} and result["is_error"] is True
