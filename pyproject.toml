@@ -81,6 +81,24 @@ norecursedirs = [".*", "*.egg", "build", "dist", "node_modules", "venv", "live"]
 python_files = "test_*.py"
 python_functions = "test_*"
 addopts = "--verbose"
+# A deprecated call in Platform's own code fails the test that reaches it
+filterwarnings = [
+    "error::DeprecationWarning:core(\\..*)?$",
+    "error::DeprecationWarning:hosting(\\..*)?$",
+    "error::DeprecationWarning:modules(\\..*)?$",
+]
+
+# make ci and make check measure line and branch coverage of the Platform code. fail_under is the floor;
+# raise it when the suite covers more, and do not lower it.
+[tool.coverage.run]
+source = ["core", "hosting", "modules"]
+branch = true
+
+[tool.coverage.report]
+# The lowest total coverage, in percent, that make ci accepts.
+fail_under = 82
+skip_covered = true
+show_missing = true
 
 # An application, not a library: uv installs the dependencies only.
 [tool.uv]
@@ -97,6 +115,7 @@ dev = [
     "bandit>=1.9.4",
     "pre-commit>=4.6.0",
     "import-linter>=2.15",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.ruff]

@@ -5,6 +5,8 @@ import uuid
 
 import pytest
 
+from tests.fakes.http import FakeResponse
+
 OFFICER_DISCORD_ID = "900000000000000001"
 MEMBER_DISCORD_ID = "900000000000000002"
 MEMBER_EMAIL = "alice@asu.edu"
@@ -287,15 +289,6 @@ def restore_soda_config(app):
         db.close()
 
 
-class WebhookResponse:
-    def __init__(self, status_code: int = 204, body: dict | None = None) -> None:
-        self.status_code = status_code
-        self.body = body or {}
-
-    def json(self) -> dict:
-        return self.body
-
-
 def discord_problems(payload: dict) -> list[str]:
     """What Discord would refuse in a webhook body: empty strings, parts over the embed limits, a bad timestamp."""
     import datetime
@@ -376,9 +369,9 @@ def sent(app, monkeypatch):
         problems = discord_problems(json)
         if problems:
             posts.refused.append(problems)
-            return WebhookResponse(400, {"message": "Invalid Form Body"})
+            return FakeResponse({"message": "Invalid Form Body"}, 400)
         status = posts.statuses.pop(0) if posts.statuses else posts.status
-        return WebhookResponse(status, {"retry_after": 0} if status == 429 else None)
+        return FakeResponse({"retry_after": 0} if status == 429 else {}, status)
 
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     monkeypatch.setattr(net, "post", post)
@@ -424,5 +417,18 @@ def clean_submodules(app):
         config["modules"] = {**(config.get("modules") or {}), **SHARED_SEED}
         org.config = config
         flag_modified(org, "config")
+    db.commit()
+    db.close()
+
+
+@pytest.fixture
+def clear_tool_rates(app):
+    """Removes the per-minute tool call counts after the test, so its costly calls leave the next test room."""
+    yield
+    from core import limits
+    from core.db import db_connect
+
+    db = db_connect.SessionLocal()
+    db.query(limits.UsageCounter).filter(limits.UsageCounter.key.like("tools.%")).delete(synchronize_session=False)
     db.commit()
     db.close()

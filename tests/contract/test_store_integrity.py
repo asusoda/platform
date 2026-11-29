@@ -394,3 +394,54 @@ def test_two_orders_at_once_cannot_spend_the_same_points(app):
             db.query(Product).filter(Product.id.in_(product_ids)).delete(synchronize_session=False)
             db.query(User).filter_by(id=dana_id).delete()
             db.commit()
+
+
+@pytest.mark.parametrize(
+    ("items", "status", "message"),
+    [
+        ([], 400, "Order items are required"),
+        ("mug", 400, "Order items are required"),
+        ([{"product_id": "{mug}", "quantity": 1}], 400, "must have product_id, quantity, and price"),
+        (["mug"], 400, "must have product_id, quantity, and price"),
+        ([{"product_id": "{mug}", "quantity": "one", "price": 300}], 400, "numeric product_id"),
+        ([{"product_id": "{mug}", "quantity": 0, "price": 300}], 400, "at least 1"),
+        ([{"product_id": 999999, "quantity": 1, "price": 300}], 404, "Product 999999 not found"),
+        ([{"product_id": "{mug}", "quantity": 11, "price": 300}], 400, "Insufficient stock"),
+        (
+            [
+                {"product_id": "{mug}", "quantity": 6, "price": 300},
+                {"product_id": "{mug}", "quantity": 5, "price": 300},
+            ],
+            400,
+            "Insufficient stock",
+        ),
+    ],
+)
+def test_checkout_refuses_bad_items(client, clerk_headers, db, mug, items, status, message):
+    if isinstance(items, list):
+        items = [{**i, "product_id": mug} if isinstance(i, dict) and i["product_id"] == "{mug}" else i for i in items]
+    before = _balance(db)
+    response = client.post(
+        "/api/storefront/soda/checkout", json={"total_amount": 300, "items": items}, headers=clerk_headers
+    )
+    assert response.status_code == status and message in response.get_json()["error"]
+    assert _balance(db) == before and _stock(db, mug) == 10
+
+
+def test_checkout_refuses_a_true_total(client, clerk_headers, db, mug):
+    assert _checkout(client, clerk_headers, mug, True).status_code == 400
+
+
+def test_checkout_refuses_a_product_of_another_org(client, clerk_headers, db, mug):
+    from modules.organizations.models import Organization
+    from modules.points.submodules.store.models import Product
+
+    ais = db.query(Organization).filter_by(prefix="ais").one()
+    other = Product(organization_id=ais.id, name="AIS mug", description="", price=300, stock=10)
+    db.add(other)
+    db.commit()
+    try:
+        assert _checkout(client, clerk_headers, other.id, 300).status_code == 404
+    finally:
+        db.delete(other)
+        db.commit()

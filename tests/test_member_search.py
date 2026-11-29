@@ -3,16 +3,7 @@
 from core.integrations.discord import DiscordDirectory
 from modules.godfather.members import member_page
 from modules.members.service import discord_roles
-
-
-class FakeResponse:
-    status_code = 200
-
-    def __init__(self, body):
-        self.body = body
-
-    def json(self):
-        return self.body
+from tests.fakes.http import FakeResponse
 
 
 class FakeHttp:
