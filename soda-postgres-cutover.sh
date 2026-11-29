@@ -17,7 +17,7 @@ export HOME="${HOME:-/root}"
 
 APP_DIR=${APP_DIR:-/var/www/soda-internal-api}
 TARGET_BRANCH=claude/project-thread-6y9tg9-postgres454
-TARGET_SHA=9e4c04bf3108b70c6d27c01ebf109752d125dbcc
+TARGET_SHA=03071cb86672bbb4bbddaaaa799c58ca36f74a9e
 EXPECTED_REVISION=a99eddf1ca19
 WRITERS=(soda-internal-api soda-bot soda-worker soda-mcp)
 STAMP=$(date -u +%Y%m%d-%H%M%S)
