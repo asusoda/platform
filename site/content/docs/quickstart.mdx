@@ -13,14 +13,14 @@ description: Run Platform locally and create an organization.
 ## Run it
 
 ```bash
-git clone https://github.com/theaisocietyasu/bedrock.git
-cd bedrock
+git clone https://github.com/asusoda/platform.git
+cd platform
 uv sync
 cp .env.template .env
 make dev
 ```
 
-Fill in `.env` before `make dev`. The values you need first are `CLIENT_ID` and `CLIENT_SECRET` from the Discord application, `BOT_TOKEN`, and `SYS_ADMIN` set to your own Discord user id.
+Fill in `.env` before `make dev`. The values you need first are `CLIENT_ID` and `CLIENT_SECRET` from the Discord application, `BOT_TOKEN`, and `SYS_ADMIN` set to your own Discord user id. `make dev` also starts Postgres 16 with pgvector. For `flask` on the host, set `POSTGRES_PASSWORD` and `DATABASE_URL=postgresql://platform:<POSTGRES_PASSWORD>@127.0.0.1:5432/platform`.
 
 The API runs at `http://localhost:8000` and the dashboard at `http://localhost:5001`.
 
@@ -34,10 +34,10 @@ flask --app main org create \
   --prefix robotics \
   --guild-id <server id> \
   --officer-role-id <role id> \
-  --off points,storefront
+  --on points,points.store
 ```
 
-`flask --app main org modules robotics --on points` turns features on or off later; the code calls them modules. A feature that is off returns 404 for that organization and is hidden in the dashboard.
+A new organization starts with each optional feature off. `flask --app main org modules robotics --on calendar` turns features on or off later; the code calls them modules. A feature that is off returns 404 for that organization and is hidden in the dashboard.
 
 ## Check the setup
 

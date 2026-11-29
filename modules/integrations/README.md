@@ -1,6 +1,6 @@
 # integrations
 
-Gives agents the tools of the services an org connects on the Integrations tab of Explore, through the same token and MCP server as the Platform tools. Platform passes a call to the service's own MCP server, with an API key (GitHub, RunPod) or as an officer who signed in (Notion, Google). It also calls some APIs itself with the org's keys (Google, Notion, web search). The agent never gets the keys.
+Gives agents the tools of the services an org connects on the Integrations tab of Explore, through the same token and MCP server as the Platform tools. Platform passes a call to the service's own MCP server, with an API key (GitHub, RunPod) or as an officer who signed in (Notion, Google). It also calls some APIs itself with the org's keys (Google, Notion). The agent never gets the keys.
 
 ## Files
 
@@ -13,14 +13,13 @@ Gives agents the tools of the services an org connects on the Integrations tab o
 | `mcp_client.py` | A small MCP client over streamable HTTP |
 | `google.py` | Calendar, Drive, Sheets and Gmail tools with the org's service account; declares `google:*` and `gmail:*` |
 | `notion.py` | Notion search, read, query and create tools with the org's integration token; declares `notion:*` |
-| `web.py` | The web search tool through SearXNG; declares `web:read` |
 | `tools.py` | Imports the tool files so that their tools register |
 
 ## Surface
 
 - Routes: none here. The sign-in routes are in the dashboard module. The tools are served by the mcp module at `/mcp` and `/api/tools`.
 - Jobs: none.
-- Tools: `github.*`, `runpod.*`, and with a sign-in `notion.*`, `gmail.*`, `drive.*` and `calendar.*`, the tools that those MCP servers list. The read scope gives the read-only tools; the write scope gives the others, which run only with `confirm=true`. GitHub writes also pass `github_guard.py`. Org secret values in results are replaced by `[secret]`. `google.*`, `notion.*` and `knowledge.web_search`, shown only when the org connected the service. Tools that change something run only with `confirm=true`.
+- Tools: `github.*`, `runpod.*`, and with a sign-in `notion.*`, `gmail.*`, `drive.*` and `calendar.*`, the tools that those MCP servers list. The read scope gives the read-only tools; the write scope gives the others, which run only with `confirm=true`. GitHub writes also pass `github_guard.py`. Org secret values in results are replaced by `[secret]`. `google.*` and `notion.*`, shown only when the org connected the service. Web search is the `knowledge.web` sub-module. Tools that change something run only with `confirm=true`.
 - Tables: none. Token limits are the `limits` column of `machine_tokens`.
 
 See [docs/integrations.md](../../docs/integrations.md#tools-for-agents).

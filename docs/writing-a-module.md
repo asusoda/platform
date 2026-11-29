@@ -172,7 +172,8 @@ The route helpers and the tool runner return its message and status. A tool func
 - `tests/contract/routes.txt` agrees with the routes of the app.
 - `tests/contract/` checks each route that a client uses. Add a test there for a new route.
 - `alembic check` finds no model change without a migration.
-- `tests/test_module_layout.py` finds each module in every place listed in [Register it](#register-it).
+- `tests/test_module_layout.py` finds each module in every place listed in [Register it](#register-it). It also checks that the Files table of each README names each `.py` file in the folder.
+- `tests/test_docs.py` finds no broken link, no missing path in backticks, and no `make` or `flask` command that does not exist.
 
 ## Example
 

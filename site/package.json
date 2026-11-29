@@ -1,10 +1,11 @@
 {
   "name": "platform-site",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "sync-docs": "node scripts/sync-docs.ts",
+    "check-diagrams": "node scripts/check-diagrams.ts",
     "prebuild": "node scripts/sync-docs.ts",
     "predev": "node scripts/sync-docs.ts",
     "build": "next build",
@@ -25,10 +26,12 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/jsdom": "^30.0.0",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.0.1",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"

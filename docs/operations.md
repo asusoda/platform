@@ -324,7 +324,7 @@ The `browser` service is a Playwright server with Chromium. Platform uses it for
 - The browser is only on `browser-network`, which is internal and which `api`, `worker` and `mcp` join. It cannot reach the internet, Postgres or the other services.
 - The Playwright server listens on a secret path, `BROWSER_SECRET`, so a page cannot start its own browser on it. `make deploy` adds the secret to `.env` when it is missing, and adds it to the path of a `BROWSER_URL` that has no path.
 - `BROWSER_MAX_PAGES` (default 2) caps the browsers that one process opens at one time. `BROWSER_MAX_CLIENTS` (default 2) caps the browsers the server runs; more connections wait. The container is capped at 1 GB and one CPU.
-- An org renders pages only within `knowledge.renders_per_day`, which is 0 by default. Raise it for an org on the Limits page of the superadmin space. Shared submodule pages count against no org.
+- An org renders pages only within `knowledge.renders_per_day`, which is 0 by default. Raise it for an org on the Limits page of the superadmin space. Shared sub-module pages count against no org.
 
 1. Add `BROWSER_URL=ws://browser:3000/<BROWSER_SECRET>` to `.env`, with the value of `BROWSER_SECRET` from `.env`. `flask --app main config check` fails on a URL with no secret path.
 2. Build and start it: `docker compose --profile browser up -d --build browser`, then recreate the API, worker and MCP containers so they read the new `.env` and join `browser-network`.
@@ -338,7 +338,7 @@ Run these in the API container (`make shell`) or on your machine with the same `
 ```bash
 flask --app main config check                    # settings, database and migrations; exits non-zero on a fault
 flask --app main org list
-flask --app main org create --name "Robotics Club" --prefix robotics --guild-id <id> --officer-role-id <id> --on points,storefront
+flask --app main org create --name "Robotics Club" --prefix robotics --guild-id <id> --officer-role-id <id> --on points,points.store
 flask --app main org modules robotics --on calendar
 flask --app main jobs list
 flask --app main jobs run calendar.sync_all
