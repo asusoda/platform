@@ -1,0 +1,21 @@
+name: Feature
+description: An idea or a change.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or missing today, and for whom (members, officers, agents).
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: What you would like instead. A sketch or a screenshot helps.
+  - type: input
+    id: module
+    attributes:
+      label: Module
+      description: The module it touches, such as points or knowledge, if you know.
