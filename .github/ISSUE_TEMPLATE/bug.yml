@@ -1,0 +1,29 @@
+name: Bug
+description: Something is broken.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The server (SoDA, AIS or your own) and the page, route or command.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error id or logs
+      description: The error id from the dashboard, or a log line. Remove tokens and secrets first.
+      render: text

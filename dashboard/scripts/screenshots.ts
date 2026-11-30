@@ -30,7 +30,7 @@ interface Screen {
 
 const SCREENS: Screen[] = [
   { name: 'overview', path: '' },
-  { name: 'hosting', path: 'godfather' },
+  { name: 'godfather', path: 'godfather' },
   {
     name: 'tokens-scopes',
     path: 'connections',
