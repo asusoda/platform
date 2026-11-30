@@ -71,6 +71,10 @@ make deploy    # deploy on the server
 
 [docs/](docs/README.md) has the guides. Each module folder has a `README.md`. [docs/roadmap.md](docs/roadmap.md) has the plan.
 
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first PR. Everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately: see [SECURITY.md](SECURITY.md).
+
 ## Deployments
 
 The Software Developers Association (SoDA) at ASU and AI Society at ASU run Platform. Their servers are the examples in these docs.
