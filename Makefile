@@ -27,7 +27,7 @@ done
 endef
 COMPOSE_CMD := $(shell if command -v podman-compose > /dev/null 2>&1; then echo "podman-compose"; elif docker compose version > /dev/null 2>&1; then echo "docker compose"; else echo "docker-compose"; fi)
 CONTAINER_CMD := $(shell if command -v podman > /dev/null 2>&1; then echo "podman"; else echo "docker"; fi)
-# The Postgres database of make ci and make check. .agents/setup creates it on a cloud agent; CI sets its own.
+# The Postgres database of make ci and make check. CI sets its own.
 TEST_DATABASE_URL ?= postgresql://platform@127.0.0.1:5432/platform_test
 
 # Colors for output

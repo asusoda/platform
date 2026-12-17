@@ -2,7 +2,7 @@
 
 The app reads its signing keys and .env from the working directory at import time, so the tests run
 from a fresh temporary directory. They run on the Postgres database at TEST_DATABASE_URL (default
-tests.pg.DEFAULT_URL, which .agents/setup creates); its public schema is dropped and recreated.
+tests.pg.DEFAULT_URL); its public schema is dropped and recreated.
 """
 
 import atexit
@@ -43,7 +43,7 @@ def pytest_configure(config):
     except Exception as e:
         pytest.exit(
             f"The test database {engine.url!r} is not reachable ({type(e).__name__}). "
-            "Run .agents/setup, or set TEST_DATABASE_URL to a Postgres database with pgvector.",
+            "Start Postgres on 127.0.0.1:5432, or set TEST_DATABASE_URL to a Postgres database with pgvector.",
             returncode=4,
         )
     finally:

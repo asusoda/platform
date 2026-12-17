@@ -21,7 +21,7 @@ make dev
 - Docs change in the same PR as the code they describe.
 - No secrets in code, docs or commits. A new setting goes in `.env.template`.
 
-[AGENTS.md](AGENTS.md) has the full rules, and they apply to people too. To add a module, follow [Writing a module](docs/writing-a-module.md).
+To add a module, follow [Writing a module](docs/writing-a-module.md).
 
 ## PRs
 

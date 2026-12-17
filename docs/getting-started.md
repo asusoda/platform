@@ -9,7 +9,7 @@ This page tells you how to run Platform on your machine, and on one RunPod pod w
 | uv | Python 3.12, dependencies and the virtual environment |
 | Podman and podman-compose, or Docker | The containers. The Makefile finds the one you have |
 | make | Every command |
-| Postgres 16 with pgvector | The database. `make dev` starts it in a container. To run the API or the tests with no container, run it on `127.0.0.1:5432`. `.agents/setup` installs it on a cloud agent |
+| Postgres 16 with pgvector | The database. `make dev` starts it in a container. To run the API or the tests with no container, run it on `127.0.0.1:5432`. |
 | Node 26 (`.nvmrc`) | Only to run `dashboard/` or `site/` outside a container |
 
 ## Run it on your machine

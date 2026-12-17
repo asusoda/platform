@@ -154,5 +154,3 @@ uv run alembic downgrade -1                            # go back one migration
 - `make ci` runs `alembic upgrade head` and `alembic check` on a new database on the test server (`make alembic-check`). If you change a model and do not add a migration, CI fails.
 - `alembic/env.py` reads the URL from `DATABASE_URL` and refuses a URL that is not `postgresql://`. The older migrations keep their SQLite branches. A new migration needs none.
 - `alembic/env.py` ignores the `procrastinate_*` tables and the indexes that migrations make with raw SQL (pgvector HNSW and full text GIN).
-
-The `migration` skill in `.agents/skills/` has the full procedure.

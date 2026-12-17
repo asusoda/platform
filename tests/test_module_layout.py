@@ -218,8 +218,6 @@ def test_module_is_documented(name):
     for item in _surface(name):
         assert f"`{item}`" in text, f"Name `{item}` in the Surface list of modules/{name}/README.md"
     assert f"[{name}]({name}/README.md)" in (MODULES / "README.md").read_text(), f"Add {name} to modules/README.md"
-    modules_line = next(line for line in (ROOT / "AGENTS.md").read_text().splitlines() if line.startswith("Modules:"))
-    assert re.search(rf"\b{name}\b", modules_line), f"Add {name} to the Modules line in AGENTS.md"
 
 
 @pytest.mark.parametrize("name", [*SUBMODULE_KEYS, *LAYER_NAMES])
@@ -265,11 +263,6 @@ def test_data_model_lists_every_table():
     for path in [*models, *core_tables]:
         for table in _tables(path):
             assert f"`{table}`" in page, f"Add `{table}` to docs/data-model.md"
-
-
-def test_claude_files_are_links():
-    assert (ROOT / "CLAUDE.md").readlink() == Path("AGENTS.md"), "CLAUDE.md must be a link to AGENTS.md"
-    assert (ROOT / ".claude").readlink() == Path(".agents"), ".claude must be a link to .agents"
 
 
 def test_each_module_with_tools_has_a_skill():
