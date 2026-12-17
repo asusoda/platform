@@ -246,7 +246,7 @@ const scalingAlt =
   'p95 latency vs. concurrent users, log scales: 35 ms at 50 users, 487 ms at 700, 9.6 s at 1,600';
 
 function Chart({ name, alt }: { name: string; alt: string }) {
-  const props = { alt, width: 640, height: 340, loading: 'lazy' as const };
+  const props = { alt, width: 760, height: 398, loading: 'lazy' as const };
   return (
     <div className="overflow-hidden rounded-xl border">
       <Image src={`/benchmarks/${name}-light.svg`} className="block h-auto w-full dark:hidden" {...props} />
