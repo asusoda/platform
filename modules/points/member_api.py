@@ -50,12 +50,13 @@ def member_login(org_prefix):
     if not data:
         return jsonify({"error": "Request data is required"}), 400
 
-    # The caller proves the email with a Clerk session token for it
+    # The caller proves the email with a Clerk session token for it. Refused in report mode too:
+    # the route reads and changes the member's record.
     verified_email = _clerk_email()
     claimed_email = str(data.get("email") or "").strip().lower()
     if not verified_email or verified_email.lower() != claimed_email:
-        if decide("member_login_unverified", org=org_prefix):
-            return jsonify({"error": "Sign in to log in as this member"}), 403
+        decide("member_login_unverified", org=org_prefix)
+        return jsonify({"error": "Sign in to log in as this member"}), 403
 
     db = db_connect.SessionLocal()
     try:

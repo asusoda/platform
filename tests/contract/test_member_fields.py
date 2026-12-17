@@ -141,8 +141,8 @@ def test_snapshotted_routes_return_only_legacy_keys(client, officer_headers):
     assert any(entry.get("asu_id") == "1200000001" for entry in leaderboard)
 
 
-def test_member_login_accepts_student_id(client):
+def test_member_login_accepts_student_id(client, clerk_headers):
     body = {"name": "Alice", "email": MEMBER_EMAIL, "username": "alice", "student_id": "1200000001"}
-    response = client.post("/api/points/soda/member_login", json=body)
+    response = client.post("/api/points/soda/member_login", json=body, headers=clerk_headers)
     assert response.status_code == 200
     assert response.get_json()["user"]["asu_id"] == "1200000001"

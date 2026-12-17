@@ -52,7 +52,7 @@ All routes are under `/api/points/<org>`.
 | `GET /imports`, `GET /imports/<id>` | The newest 20 CSV import runs; one run with its progress, counts and row errors. A run of another org gets 404 |
 | `GET /get_points` | Every point entry of the org |
 | `GET /leaderboard` | The leaderboard. Open to everyone. Emails show only to officers of the org and the superadmin |
-| `POST /member_login`, `GET /member_profile` | Member sign-in and profile for the member site |
+| `POST /member_login`, `GET /member_profile` | Member sign-in and profile for the member site. `member_login` needs a Clerk token with the same email as the body |
 
 Officers of the org can use every route except the leaderboard and member routes. `add_points` is an older route next to `assign_points`; it also finds a member by Discord id.
 
