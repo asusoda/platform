@@ -43,8 +43,15 @@ class Canvas:
         self.bottom = self.top + plot_height
         self.height = round(self.bottom + foot + py)
         self.parts, self.defs = [], []
-        self.text(px, py + 17, title, size=theme["title_size"], color="ink", weight=theme["title_weight"],
-                  font=theme["title_font"])
+        self.text(
+            px,
+            py + 17,
+            title,
+            size=theme["title_size"],
+            color="ink",
+            weight=theme["title_weight"],
+            font=theme["title_font"],
+        )
         self.text(px, py + 39, setup, size=12.5)
 
     def add(self, element):
@@ -75,11 +82,15 @@ class Canvas:
     def dot(self, x, y, color, r=4.5, hollow=False):
         """A marker with a 2 px ring of the surface color, so it stays clear where it crosses a line."""
         if hollow:
-            self.add(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{self.t["surface"]}" stroke="{color}" '
-                     f'stroke-width="2"/>')
+            self.add(
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{self.t["surface"]}" stroke="{color}" '
+                f'stroke-width="2"/>'
+            )
         else:
-            self.add(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{color}" stroke="{self.t["surface"]}" '
-                     f'stroke-width="2"/>')
+            self.add(
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{color}" stroke="{self.t["surface"]}" '
+                f'stroke-width="2"/>'
+            )
 
     def bar(self, x0, mid, length, thick, color):
         """A horizontal bar from x0: square at the baseline, a 4 px rounded end."""
@@ -129,7 +140,11 @@ class Canvas:
 
     def svg(self):
         t = self.t
-        card = f'<rect width="{self.width}" height="{self.height}" rx="{t["radius"]}" fill="{t["card"]}"/>' if t["card"] else ""
+        card = (
+            f'<rect width="{self.width}" height="{self.height}" rx="{t["radius"]}" fill="{t["card"]}"/>'
+            if t["card"]
+            else ""
+        )
         defs = f"<defs>{''.join(self.defs)}</defs>" if self.defs else ""
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.width} {self.height}" width="{self.width}" '
@@ -201,8 +216,9 @@ def hbars(theme, title, setup, rows, *, fmt, x_label=None, label_width=150, widt
     accent: draw in the accent color, or grey. before: an earlier value of the same row, drawn as a dashed outline
     behind the bar, or None. show_value: write the value at the bar's end (and at the outline's end if there is one).
     """
-    c = Canvas(theme, title, setup, width, row_h * len(rows), left=label_width, right=72, head=60,
-               foot=48 if x_label else 30)
+    c = Canvas(
+        theme, title, setup, width, row_h * len(rows), left=label_width, right=72, head=60, foot=48 if x_label else 30
+    )
     rows = [(label, v if isinstance(v, tuple) else (v, v, v), a, show, b) for label, v, a, show, b in rows]
     ticks = linear_ticks(max(max(v[2], b or 0) for _, v, _, _, b in rows))
     x_of = linear_scale(0, ticks[-1], c.left, c.right)
@@ -216,8 +232,8 @@ def hbars(theme, title, setup, rows, *, fmt, x_label=None, label_width=150, widt
             w = x_of(before) - c.left
             c.add(
                 f'<path d="M{c.left:.1f},{mid - thick / 2 + 0.75:.1f} H{c.left + w - 4:.1f} '
-                f'Q{c.left + w - 0.75:.1f},{mid - thick / 2 + 0.75:.1f} {c.left + w - 0.75:.1f},{mid - thick / 2 + 4:.1f} '
-                f'V{mid + thick / 2 - 4:.1f} Q{c.left + w - 0.75:.1f},{mid + thick / 2 - 0.75:.1f} '
+                f"Q{c.left + w - 0.75:.1f},{mid - thick / 2 + 0.75:.1f} {c.left + w - 0.75:.1f},{mid - thick / 2 + 4:.1f} "
+                f"V{mid + thick / 2 - 4:.1f} Q{c.left + w - 0.75:.1f},{mid + thick / 2 - 0.75:.1f} "
                 f'{c.left + w - 4:.1f},{mid + thick / 2 - 0.75:.1f} H{c.left:.1f}" fill="none" '
                 f'stroke="{theme["grey"]}" stroke-width="1.5" stroke-dasharray="3 3"/>'
             )
@@ -225,7 +241,9 @@ def hbars(theme, title, setup, rows, *, fmt, x_label=None, label_width=150, widt
         if high > low:
             c.line(x_of(low), mid, x_of(high), mid, theme["ink"], width=1.5, opacity=0.55, cap="round")
         if show:
-            c.text(max(x_of(value), x_of(high)) + 8, mid + 4.5, fmt(value), size=12.5, color="ink", weight=600, nums=True)
+            c.text(
+                max(x_of(value), x_of(high)) + 8, mid + 4.5, fmt(value), size=12.5, color="ink", weight=600, nums=True
+            )
             if before:
                 c.text(x_of(before) + 8, mid + 4.5, fmt(before), size=12.5, weight=400, nums=True)
     return c.svg()
@@ -237,16 +255,38 @@ def hbars(theme, title, setup, rows, *, fmt, x_label=None, label_width=150, widt
 FONT = 'Geist, system-ui, -apple-system, "Segoe UI", sans-serif'
 THEMES = {
     "light": {
-        "font": FONT, "title_font": None, "title_size": 16, "title_weight": 600,
-        "pad": (28, 26), "card": "#f2f2f2", "radius": 12, "surface": "#f2f2f2",
-        "ink": "#0a0a0a", "muted": "#636363", "grid": "#e0e0e0", "baseline": "#b8b8b8",
-        "accent": "#2b7fff", "grey": "#b5b5b5", "wash": 0.18,
+        "font": FONT,
+        "title_font": None,
+        "title_size": 16,
+        "title_weight": 600,
+        "pad": (28, 26),
+        "card": "#f2f2f2",
+        "radius": 12,
+        "surface": "#f2f2f2",
+        "ink": "#0a0a0a",
+        "muted": "#636363",
+        "grid": "#e0e0e0",
+        "baseline": "#b8b8b8",
+        "accent": "#2b7fff",
+        "grey": "#b5b5b5",
+        "wash": 0.18,
     },
     "dark": {
-        "font": FONT, "title_font": None, "title_size": 16, "title_weight": 600,
-        "pad": (28, 26), "card": "#191919", "radius": 12, "surface": "#191919",
-        "ink": "#ebebeb", "muted": "#9a9a9a", "grid": "#2b2b2b", "baseline": "#4d4d4d",
-        "accent": "#51a2ff", "grey": "#525252", "wash": 0.24,
+        "font": FONT,
+        "title_font": None,
+        "title_size": 16,
+        "title_weight": 600,
+        "pad": (28, 26),
+        "card": "#191919",
+        "radius": 12,
+        "surface": "#191919",
+        "ink": "#ebebeb",
+        "muted": "#9a9a9a",
+        "grid": "#2b2b2b",
+        "baseline": "#4d4d4d",
+        "accent": "#51a2ff",
+        "grey": "#525252",
+        "wash": 0.24,
     },
 }
 
