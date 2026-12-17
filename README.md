@@ -52,17 +52,16 @@ Everything runs on Postgres 16 with pgvector. Modules live in `modules/`, each w
 
 ## Benchmarks
 
-Tested on AMD EPYC 7713 64-Core Processor with 5 orgs, 5,000 members, 50,000 points and 100 products.
+How long people wait as more of them use one server at once. Each simulated person sends a request about every 10 s
+(90% reads, 10% writes). Load test on synthetic data, 5 orgs and 5,000 users, on 16 cores of an AMD EPYC 7713.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/capacity-dark.svg">
-  <img alt="Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 when each write clears every org's cache and 98.0 when it clears only its own org's" src="site/public/benchmarks/capacity-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/scaling-dark.svg">
+  <img alt="p95 response time against people browsing at once, log scales: 35 ms for 50 people, under 100 ms up to 200, 487 ms for 700, then 5.3 s for 800 and 9.6 s for 1,600" src="site/public/benchmarks/scaling-light.svg">
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/wait-time-dark.svg">
-  <img alt="p95 time to load the member list: 7.0 ms with the cache and 245.9 ms without it for one user, up to 1.2 s and 9.6 s for 128 users" src="site/public/benchmarks/wait-time-light.svg">
-</picture>
+One server handles about 70 requests a second. Past 700 people it is full, and requests wait in line. No request
+failed at any load.
 
 [benchmarks/](benchmarks/RESULTS.md)
 

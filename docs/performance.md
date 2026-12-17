@@ -6,22 +6,21 @@ the raw output. [`benchmarks/README.md`](../benchmarks/README.md) says how to ru
 
 Each point or bar is the median of 3 runs after a warm-up, and each whisker goes from the min to the max.
 
-## Wait time
+## Load
 
-![p95 time to load the member list with the response cache on and off, for 1, 8, 32 and 128 concurrent users](../site/public/benchmarks/wait-time-light.svg)
+![p95 response time against people browsing at once, log scales: 35 ms for 50 people, under 100 ms up to 200, 487 ms for 700, then 5.3 s for 800 and 9.6 s for 1,600](../site/public/benchmarks/scaling-light.svg)
 
-The time 95% of member-list loads stay under. Load test, synthetic data (5 orgs x 1,000 members), 1 gunicorn worker
-with 8 threads. With one user: 7.0 ms with the response cache, 245.9 ms without it. With 32 users: 253.6 ms against
-2,674.0 ms.
+How long people wait as more of them use one server at once. Each simulated person waits a random 5 to 15 s between
+requests, so each makes about one request every 10 s, as someone clicking through the dashboard would. 90% of requests
+are reads (the user list and the public leaderboard) and 10% are writes (assigning points). Synthetic data, 5 orgs and
+5,000 users. The server runs as in production: 1 gunicorn worker with 8 threads. The p95 is the time that 95% of
+requests stay under.
 
-## Capacity
-
-![Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 when each write clears every org's cache and 98.0 when it clears only its own org's](../site/public/benchmarks/capacity-light.svg)
-
-Same hardware, 11.2 times the member-list traffic with the cache. Under real traffic, 90% reads and 10% writes, it
-serves 2.0 times as many requests once a write clears only its own org's cached reads instead of every org's. Load
-test, synthetic data, 1 gunicorn worker with 8 threads, as in production. Each bar is the best median over 1, 8, 32
-(and 128 for the member list) concurrent users.
+- Up to 200 people at once, 95% of requests finish in under 100 ms.
+- Up to 700 people, they finish in under 500 ms.
+- One server handles about 70 requests a second. Past 700 people it is full, and requests wait in line: 5.3 s at 800
+  people, 9.6 s at 1,600.
+- No request failed at any load.
 
 ## Migration downtime
 
