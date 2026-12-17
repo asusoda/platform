@@ -40,7 +40,7 @@ async def run(mix, n, warmup, duration, seed):
     conn = aiohttp.TCPConnector(limit=0)
     async with aiohttp.ClientSession(connector=conn, timeout=aiohttp.ClientTimeout(total=120)) as s:
         await asyncio.gather(
-            *(client(s, mix, weights, until_warm, until_end, out, random.Random(seed * 1000 + i)) for i in range(n))
+            *(client(s, mix, weights, until_warm, until_end, out, random.Random(seed * 1000 + i)) for i in range(n))  # nosec B311 - seeded load mix, not security
         )
     return out
 

@@ -51,4 +51,4 @@ def test_layered_listing_is_smaller(app, client):
     }
     OUT.write_text(json.dumps(out, indent=1))
     print("LISTING", json.dumps(out))
-    assert out["listed_bytes"] < out["flat_bytes"]
+    assert out["listed_bytes"] < out["flat_bytes"]  # nosec B101 - a pytest check

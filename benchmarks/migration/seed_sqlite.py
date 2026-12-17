@@ -108,7 +108,7 @@ def main() -> None:
     p.add_argument("--rows", type=int, default=200)
     p.add_argument("--seed", type=int, default=1)
     a = p.parse_args()
-    rnd = random.Random(a.seed)
+    rnd = random.Random(a.seed)  # nosec B311 - seeded synthetic data
 
     types = MetaData()
     with warnings.catch_warnings():

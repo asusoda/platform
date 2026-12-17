@@ -34,7 +34,7 @@ def main() -> None:
     p.add_argument("--points-per-member", type=int, default=10)
     p.add_argument("--products", type=int, default=20)
     a = p.parse_args()
-    rnd = random.Random(1)
+    rnd = random.Random(1)  # nosec B311 - seeded synthetic data
     now = datetime.now(UTC).replace(tzinfo=None)
     db = db_connect.SessionLocal()
     try:
