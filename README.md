@@ -50,25 +50,21 @@ One deploy runs many orgs. Each org is a Discord server and turns on only what i
 
 Everything runs on Postgres 16 with pgvector. Modules live in `modules/`, each with its own README and Flow diagram. [Architecture](docs/architecture.md) has the details.
 
-## Performance
+## Benchmarks
 
-Load test, synthetic data, 1 gunicorn worker with 8 threads, as in production. Medians of 3 runs; whiskers show min to max.
+Tested on AMD EPYC 7713 64-Core Processor with 5 orgs, 25000 users, 250000 points & 100 products.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/capacity-dark.svg">
   <img alt="Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; a 90% read, 10% write mix 48.5 before #647 and 98.0 after" src="site/public/benchmarks/capacity-light.svg">
 </picture>
 
-Same hardware, 11.2 times the member-list traffic with the response cache, and 2.0 times the traffic of a 90% read, 10% write mix after #647.
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/wait-time-dark.svg">
   <img alt="p95 time to load the member list: 7.0 ms with the cache and 245.9 ms without it for one user, up to 1.2 s and 9.6 s for 128 users" src="site/public/benchmarks/wait-time-light.svg">
 </picture>
 
-95% of member-list loads finish in 7.0 ms for one user with the cache, against 245.9 ms without it.
-
-[Performance](docs/performance.md) also has migration downtime and agent token cost. [benchmarks/](benchmarks/RESULTS.md) has every number, its command and the raw output.
+[benchmarks/](benchmarks/RESULTS.md)
 
 ## Quick start
 
