@@ -197,8 +197,8 @@ def capacity():
     pairs = [
         ("Member list", "cache off", peak(main, "nocache", "officer_users", [1, 8, 32, 128])),
         ("", "cache on", peak(main, "cache", "officer_users", [1, 8, 32, 128])),
-        ("Mixed 90/10", "before #647", peak(fix, "before", "mixed_90_10", [1, 8, 32])),
-        ("", "after #647", peak(fix, "after", "mixed_90_10", [1, 8, 32])),
+        ("Reads + writes", "writes clear all orgs", peak(fix, "before", "mixed_90_10", [1, 8, 32])),
+        ("", "writes clear one org", peak(fix, "after", "mixed_90_10", [1, 8, 32])),
     ]
     bars = []
     for i, (label, sublabel, point) in enumerate(pairs):

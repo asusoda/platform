@@ -56,7 +56,7 @@ Tested on AMD EPYC 7713 64-Core Processor with 5 orgs, 5,000 members, 50,000 poi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/capacity-dark.svg">
-  <img alt="Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; a 90% read, 10% write mix 48.5 before #647 and 98.0 after" src="site/public/benchmarks/capacity-light.svg">
+  <img alt="Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 when each write clears every org's cache and 98.0 when it clears only its own org's" src="site/public/benchmarks/capacity-light.svg">
 </picture>
 
 <picture>

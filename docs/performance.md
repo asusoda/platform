@@ -16,12 +16,12 @@ with 8 threads. With one user: 7.0 ms with the response cache, 245.9 ms without 
 
 ## Capacity
 
-![Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 before #647 and 98.0 after](../site/public/benchmarks/capacity-light.svg)
+![Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 when each write clears every org's cache and 98.0 when it clears only its own org's](../site/public/benchmarks/capacity-light.svg)
 
-Same hardware, 11.2 times the member-list traffic with the cache, and 2.0 times the traffic of a 90% read, 10% write
-mix after #647. Load test, synthetic data, 1 gunicorn worker with 8 threads, as in production. Each bar is the best
-median over 1, 8, 32 (and 128 for the member list) concurrent users. Before #647, each points write dropped the cached
-reads of every org. Now it drops only its own org's.
+Same hardware, 11.2 times the member-list traffic with the cache. Under real traffic, 90% reads and 10% writes, it
+serves 2.0 times as many requests once a write clears only its own org's cached reads instead of every org's. Load
+test, synthetic data, 1 gunicorn worker with 8 threads, as in production. Each bar is the best median over 1, 8, 32
+(and 128 for the member list) concurrent users.
 
 ## Migration downtime
 
