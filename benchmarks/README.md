@@ -17,7 +17,7 @@ pgvector (the CI image) in Apptainer, with no root.
 | `slurm/cachediag.sbatch` | Drives two or more checkouts in turn on one node and counts response-cache misses per request |
 | `load/seed_pg.py` | 5 orgs x 1000 members x 10 point entries, 20 products each |
 | `load/app.py` | The real app with a stand-in for Discord's officer lookup. `BENCH_NO_RESPONSE_CACHE=1` turns off the response cache. `GET /__bench/misses` gives the cache misses so far. |
-| `load/mix.py`, `load/drive.py` | The request mix of a scenario, and a closed-loop client (aiohttp, 4 processes) that reports p50, p95 and p99 |
+| `load/mix.py`, `load/drive.py` | The request mix of a scenario, and a closed-loop client (aiohttp, 4 processes) that reports p50, p95 and p99. `--think MIN MAX` makes each client wait like a person browsing. |
 | `load/summarize.py` | Median and spread of the repeats of a load run, as a table |
 | `slurm/migration.sbatch` | Seeds SQLite at the last SQLite commit, copies it with `deploy/copy_sqlite_to_postgres.py`, times it, checksums it |
 | `migration/seed_sqlite.py` | Fills all 51 tables with rows that Postgres accepts. Foreign keys point at real rows. |

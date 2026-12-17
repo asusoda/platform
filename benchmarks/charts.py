@@ -96,19 +96,20 @@ def frame(theme, title, body, height=HEIGHT):
     )
 
 
-def scaling_chart(theme, title, note, source, users, points, callout, labelled):
-    """p95 response time against concurrent users, both on log scales, with reference lines at 100 ms and 1 s.
+def scaling_chart(theme, title, note, users, points, labelled, ticks):
+    """p95 response time against people browsing at once, both on log scales, with reference lines at 100 ms and 1 s.
 
-    points: {users: (median, min, max)} in ms. labelled: the user counts whose value is written next to the point.
-    callout: two lines of text in the top left, for the peak throughput, so it needs no second axis.
+    points: {people: (median, min, max)} in ms. labelled: {people: (text-anchor, dx, dy)} for the values written next to
+    their point.
+    ticks: the loads named on the x axis.
     """
-    width, height = WIDTH, 360
-    left, right, top, bottom = 80, 40, 64, 64
+    width, height = WIDTH, 340
+    left, right, top, bottom = 80, 40, 64, 48
     plot_w, plot_h = width - left - right, height - top - bottom
     low = 10 ** math.floor(math.log10(min(lo for _, lo, _ in points.values())))
     high = 10 ** math.ceil(math.log10(max(hi for _, _, hi in points.values())))
     span = math.log10(high / low)
-    steps = math.log2(users[-1] / users[0])
+    steps = math.log2(users[-1] / users[0])  # x is log scale: any load sits at its log, not at its index
 
     def x(count):
         return left + plot_w * math.log2(count / users[0]) / steps
@@ -135,12 +136,12 @@ def scaling_chart(theme, title, note, source, users, points, callout, labelled):
                 f'stroke-width="1" stroke-dasharray="4 4"/>'
             )
             body.append(text(left + plot_w, y(ms) - 6, label, theme, size=11, anchor="end"))
-    for count in users:
+    for count in ticks:
         body.append(text(x(count), top + plot_h + 18, f"{count:,}", theme, size=11, anchor="middle"))
-    body.append(text(left + plot_w / 2, top + plot_h + 38, "users at once", theme, anchor="middle"))
+    body.append(text(left + plot_w / 2, top + plot_h + 38, "people browsing at once", theme, anchor="middle"))
     body.append(
         f'<text transform="translate(16 {top + plot_h / 2:.1f}) rotate(-90)" font-size="12" text-anchor="middle" '
-        f'fill="{theme["muted"]}">p95 response time (log scale)</text>'
+        f'fill="{theme["muted"]}">p95 response time</text>'
     )
     color = theme["series"][0]
     path = " ".join(f"{'M' if i == 0 else 'L'}{x(c):.1f},{y(points[c][0]):.1f}" for i, c in enumerate(users))
@@ -156,13 +157,9 @@ def scaling_chart(theme, title, note, source, users, points, callout, labelled):
             f'<circle cx="{x(count):.1f}" cy="{y(median):.1f}" r="4.5" fill="{color}" stroke="{theme["surface"]}" '
             f'stroke-width="2"/>'
         )
-    for count in labelled:  # first and last above the point, the others below it and to the right, clear of the line
+    for count, (anchor, dx, dy) in labelled.items():  # placed by hand so that no label sits on a line
         median = points[count][0]
-        anchor, dx, dy = ("end", -10, -10) if count == users[-1] else ("start", 10, -10 if count == users[0] else 20)
         body.append(text(x(count) + dx, y(median) + dy, rounded(median), theme, color="ink", weight=600, anchor=anchor))
-    body.append(text(left + 12, top + 16, callout[0], theme, color="ink", weight=600))
-    body.append(text(left + 12, top + 34, callout[1], theme))
-    body.append(text(24, height - 10, source, theme, size=10))
     return frame(theme, title, body, height)
 
 
@@ -202,28 +199,24 @@ def bar_chart(theme, title, unit, bars, label_width=170):
 
 
 def scaling():
-    rows = load_rows(RESULTS / "load-scaling" / "results.jsonl", "p95_ms")
-    rates = load_rows(RESULTS / "load-scaling" / "results.jsonl")
-    runs = [json.loads(line) for line in (RESULTS / "load-scaling" / "results.jsonl").read_text().splitlines()]
-    users = sorted(c for _, _, c in rows)
-    points = {c: rows["cache", "mixed_90_10", c] for c in users}
-    under_second = max(c for c in users if points[c][0] < 1000)
-    peak_users = max(users, key=lambda c: rates["cache", "mixed_90_10", c][0])
-    failed = sum(sum(run["errors"].values()) for run in runs)
-    callout = (
-        f"One server handles about {rates['cache', 'mixed_90_10', peak_users][0]:.0f} requests a second at most.",
-        f"It is full from {peak_users} users on, so more users wait longer. "
-        + ("No request failed." if failed == 0 else f"{failed} requests failed."),
-    )
+    path = RESULTS / "load-people" / "results.jsonl"
+    p95 = load_rows(path, "p95_ms")
+    people = sorted(c for _, _, c in p95)
+    points = {c: p95["cache", "mixed_90_10", c] for c in people}
+    limit = max(c for c in people if points[c][0] < 1000)  # the most people before the p95 passes a second
+    bound = next(ms for ms in (50, 100, 150, 200, 250, 300, 400, 500, 750, 1000) if points[limit][0] < ms)
     return lambda theme: scaling_chart(
         theme,
-        f"Up to {under_second} users at once, 95% of requests finish in under a second",
-        "One server, 90% reads and 10% writes. Each point is the median of 3 runs, the whisker min to max.",
-        "Load test on synthetic data (5 orgs, 5,000 users), 1 gunicorn worker with 8 threads, 16 cores of an AMD EPYC 7713.",
-        users,
+        f"With {limit:,} people browsing at once, 95% of requests finish in under {rounded(bound)}",
+        "Each person sends about one request every 10 s. One server, median of 3 runs.",
+        people,
         points,
-        callout,
-        [users[0], under_second, users[-1]],
+        {
+            people[0]: ("start", 10, -10),
+            limit: ("start", 10, 18),
+            people[-1]: ("end", 6, 24),
+        },
+        [c for c in people if math.log2(c / people[0]).is_integer()],
     )
 
 

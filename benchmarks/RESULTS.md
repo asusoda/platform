@@ -1,7 +1,8 @@
 # Results
 
-Measured on 2026-12-16 at main `e1094af`, except "Cache after a write (#647)", which compares main `a144666` with
-the same code minus the cache change of #647, and "Load as users grow", measured on 2026-12-17 at main `0fbc026`. All data is synthetic. Nothing here ran against a live deployment.
+Measured on 2026-12-16 at main `e1094af`, with two exceptions. "Cache after a write (#647)" compares main `a144666`
+with the same code minus the cache change of #647. "People browsing at once" and "Clients with no wait" were measured
+on 2026-12-17 with the app code of main `0fbc026`. All data is synthetic. Nothing here ran against a live deployment.
 
 Test machine: one compute node of a shared Slurm cluster, AMD EPYC 7713, with the cores and memory of each job
 given below. Other users' jobs share the node, so timings carry that noise. Each job starts its own Postgres 16 with
@@ -60,13 +61,51 @@ What the numbers show:
   commit every write dropped the cached reads of every org. See "Cache after a write (#647)" below.
 - No request failed in any run.
 
-## Load as users grow
+## People browsing at once
 
-The app as shipped at main `0fbc026`, so with the response cache and with #647's org-scoped cache drops. Scenario
-`mixed_90_10` from 1 to 256 clients. Same server, data and client as above. Command:
+The app as shipped at main `0fbc026`, with the response cache and with #647's org-scoped cache drops. The run used
+branch commit `20bcb05`, which changes only `benchmarks/`: it adds `--think` to `drive.py`. Scenario `mixed_90_10`.
+Same server and data as above. Command:
+`LEVELS="50 100 200 400 500 600 700 800 1000 1200 1400 1600" SCENARIOS=mixed_90_10 NOCACHE_LEVELS="" THINK="5 15" WARMUP=20 sbatch --export=ALL benchmarks/slurm/load.sbatch 3 60`.
+16 cores, 24 GB, one node for all levels. Raw output: [`results/load-people/`](./results/load-people/).
+
+Each client is a person: after each answer it waits a random 5 to 15 s, so it sends about one request every 10 s. It
+sends its first request at a random time in the first 15 s, and it opens a new connection for each request, because
+gunicorn closes an idle connection after 2 s. Each cell: a 20 s warm-up, then 60 s measured, 3 repeats.
+
+| People | req/s, median (min-max) | p50 ms | p95 ms | p99 ms | Errors |
+| --- | --- | --- | --- | --- | --- |
+| 50 | 4.9 (4.9-4.9) | 6.0 | 34.7 | 122.5 | 0 |
+| 100 | 9.9 (9.9-9.9) | 5.6 | 33.2 | 121.2 | 0 |
+| 200 | 19.9 (19.9-19.9) | 8.8 | 90.8 | 162.7 | 0 |
+| 400 | 39.9 (39.8-39.9) | 9.0 | 128.3 | 264.4 | 0 |
+| 500 | 49.4 (49.3-49.8) | 45.1 | 355.2 | 468.2 | 0 |
+| 600 | 59.9 (59.0-60.1) | 11.3 | 147.4 | 210.6 | 0 |
+| 700 | 69.4 (66.3-69.8) | 57.6 | 486.9 | 607.3 | 0 |
+| 800 | 59.0 (58.3-66.7) | 3028.1 | 5280.8 | 5660.9 | 0 |
+| 1000 | 63.5 (61.9-68.5) | 4638.8 | 6197.3 | 6433.6 | 0 |
+| 1200 | 82.4 (74.8-97.3) | 4145.1 | 7787.7 | 8603.9 | 0 |
+| 1400 | 64.5 (64.5-103.5) | 9272.5 | 10892.7 | 11210.9 | 0 |
+| 1600 | 79.4 (53.6-92.2) | 7571.3 | 9604.5 | 10010.4 | 0 |
+
+What the numbers show:
+
+- Up to 200 people, the p95 is under 100 ms. Up to 700 people, it is under 500 ms.
+- Up to 700 people, the server answers every request as it comes, about 0.1 req/s per person. From 800 people, it
+  serves 59 to 82 req/s and the rest wait in line. The p95 jumps from 0.5 s to 5.3 s.
+- The p95 at 500 people is higher than at 600. The spread of the repeats near the knee is wide, and other users' jobs
+  share the node.
+- With a new connection for each request, one worker serves about 70 req/s. That is less than the 120 req/s of the
+  clients below, which keep their connection open.
+- No request failed in any run.
+
+## Clients with no wait
+
+The same build and scenario with closed-loop clients: each sends its next request as soon as the last one returns,
+from 1 to 256 clients, 15 s per cell. This shows the most the server can do. A client here is not a person. Command:
 `LEVELS="1 2 4 8 16 32 64 128 256" SCENARIOS=mixed_90_10 sbatch --export=ALL benchmarks/slurm/load.sbatch 3 15`.
-16 cores, 24 GB. That job also starts the `nocache` and `workers4` runs. They were cancelled after the `cache` rows
-finished and are not kept. Raw output: [`results/load-scaling/`](./results/load-scaling/).
+That job also starts the `nocache` and `workers4` runs. They were cancelled after the `cache` rows finished and are
+not kept. Raw output: [`results/load-scaling/`](./results/load-scaling/).
 
 | Clients | req/s, median (min-max) | p50 ms | p95 ms | p99 ms | Errors |
 | --- | --- | --- | --- | --- | --- |
@@ -80,12 +119,7 @@ finished and are not kept. Raw output: [`results/load-scaling/`](./results/load-
 | 128 | 102.7 (99.5-103.4) | 1144.0 | 1390.3 | 1426.0 | 0 |
 | 256 | 93.5 (86.7-94.5) | 2344.9 | 2554.4 | 2607.8 | 0 |
 
-What the numbers show:
-
-- Up to 2 clients, the p95 is under 100 ms. Up to 64 clients, it is under 1 s.
-- Throughput is highest at 2 clients, 120.3 req/s, and stays between 93 and 121 req/s at every level. After 2
-  clients the one worker is full. More clients wait in line, and the p50 grows about in step with the client count.
-- No request failed.
+Throughput is highest at 2 clients, 120.3 req/s. More clients wait in line, and no request failed.
 
 ## SQLite to Postgres copy
 
@@ -184,6 +218,6 @@ and 80.1 (80.1-84.9) req/s for one client, before and after. Raw output:
 
 | Chart | What it plots | From |
 | --- | --- | --- |
-| `scaling` | p95 ms of `mixed_90_10` by clients, both on log scales, with lines at 100 ms and 1 s. The text on the chart gives the highest median req/s. | `load-scaling` |
+| `scaling` | p95 ms of `mixed_90_10` by people browsing at once, both on log scales, with lines at 100 ms and 1 s | `load-people` |
 | `migration` | Copy wall time by rows, and whether all 4 checksum runs matched | `migration-*` |
 | `agent-cost` | Estimated tokens (bytes / 4) of the layered and the flat tool list | `surface-main` |

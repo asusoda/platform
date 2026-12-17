@@ -8,16 +8,18 @@ Each point or bar is the median of 3 runs after a warm-up, and each whisker goes
 
 ## Load
 
-![p95 response time against users at once, log scales: 30 ms for 1 user, under 100 ms up to 2 users, 815 ms for 64 users and 2.6 s for 256 users. One server handles about 120 requests a second at most, and no request failed.](../site/public/benchmarks/scaling-light.svg)
+![p95 response time against people browsing at once, log scales: 35 ms for 50 people, under 100 ms up to 200, 487 ms for 700, then 5.3 s for 800 and 9.6 s for 1,600](../site/public/benchmarks/scaling-light.svg)
 
-How long users wait as more of them use one server at once. The p95 is the time that 95% of requests stay under. The
-load is 90% reads (the member list and the public leaderboard) and 10% writes (assigning points), on synthetic data
-(5 orgs, 5,000 users). The server runs as in production: 1 gunicorn worker with 8 threads.
+How long people wait as more of them use one server at once. Each simulated person waits a random 5 to 15 s between
+requests, so each makes about one request every 10 s, as someone clicking through the dashboard would. 90% of requests
+are reads (the user list and the public leaderboard) and 10% are writes (assigning points). Synthetic data, 5 orgs and
+5,000 users. The server runs as in production: 1 gunicorn worker with 8 threads. The p95 is the time that 95% of
+requests stay under.
 
-- Up to 2 users at once, 95% of requests finish in under 100 ms (30 ms for 1 user, 38 ms for 2).
-- Up to 64 users at once, they finish in under a second (815 ms).
-- One server handles about 120 requests a second at most. It reaches that at 2 users. After that, more users do not
-  get more work done. They wait in line, and the wait grows with the number of users: 1.4 s at 128, 2.6 s at 256.
+- Up to 200 people at once, 95% of requests finish in under 100 ms.
+- Up to 700 people, they finish in under 500 ms.
+- One server handles about 70 requests a second. Past 700 people it is full, and requests wait in line: 5.3 s at 800
+  people, 9.6 s at 1,600.
 - No request failed at any load.
 
 ## Migration downtime
