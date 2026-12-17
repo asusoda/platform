@@ -174,6 +174,25 @@ def test_member_details_reach_only_the_orgs_officers_in_report_mode(client, monk
     )
 
 
+@pytest.mark.parametrize("enforce", [True, False])
+def test_leaderboard_emails_reach_only_the_orgs_officers(client, monkeypatch, enforce):
+    from core.config import config
+
+    monkeypatch.setattr(config, "ACCESS_ENFORCE", enforce)
+    path = "/api/points/soda/leaderboard"
+
+    def identifiers(headers=None):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200
+        return {entry["identifier"] for entry in response.get_json()}
+
+    own = identifiers(headers_for(OFFICER_DISCORD_ID))
+    assert {"alice@asu.edu", "bob@asu.edu"} <= own
+    # Each view has its own cache entry: the officer's read above must not reach these callers
+    for headers in (headers_for(AIS_OFFICER_ID), None):
+        assert not any("@" in identifier for identifier in identifiers(headers))
+
+
 def test_officer_cannot_change_the_officer_role_or_prefix(client):
     headers = headers_for(OFFICER_DISCORD_ID)
     for body in ({"officer_role_id": "1001"}, {"prefix": "taken"}):

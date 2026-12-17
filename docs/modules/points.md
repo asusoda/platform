@@ -51,7 +51,7 @@ All routes are under `/api/points/<org>`.
 | `POST /uploadEventCSV` | Form fields `file`, `event_name`, `event_points` (a whole number, else 400). Starts the CSV job and returns 202 with `import_id` |
 | `GET /imports`, `GET /imports/<id>` | The newest 20 CSV import runs; one run with its progress, counts and row errors. A run of another org gets 404 |
 | `GET /get_points` | Every point entry of the org |
-| `GET /leaderboard` | The leaderboard. Open to everyone. Emails show only to a signed-in caller |
+| `GET /leaderboard` | The leaderboard. Open to everyone. Emails show only to officers of the org and the superadmin |
 | `POST /member_login`, `GET /member_profile` | Member sign-in and profile for the member site |
 
 Officers of the org can use every route except the leaderboard and member routes. `add_points` is an older route next to `assign_points`; it also finds a member by Discord id.
