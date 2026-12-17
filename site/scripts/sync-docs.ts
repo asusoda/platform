@@ -1,5 +1,6 @@
 // Copies the repo's docs/*.md into content/docs as MDX, so docs/ stays the only source. A mermaid block becomes
-// a Mermaid component.
+// a Mermaid component. An image line that points into site/public becomes a ThemeImage, which shows the -dark file of
+// a -light image in dark mode.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +52,7 @@ const sections: Record<string, Section> = {
     title: 'Project',
     pages: [
       ['roadmap.md', 'roadmap'],
+      ['performance.md', 'performance'],
       ['releases/v1.0.md', 'v1-0'],
     ],
   },
@@ -96,6 +98,18 @@ function convertLine(line: string, from: string): string {
     .join('');
 }
 
+// An image line whose target is in site/public, as a ThemeImage with its path on the site. Else null.
+function siteImage(line: string, from: string): string | null {
+  const match = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/);
+  if (!match) return null;
+  const file = path.posix.normalize(path.posix.join(path.posix.dirname(from), match[2]));
+  const publicDir = '../site/public/';
+  if (!file.startsWith(publicDir)) return null;
+  const light = `/${file.slice(publicDir.length)}`;
+  const dark = light.replace(/-light(\.\w+)$/, '-dark$1');
+  return `<ThemeImage alt={${JSON.stringify(match[1])}} light={${JSON.stringify(light)}} dark={${JSON.stringify(dark)}} />`;
+}
+
 function toMdx(markdown: string, from: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   let title = '';
@@ -127,6 +141,11 @@ function toMdx(markdown: string, from: string): string {
     }
     if (!title && line.startsWith('# ')) {
       title = line.slice(2).replace(/^\d+\.\s*/, '').trim();
+      continue;
+    }
+    const image = siteImage(line, from);
+    if (image) {
+      body.push(image);
       continue;
     }
     body.push(line.startsWith('    ') ? line : convertLine(line, from));

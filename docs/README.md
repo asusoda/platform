@@ -19,6 +19,7 @@ Platform is shared infrastructure for student orgs. One deployment serves many o
 | [Alerts](./alerts.md) | Send org events and feeds to Discord destinations; add an event |
 | [Limits](./limits.md) | Read and change what each org may use; add a limit to a module |
 | [Roadmap](./roadmap.md) | See what is left to build and the known issues |
+| [Performance](./performance.md) | See the measured API throughput, copy time and tool-list size, as charts |
 | [v1.0 release notes](./releases/v1.0.md) | See what changed in v1.0 for operators, officers and clients |
 
 ## Module pages

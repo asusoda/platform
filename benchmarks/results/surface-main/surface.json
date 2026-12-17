@@ -1,0 +1,724 @@
+{
+ "modules_in_catalog": 16,
+ "layers": 1,
+ "submodules": 10,
+ "routes": 265,
+ "route_methods": 266,
+ "tools_registered": 153,
+ "tools_read_only": 79,
+ "tools_write": 74,
+ "tools_need_confirm": 38,
+ "tool_groups": 21,
+ "tools_by_group": {
+  "knowledge": 17,
+  "godfather": 17,
+  "hosting": 16,
+  "activity": 11,
+  "google": 10,
+  "org": 8,
+  "points": 7,
+  "server": 7,
+  "access": 6,
+  "feeds": 6,
+  "uptime": 6,
+  "discord": 6,
+  "store": 6,
+  "calendar": 5,
+  "alerts": 5,
+  "members": 5,
+  "modules": 4,
+  "connections": 4,
+  "notion": 4,
+  "leetcode": 2,
+  "search": 1
+ },
+ "scopes_declared": 42,
+ "admin_scopes": [
+  "alerts:manage",
+  "integrations:manage",
+  "secrets:manage",
+  "server:manage",
+  "tokens:manage"
+ ],
+ "tools_with_admin_scope": 17,
+ "officer_write_actions": 93,
+ "officer_write_actions_reachable_by_tool": 29,
+ "officer_write_actions_without_service_call": 30,
+ "detail": [
+  {
+   "route": "POST /api/points/<string:org_prefix>/users",
+   "service_calls": [
+    "save_member"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/points/<string:org_prefix>/add_points",
+   "service_calls": [
+    "active_org",
+    "add_points"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/points/<string:org_prefix>/uploadEventCSV",
+   "service_calls": [
+    "read"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/points/<string:org_prefix>/assign_points",
+   "service_calls": [
+    "assign"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/points/<string:org_prefix>/delete_points",
+   "service_calls": [
+    "delete_event_points"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/points/<string:org_prefix>/entries/<int:entry_id>",
+   "service_calls": [
+    "delete_entry"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PATCH /api/points/<string:org_prefix>/users/<string:user_identifier>",
+   "service_calls": [
+    "update_member_fields"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/points/<string:org_prefix>/users/<string:user_identifier>",
+   "service_calls": [
+    "update_member_fields"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/users/<string:org_prefix>/discord/sync",
+   "service_calls": [
+    "sync_from_discord"
+   ],
+   "tools": [
+    "members.discord_sync"
+   ]
+  },
+  {
+   "route": "POST /api/calendar/<org_prefix>/sync",
+   "service_calls": [
+    "sync_organization"
+   ],
+   "tools": [
+    "calendar.sync"
+   ]
+  },
+  {
+   "route": "POST /api/calendar/<org_prefix>/setup",
+   "service_calls": [
+    "setup_calendar"
+   ],
+   "tools": [
+    "calendar.setup"
+   ]
+  },
+  {
+   "route": "PUT /api/organizations/<int:org_id>/settings",
+   "service_calls": [
+    "is_superadmin",
+    "update_org"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/organizations/<int:org_id>/calendar",
+   "service_calls": [
+    "save_calendar_settings"
+   ],
+   "tools": [
+    "calendar.update_settings"
+   ]
+  },
+  {
+   "route": "PUT /api/organizations/<int:org_id>/modules",
+   "service_calls": [
+    "set_modules"
+   ],
+   "tools": [
+    "modules.set"
+   ]
+  },
+  {
+   "route": "PUT /api/organizations/<int:org_id>/leetcode",
+   "service_calls": [
+    "module_enabled",
+    "save_settings"
+   ],
+   "tools": [
+    "leetcode.update_settings"
+   ]
+  },
+  {
+   "route": "PUT /api/organizations/<int:org_id>/secrets/<string:name>",
+   "service_calls": [
+    "save_secret"
+   ],
+   "tools": [
+    "access.set_secret"
+   ]
+  },
+  {
+   "route": "DELETE /api/organizations/<int:org_id>/secrets/<string:name>",
+   "service_calls": [
+    "delete_secret"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/organizations/<int:org_id>/tokens",
+   "service_calls": [
+    "issue_token"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/organizations/<int:org_id>/tokens/<int:token_id>",
+   "service_calls": [
+    "revoke_token"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/superadmin/update_officer_role/<int:org_id>",
+   "service_calls": [
+    "set_officer_role"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/superadmin/remove_org/<int:org_id>",
+   "service_calls": [
+    "delete_organization"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/superadmin/publishers/<int:org_id>",
+   "service_calls": [
+    "set_publisher"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/superadmin/limits/<int:org_id>",
+   "service_calls": [
+    "find_org",
+    "set_org_limits"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/storefront/<string:org_prefix>/products",
+   "service_calls": [
+    "add_product",
+    "new_product"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/storefront/<string:org_prefix>/products/<int:product_id>",
+   "service_calls": [
+    "update_product"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/storefront/<string:org_prefix>/products/<int:product_id>",
+   "service_calls": [
+    "remove_product"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/storefront/<string:org_prefix>/orders",
+   "service_calls": [
+    "clerk_buyer",
+    "order_totals",
+    "place_order"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/storefront/<string:org_prefix>/orders/<int:order_id>",
+   "service_calls": [
+    "update_order"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/storefront/<string:org_prefix>/orders/<int:order_id>",
+   "service_calls": [
+    "delete_order"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/storefront/<string:org_prefix>/store/purchase",
+   "service_calls": [
+    "create_order"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/storefront/<string:org_prefix>/checkout",
+   "service_calls": [
+    "clerk_buyer",
+    "order_totals",
+    "place_order"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods",
+   "service_calls": [
+    "create_pod"
+   ],
+   "tools": [
+    "godfather.create_pod"
+   ]
+  },
+  {
+   "route": "PUT /api/compute/<string:org_prefix>/settings",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/compute/<string:org_prefix>/pods/<string:pod_id>",
+   "service_calls": [
+    "update_pod"
+   ],
+   "tools": [
+    "godfather.update_pod"
+   ]
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/action",
+   "service_calls": [
+    "act"
+   ],
+   "tools": [
+    "godfather.pod_action"
+   ]
+  },
+  {
+   "route": "PUT /api/compute/<string:org_prefix>/pods/<string:pod_id>/admin",
+   "service_calls": [
+    "is_superadmin",
+    "set_pod_admin"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/me/pods/<string:pod_id>/connect",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/read",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/write",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/download",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/upload",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/mkdir",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/rename",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/files/delete",
+   "service_calls": [
+    "delete"
+   ],
+   "tools": [
+    "activity.delete_error",
+    "activity.delete_notification",
+    "alerts.delete",
+    "godfather.delete_file"
+   ]
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/pods/<string:pod_id>/sessions",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/compute/<string:org_prefix>/pods/<string:pod_id>/sessions/<int:session_id>",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/compute/<string:org_prefix>/cli/token",
+   "service_calls": [
+    "find_by_prefix"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/feeds/<string:org_prefix>/feeds/<string:key>",
+   "service_calls": [
+    "put_feed"
+   ],
+   "tools": [
+    "feeds.save"
+   ]
+  },
+  {
+   "route": "DELETE /api/feeds/<string:org_prefix>/feeds/<string:key>",
+   "service_calls": [
+    "delete_feed"
+   ],
+   "tools": [
+    "feeds.delete"
+   ]
+  },
+  {
+   "route": "POST /api/feeds/<string:org_prefix>/feeds/<string:key>/run",
+   "service_calls": [
+    "get_feed"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/uptime/<string:org_prefix>/monitors",
+   "service_calls": [
+    "create_monitor"
+   ],
+   "tools": [
+    "uptime.save"
+   ]
+  },
+  {
+   "route": "PUT /api/uptime/<string:org_prefix>/monitors/<int:monitor_id>",
+   "service_calls": [
+    "update_monitor"
+   ],
+   "tools": [
+    "uptime.save"
+   ]
+  },
+  {
+   "route": "DELETE /api/uptime/<string:org_prefix>/monitors/<int:monitor_id>",
+   "service_calls": [
+    "delete_monitor"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/uptime/<string:org_prefix>/monitors/<int:monitor_id>/check",
+   "service_calls": [
+    "check_now"
+   ],
+   "tools": [
+    "uptime.check"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/notifications/resolve",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/notifications/reopen",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/notifications/delete",
+   "service_calls": [
+    "delete"
+   ],
+   "tools": [
+    "activity.delete_error",
+    "activity.delete_notification",
+    "alerts.delete",
+    "godfather.delete_file"
+   ]
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/tool-groups",
+   "service_calls": [
+    "set_groups"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/submodules/asu/signin",
+   "service_calls": [
+    "start"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/submodules/asu/signin",
+   "service_calls": [
+    "sign_out"
+   ],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/integrations/<string:key>/oauth",
+   "service_calls": [
+    "start"
+   ],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/integrations/<string:key>/oauth",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/integrations/<string:key>",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/integrations/<string:key>/test",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/branding",
+   "service_calls": [
+    "set_branding"
+   ],
+   "tools": [
+    "org.set_branding"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/errors/resolve",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/errors/reopen",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/errors/delete",
+   "service_calls": [
+    "delete"
+   ],
+   "tools": [
+    "activity.delete_error",
+    "activity.delete_notification",
+    "alerts.delete",
+    "godfather.delete_file"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/errors/report",
+   "service_calls": [
+    "report"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/ci/repos",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/knowledge/sources/<path:key>",
+   "service_calls": [
+    "delete_source"
+   ],
+   "tools": [
+    "knowledge.delete_source"
+   ]
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/knowledge/crawls/<path:key>",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/knowledge/crawls/<path:key>/run",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/knowledge/submodules/<string:name>/sync",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/submodules/<string:name>/subscription",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/submodules/<string:name>/subscription",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/knowledge/search",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/knowledge/documents",
+   "service_calls": [
+    "read"
+   ],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/knowledge/settings",
+   "service_calls": [
+    "update"
+   ],
+   "tools": [
+    "alerts.save",
+    "knowledge.update_settings"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/knowledge/reindex",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/knowledge/reembed",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/alerts",
+   "service_calls": [
+    "create"
+   ],
+   "tools": [
+    "alerts.save",
+    "hosting.create_from_template"
+   ]
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/alerts/<int:destination_id>",
+   "service_calls": [
+    "update"
+   ],
+   "tools": [
+    "alerts.save",
+    "knowledge.update_settings"
+   ]
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/alerts/<int:destination_id>",
+   "service_calls": [
+    "delete"
+   ],
+   "tools": [
+    "activity.delete_error",
+    "activity.delete_notification",
+    "alerts.delete",
+    "godfather.delete_file"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/alerts/<int:destination_id>/test",
+   "service_calls": [
+    "send_test"
+   ],
+   "tools": [
+    "alerts.test"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/apps/templates/<string:template>",
+   "service_calls": [
+    "create"
+   ],
+   "tools": [
+    "alerts.save",
+    "hosting.create_from_template"
+   ]
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/apps/<string:name>",
+   "service_calls": [
+    "put_app"
+   ],
+   "tools": [
+    "hosting.register"
+   ]
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/apps/<string:name>",
+   "service_calls": [
+    "delete_app"
+   ],
+   "tools": [
+    "hosting.delete"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/apps/<string:name>/action",
+   "service_calls": [
+    "app_action"
+   ],
+   "tools": [
+    "hosting.action"
+   ]
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/apps/<string:name>/deploy",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "POST /api/dashboard/<string:org_prefix>/apps/<string:name>/rollback",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "PUT /api/dashboard/<string:org_prefix>/shared-apps/<string:name>/subscription",
+   "service_calls": [],
+   "tools": []
+  },
+  {
+   "route": "DELETE /api/dashboard/<string:org_prefix>/shared-apps/<string:name>/subscription",
+   "service_calls": [],
+   "tools": []
+  }
+ ]
+}
