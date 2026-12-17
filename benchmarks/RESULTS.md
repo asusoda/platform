@@ -219,5 +219,5 @@ and 80.1 (80.1-84.9) req/s for one client, before and after. Raw output:
 | Chart | What it plots | From |
 | --- | --- | --- |
 | `scaling` | p95 ms of `mixed_90_10` by concurrent users, both on log scales, with lines at 100 ms and 1 s | `load-people` |
-| `migration` | Copy wall time by rows, and whether all 4 checksum runs matched | `migration-*` |
+| `migration` | Copy wall time by rows; the chart stops if a checksum run did not match | `migration-*` |
 | `agent-cost` | Estimated tokens (bytes / 4) of the layered and the flat tool list | `surface-main` |

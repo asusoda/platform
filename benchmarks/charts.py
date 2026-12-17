@@ -39,7 +39,6 @@ THEMES = {
 }
 FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 WIDTH, HEIGHT = 640, 300
-LEFT, RIGHT, TOP, BOTTOM = 64, 150, 24, 48
 
 
 def spread(values):
@@ -54,13 +53,6 @@ def load_rows(path, metric="rps_ok"):
         variant, scenario, _ = row["label"].split("/")
         runs[variant, scenario, row["concurrency"]].append(row[metric])
     return {key: spread(values) for key, values in runs.items()}
-
-
-def short(value, unit):
-    if unit == "ms" and value >= 1000:
-        return f"{value / 1000:.1f} s"
-    digits = {"s": 2, "tokens": 0}.get(unit, 1)
-    return f"{value:,.{digits}f} {unit}"
 
 
 def rounded(ms):
@@ -164,39 +156,46 @@ def scaling_chart(theme, title, note, users, points, labelled, ticks):
     return frame(theme, title, body, height, width)
 
 
-def bar_chart(theme, title, unit, bars, label_width=170):
-    """Horizontal bars. bars: [(label, sublabel, (median, min, max), series index, note)]. An empty label groups a bar
-    with the one above it."""
-    left, right = label_width, 150
-    plot_w = WIDTH - left - right
-    row_h = (HEIGHT - TOP - 16) / len(bars)
-    top = nice_max(max(high for _, _, (_, _, high), _, _ in bars))
-    body = [
-        f'<line x1="{left}" x2="{left}" y1="{TOP - 4}" y2="{HEIGHT - 16}" stroke="{theme["axis"]}" stroke-width="1"/>'
-    ]
-    for i, (label, sublabel, (median, low, high), index, note) in enumerate(bars):
-        color = theme["series"][index]
-        middle = TOP + row_h * (i + 0.5)
-        width = max(plot_w * median / top, 6)
-        bar_h = min(34, row_h * 0.62)
-        if label:
-            body.append(text(left - 12, middle - 2, label, theme, size=13, anchor="end", color="ink", weight=600))
-            body.append(text(left - 12, middle + 14, sublabel, theme, size=11, anchor="end"))
-        else:
-            body.append(text(left - 12, middle + 4, sublabel, theme, size=11, anchor="end"))
+def bar_chart(theme, title, note, axis_title, bars, fmt):
+    """Horizontal bars from zero, in the same frame as scaling_chart.
+
+    bars: [(label, (median, min, max))]. Each bar gets its value written at its end. A whisker goes from the min to the
+    max when the repeats differ. fmt writes a value.
+    """
+    width, row_h = 760, 52
+    left, right, top, bottom = 130, 60, 64, 48
+    height = top + row_h * len(bars) + bottom
+    plot_w, plot_h = width - left - right, row_h * len(bars)
+    end = nice_max(max(high for _, (_, _, high) in bars))
+    step = next(s * 10**p for p in range(0, 7) for s in (1, 2, 2.5, 5) if end / (s * 10**p) <= 5)
+    color = theme["series"][0]
+    body = [text(24, 28, title, theme, size=15, color="ink", weight=600), text(24, 46, note, theme, size=12)]
+    for i in range(int(end / step) + 1):
+        value = i * step
+        gx = left + plot_w * value / end
         body.append(
-            f'<path d="M{left},{middle - bar_h / 2:.1f} h{width - 4:.1f} a4,4 0 0 1 4,4 v{bar_h - 8:.1f} '
-            f'a4,4 0 0 1 -4,4 h{-(width - 4):.1f} z" fill="{color}"/>'
+            f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{top}" y2="{top + plot_h}" '
+            f'stroke="{theme["axis"] if i == 0 else theme["grid"]}" stroke-width="1"/>'
         )
-        end = left + plot_w * high / top
+        body.append(text(gx, top + plot_h + 18, f"{value:,.0f}", theme, size=11, anchor="middle"))
+    body.append(text(left + plot_w / 2, top + plot_h + 38, axis_title, theme, anchor="middle"))
+    for i, (label, (median, low, high)) in enumerate(bars):
+        middle = top + row_h * (i + 0.5)
+        bar_h = 28
+        bar_w = max(plot_w * median / end, 6)
+        body.append(text(left - 12, middle + 4, label, theme, size=12, anchor="end", color="ink"))
+        body.append(
+            f'<path d="M{left},{middle - bar_h / 2:.1f} h{bar_w - 4:.1f} a4,4 0 0 1 4,4 v{bar_h - 8:.1f} '
+            f'a4,4 0 0 1 -4,4 h{-(bar_w - 4):.1f} z" fill="{color}"/>'
+        )
+        stop = left + plot_w * high / end
         if high > low:
             body.append(
-                f'<line x1="{left + plot_w * low / top:.1f}" x2="{end:.1f}" y1="{middle:.1f}" y2="{middle:.1f}" '
+                f'<line x1="{left + plot_w * low / end:.1f}" x2="{stop:.1f}" y1="{middle:.1f}" y2="{middle:.1f}" '
                 f'stroke="{theme["ink"]}" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>'
             )
-        value = short(median, unit) + (f" · {note}" if note else "")
-        body.append(text(max(end, left + width) + 8, middle + 4, value, theme, color="ink", weight=600))
-    return frame(theme, title, body)
+        body.append(text(max(stop, left + bar_w) + 8, middle + 4, fmt(median), theme, color="ink", weight=600))
+    return frame(theme, title, body, height, width)
 
 
 def scaling():
@@ -226,21 +225,32 @@ def migration():
         folder = RESULTS / f"migration-{name}"
         walls = [float((folder / f"time-{i}.txt").read_text().split()[1]) for i in (1, 2, 3)]
         checks = [json.loads((folder / f"checksum-{i}.json").read_text()) for i in (0, 1, 2, 3)]
-        rows = checks[0]["rows_compared"]
-        lost = "0 lost" if all(check["all_match"] for check in checks) else "MISMATCH"
-        bars.append((f"{rows:,} rows", name, spread(walls), 0, lost))
-    return lambda theme: bar_chart(theme, "Time to move the database from SQLite to Postgres, by size", "s", bars)
+        if not all(check["all_match"] for check in checks):
+            raise SystemExit(f"migration-{name}: a checksum run did not match, so the chart title would be false")
+        bars.append((f"{checks[0]['rows_compared']:,} rows", spread(walls)))
+    return lambda theme: bar_chart(
+        theme,
+        "SQLite to Postgres migration: copy time by database size",
+        "deploy/copy_sqlite_to_postgres.py, 8 cores, all 51 tables, every row verified by checksum, median of 3 runs.",
+        "seconds",
+        bars,
+        lambda value: f"{value:.2f} s" if value < 10 else f"{value:.1f} s",
+    )
 
 
 def agent_cost():
     listing = json.loads((RESULTS / "surface-main" / "tool_listing.json").read_text())
-    layered, flat = listing["listed_tokens_est"], listing["flat_tokens_est"]
     bars = [
-        ("Layered", f"{listing['listed_tools']} tools", (layered, layered, layered), 0, "est."),
-        ("Flat", f"{listing['flat_tools']} tools", (flat, flat, flat), 1, "est."),
+        (f"Layered, {listing['listed_tools']} tools", (listing["listed_tokens_est"],) * 3),
+        (f"Flat, {listing['flat_tools']} tools", (listing["flat_tokens_est"],) * 3),
     ]
     return lambda theme: bar_chart(
-        theme, "Tokens an agent reads to list its tools, estimated as bytes / 4", "tokens", bars, label_width=120
+        theme,
+        "Agent tool-list size per request (tokens)",
+        "One token with every scope, estimated as bytes / 4.",
+        "tokens",
+        bars,
+        lambda value: f"{value:,.0f}",
     )
 
 

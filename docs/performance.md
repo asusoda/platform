@@ -16,20 +16,15 @@ p95 stays under 500 ms up to 700 concurrent users; throughput saturates near 70 
 
 ## Migration downtime
 
-![Time to copy the database from SQLite to Postgres: 2.05 s for 18,611 rows, 15.58 s for 210,606 rows, 132.58 s for 1,554,629 rows](../site/public/benchmarks/migration-light.svg)
+![SQLite to Postgres copy time: 2.05 s for 18,611 rows, 15.58 s for 210,606 rows, 132.58 s for 1,554,629 rows](../site/public/benchmarks/migration-light.svg)
 
-The copy step of [Move a SQLite server to Postgres](./operations.md#move-a-sqlite-server-to-postgres), which runs
-while the writers are stopped. The schema step and the deploy add to the downtime and are not timed here.
-`deploy/copy_sqlite_to_postgres.py` on synthetic data in all 51 tables, 8 cores. 0 rows lost: an independent SHA-256
-of every row matched on both sides in every run. Peak memory stayed under 90 MB.
+`deploy/copy_sqlite_to_postgres.py` on synthetic data in all 51 tables, 8 cores. No row was lost: an independent SHA-256 of every row matched on both sides in every run.
 
 ## Agent cost
 
-![Tokens an agent reads to list its tools: 7,725 layered against 13,983 flat, both estimated](../site/public/benchmarks/agent-cost-light.svg)
+![Agent tool-list size per request: 7,725 tokens layered, 13,983 flat, both estimated](../site/public/benchmarks/agent-cost-light.svg)
 
-What an agent with every scope reads before it can call a tool. The layered list (base tools and the module gateway)
-is 44.8% smaller than a flat list of all 140 tools. Tokens are an estimate, bytes / 4, because the repo has no
-tokenizer.
+One token with every scope. The layered list is 44.8% smaller than a flat list of all 140 tools.
 
 ## Run them again
 
