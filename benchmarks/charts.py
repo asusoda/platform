@@ -135,7 +135,7 @@ def scaling_chart(theme, title, note, users, points, labelled, ticks):
                 f'<line x1="{left}" x2="{left + plot_w}" y1="{y(ms):.1f}" y2="{y(ms):.1f}" stroke="{theme["muted"]}" '
                 f'stroke-width="1" stroke-dasharray="4 4"/>'
             )
-            body.append(text(left + plot_w, y(ms) - 6, label, theme, size=11, anchor="end"))
+            body.append(text(left + 6, y(ms) - 6, label, theme, size=11))
     for count in ticks:
         body.append(text(x(count), top + plot_h + 18, f"{count:,}", theme, size=11, anchor="middle"))
     body.append(text(left + plot_w / 2, top + plot_h + 38, "people browsing at once", theme, anchor="middle"))
@@ -207,7 +207,7 @@ def scaling():
     bound = next(ms for ms in (50, 100, 150, 200, 250, 300, 400, 500, 750, 1000) if points[limit][0] < ms)
     return lambda theme: scaling_chart(
         theme,
-        f"With {limit:,} people browsing at once, 95% of requests finish in under {rounded(bound)}",
+        f"{limit:,} people browsing at once: 95% of requests under {rounded(bound)}",
         "Each person sends about one request every 10 s. One server, median of 3 runs.",
         people,
         points,
