@@ -4,7 +4,7 @@
 
 With --think MIN MAX, each client is a person browsing: after each answer it waits a random time from MIN to MAX
 seconds before the next request, and it sends its first request at a random time in the first MAX seconds, so the
-people do not all start at once.
+people do not all start at once. Each of its requests then opens a new connection.
 
 scenario.json is a list of {"weight", "method", "url", "headers", "json"}; each request picks one by weight. The
 clients are spread over --procs processes (aiohttp, keep-alive). Latency is measured from send to the full body.
@@ -45,7 +45,9 @@ async def run(mix, n, warmup, duration, seed, think):
     start = time.perf_counter()
     until_warm, until_end = start + warmup, start + warmup + duration
     out: list = []
-    conn = aiohttp.TCPConnector(limit=0)
+    # A person's next request comes after the server has closed the idle connection (gunicorn keeps it 2 s), so with a
+    # think time each request opens a new connection, as a browser would. Reusing the closed one fails on the client.
+    conn = aiohttp.TCPConnector(limit=0, force_close=bool(think))
     async with aiohttp.ClientSession(connector=conn, timeout=aiohttp.ClientTimeout(total=120)) as s:
         await asyncio.gather(
             *(
