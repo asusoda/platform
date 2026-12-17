@@ -57,16 +57,17 @@ def test_login_sends_state_and_callback_returns_code(client, discord):
     assert client.post("/api/auth/exchange", json={"code": code}).status_code == 400
 
 
-def test_callback_with_wrong_state_is_refused(client, discord, enforce):
-    client.get("/api/auth/login")
-    response = client.get("/api/auth/callback?code=abc&state=forged")
-    assert "error" in _query(response)
+@pytest.mark.parametrize("enforce_access", [True, False])
+def test_callback_with_wrong_or_missing_state_is_refused(client, discord, monkeypatch, enforce_access):
+    from core.config import config
 
-
-def test_callback_with_wrong_state_only_logs_in_report_mode(client, discord):
+    monkeypatch.setattr(config, "ACCESS_ENFORCE", enforce_access)
     client.get("/api/auth/login")
-    response = client.get("/api/auth/callback?code=abc&state=forged")
-    assert "code" in _query(response)
+    for query in ("code=abc&state=forged", "code=abc"):
+        response = client.get(f"/api/auth/callback?{query}")
+        assert "error" in _query(response) and "code" not in _query(response)
+        with client.session_transaction() as session:
+            assert "token" not in session and "user" not in session
 
 
 @pytest.mark.parametrize("enforce_access", [True, False])

@@ -16,7 +16,7 @@ This page tells you how callers sign in and how a route decides who may call it.
 
 1. The browser opens `GET /api/auth/login`. The API stores a random `state` in the session and sends the browser to Discord.
 2. Discord sends the browser to `REDIRECT_URI` (`/api/auth/callback`) with a code.
-3. The API checks the `state`, gets the Discord user, and finds the orgs where the user has the officer role. It reads the roles over Discord's REST API with `BOT_TOKEN`. If Discord does not answer for the guild of one org, the API leaves out that org and logs a warning. If Discord answers for no guild, the sign-in fails.
+3. The API checks the `state`. If it does not match the one in the session, the API sends the browser back with `?error=Login expired, please try again`, also while `ACCESS_ENFORCE` is false, and logs `oauth_state_mismatch`. Then it gets the Discord user, and finds the orgs where the user has the officer role. It reads the roles over Discord's REST API with `BOT_TOKEN`. If Discord does not answer for the guild of one org, the API leaves out that org and logs a warning. If Discord answers for no guild, the sign-in fails.
 4. If the user is an officer of one or more orgs, the API makes a token pair. It sends the browser to `<CLIENT_URL>/auth/?code=...` with a one-time code that is valid for 60 seconds. If the user is not an officer, the URL has `error=Unauthorized Access`.
 5. The client sends the code to `POST /api/auth/exchange` and gets `access_token` and `refresh_token`.
 
@@ -236,7 +236,7 @@ The checks have two modes:
 - `ACCESS_ENFORCE=false` (default): the request goes through. The API logs one line for each request that it would refuse: `access decision=would_deny reason=... route=... org=... credential=...`.
 - `ACCESS_ENFORCE=true`: the API refuses the same requests with 403 (503 for `bot_unavailable`) and logs `decision=deny`.
 
-Superadmin routes do not follow the setting: they always refuse a caller who is not in `SYS_ADMIN` (`not_superadmin`, 403), because they add and remove orgs and set their limits. `member_login` does not follow it either: it always refuses an email without a matching Clerk token (`member_login_unverified`, 403), because it reads and changes the member's record.
+Superadmin routes do not follow the setting: they always refuse a caller who is not in `SYS_ADMIN` (`not_superadmin`, 403), because they add and remove orgs and set their limits. The OAuth `state` check of `/api/auth/callback` and `member_login` do not follow it either. The callback always refuses a wrong state. `member_login` always refuses an email without a matching Clerk token (`member_login_unverified`, 403), because it reads and changes the member's record.
 
 The reasons are `not_org_officer`, `not_officer`, `not_superadmin`, `no_discord_id`, `no_platform_credential`, `bot_unavailable`, `oauth_state_mismatch`, `member_login_unverified`, and `checkout_price_mismatch` (409). Public member lists remove emails and student ids for callers that are not officers of the org, also while `ACCESS_ENFORCE` is false. They do not refuse the request.
 
