@@ -1,0 +1,8 @@
+after: UPDATE points SET points = points + 1 WHERE id = (SELECT min(id) FROM points) -> all_match False ['points']
+   copy script --verify-only exit 1
+after: UPDATE users SET created_at = created_at + interval '1 microsecond' WHERE id = (SELECT min(id) FROM users) -> all_match False ['users']
+   copy script --verify-only exit 0
+after: UPDATE organizations SET name = name || 'x' WHERE id = (SELECT min(id) FROM organizations) -> all_match False ['organizations']
+   copy script --verify-only exit 0
+after: DELETE FROM order_items WHERE id = (SELECT max(id) FROM order_items) -> all_match False ['order_items']
+   copy script --verify-only exit 1

@@ -1,0 +1,10 @@
+{
+ "listed_tools": 79,
+ "listed_bytes": 30902,
+ "listed_tokens_est": 7725,
+ "flat_tools": 140,
+ "flat_bytes": 55933,
+ "flat_tokens_est": 13983,
+ "module_tools_behind_gateway": 65,
+ "check_flat_includes_gateway": 144
+}
