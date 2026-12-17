@@ -115,18 +115,16 @@ export default function HomePage() {
       </Section>
       <Section
         eyebrow="Performance"
-        title="More traffic on the same server."
+        title="How one server holds up as users grow."
         text="Load test, synthetic data, 1 gunicorn worker. Medians of 3 runs."
       >
-        <div className="grid gap-6 md:grid-cols-2">
-          {charts.map((c) => (
-            <figure key={c.name}>
-              <Chart name={c.name} alt={c.alt} />
-              <figcaption className="mt-3 text-sm font-medium">{c.title}</figcaption>
-              <p className="mt-1 text-sm text-fd-muted-foreground">{c.text}</p>
-            </figure>
-          ))}
-        </div>
+        <figure className="mx-auto max-w-3xl">
+          <Chart name="scaling" alt={scalingAlt} />
+          <figcaption className="mt-3 text-sm text-fd-muted-foreground">
+            Up to 64 users at once, 95% of requests finish in under a second. One server handles about 120 requests a
+            second at most. Past that, more users wait longer, and no request failed.
+          </figcaption>
+        </figure>
         <Link href="/docs/project/performance" className="mt-8 inline-flex items-center gap-1 text-sm font-medium">
           All results
           <ArrowRight className="size-4" />
@@ -248,23 +246,11 @@ function Screenshot({
   );
 }
 
-const charts = [
-  {
-    name: 'capacity',
-    title: 'Capacity',
-    text: 'Same hardware, 11.2 times the member-list traffic with the cache, and 2.0 times the traffic of a 90/10 read-write mix.',
-    alt: 'Peak requests per second on one server, before and after, for the member list and a 90% read, 10% write mix',
-  },
-  {
-    name: 'wait-time',
-    title: 'Wait time',
-    text: '95% of member-list loads finish in 7.0 ms for one user with the cache, against 245.9 ms without it.',
-    alt: 'p95 time to load the member list with the response cache on and off, for 1 to 128 concurrent users',
-  },
-];
+const scalingAlt =
+  'p95 response time against users at once, log scales: 30 ms for 1 user, 815 ms for 64 users and 2.6 s for 256 users';
 
 function Chart({ name, alt }: { name: string; alt: string }) {
-  const props = { alt, width: 640, height: 300, loading: 'lazy' as const };
+  const props = { alt, width: 640, height: 360, loading: 'lazy' as const };
   return (
     <div className="overflow-hidden rounded-xl border">
       <Image src={`/benchmarks/${name}-light.svg`} className="block h-auto w-full dark:hidden" {...props} />

@@ -6,22 +6,19 @@ the raw output. [`benchmarks/README.md`](../benchmarks/README.md) says how to ru
 
 Each point or bar is the median of 3 runs after a warm-up, and each whisker goes from the min to the max.
 
-## Wait time
+## Load
 
-![p95 time to load the member list with the response cache on and off, for 1, 8, 32 and 128 concurrent users](../site/public/benchmarks/wait-time-light.svg)
+![p95 response time against users at once, log scales: 30 ms for 1 user, under 100 ms up to 2 users, 815 ms for 64 users and 2.6 s for 256 users. One server handles about 120 requests a second at most, and no request failed.](../site/public/benchmarks/scaling-light.svg)
 
-The time 95% of member-list loads stay under. Load test, synthetic data (5 orgs x 1,000 members), 1 gunicorn worker
-with 8 threads. With one user: 7.0 ms with the response cache, 245.9 ms without it. With 32 users: 253.6 ms against
-2,674.0 ms.
+How long users wait as more of them use one server at once. The p95 is the time that 95% of requests stay under. The
+load is 90% reads (the member list and the public leaderboard) and 10% writes (assigning points), on synthetic data
+(5 orgs, 5,000 users). The server runs as in production: 1 gunicorn worker with 8 threads.
 
-## Capacity
-
-![Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 when each write clears every org's cache and 98.0 when it clears only its own org's](../site/public/benchmarks/capacity-light.svg)
-
-Same hardware, 11.2 times the member-list traffic with the cache. Under real traffic, 90% reads and 10% writes, it
-serves 2.0 times as many requests once a write clears only its own org's cached reads instead of every org's. Load
-test, synthetic data, 1 gunicorn worker with 8 threads, as in production. Each bar is the best median over 1, 8, 32
-(and 128 for the member list) concurrent users.
+- Up to 2 users at once, 95% of requests finish in under 100 ms (30 ms for 1 user, 38 ms for 2).
+- Up to 64 users at once, they finish in under a second (815 ms).
+- One server handles about 120 requests a second at most. It reaches that at 2 users. After that, more users do not
+  get more work done. They wait in line, and the wait grows with the number of users: 1.4 s at 128, 2.6 s at 256.
+- No request failed at any load.
 
 ## Migration downtime
 

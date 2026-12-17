@@ -1,7 +1,7 @@
 # Results
 
 Measured on 2026-12-16 at main `e1094af`, except "Cache after a write (#647)", which compares main `a144666` with
-the same code minus the cache change of #647. All data is synthetic. Nothing here ran against a live deployment.
+the same code minus the cache change of #647, and "Load as users grow", measured on 2026-12-17 at main `0fbc026`. All data is synthetic. Nothing here ran against a live deployment.
 
 Test machine: one compute node of a shared Slurm cluster, AMD EPYC 7713, with the cores and memory of each job
 given below. Other users' jobs share the node, so timings carry that noise. Each job starts its own Postgres 16 with
@@ -59,6 +59,33 @@ What the numbers show:
 - With 10% writes in the mix, throughput fell to about 30 req/s and the p95 for one client was 231.9 ms. At this
   commit every write dropped the cached reads of every org. See "Cache after a write (#647)" below.
 - No request failed in any run.
+
+## Load as users grow
+
+The app as shipped at main `0fbc026`, so with the response cache and with #647's org-scoped cache drops. Scenario
+`mixed_90_10` from 1 to 256 clients. Same server, data and client as above. Command:
+`LEVELS="1 2 4 8 16 32 64 128 256" SCENARIOS=mixed_90_10 sbatch --export=ALL benchmarks/slurm/load.sbatch 3 15`.
+16 cores, 24 GB. That job also starts the `nocache` and `workers4` runs. They were cancelled after the `cache` rows
+finished and are not kept. Raw output: [`results/load-scaling/`](./results/load-scaling/).
+
+| Clients | req/s, median (min-max) | p50 ms | p95 ms | p99 ms | Errors |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 107.5 (107.3-108.3) | 4.5 | 30.2 | 120.6 | 0 |
+| 2 | 120.3 (117.3-121.1) | 9.0 | 38.5 | 137.1 | 0 |
+| 4 | 111.9 (111.5-120.9) | 19.5 | 144.0 | 176.0 | 0 |
+| 8 | 108.9 (107.5-109.9) | 55.1 | 199.0 | 229.8 | 0 |
+| 16 | 117.7 (110.1-119.2) | 109.5 | 264.8 | 296.9 | 0 |
+| 32 | 108.3 (104.5-111.4) | 298.7 | 427.3 | 488.1 | 0 |
+| 64 | 102.4 (101.3-103.0) | 590.4 | 815.3 | 857.0 | 0 |
+| 128 | 102.7 (99.5-103.4) | 1144.0 | 1390.3 | 1426.0 | 0 |
+| 256 | 93.5 (86.7-94.5) | 2344.9 | 2554.4 | 2607.8 | 0 |
+
+What the numbers show:
+
+- Up to 2 clients, the p95 is under 100 ms. Up to 64 clients, it is under 1 s.
+- Throughput is highest at 2 clients, 120.3 req/s, and stays between 93 and 121 req/s at every level. After 2
+  clients the one worker is full. More clients wait in line, and the p50 grows about in step with the client count.
+- No request failed.
 
 ## SQLite to Postgres copy
 
@@ -152,12 +179,11 @@ and 80.1 (80.1-84.9) req/s for one client, before and after. Raw output:
 
 ## Charts
 
-`python3 benchmarks/charts.py` draws four charts from `results/` into `site/public/benchmarks/`, light and dark.
+`python3 benchmarks/charts.py` draws three charts from `results/` into `site/public/benchmarks/`, light and dark.
 [Performance](../docs/performance.md) shows them.
 
 | Chart | What it plots | From |
 | --- | --- | --- |
-| `wait-time` | p95 ms of `officer_users`, cache on and off, by clients, log scale | `load-main` |
-| `capacity` | For each of the 4 builds, the client count with the highest median req/s: member list cache off and on (1, 8, 32, 128 clients), `mixed_90_10` before and after #647 (1, 8, 32 clients). The ratio is after over before. | `load-main`, `cache-fix` |
+| `scaling` | p95 ms of `mixed_90_10` by clients, both on log scales, with lines at 100 ms and 1 s. The text on the chart gives the highest median req/s. | `load-scaling` |
 | `migration` | Copy wall time by rows, and whether all 4 checksum runs matched | `migration-*` |
 | `agent-cost` | Estimated tokens (bytes / 4) of the layered and the flat tool list | `surface-main` |

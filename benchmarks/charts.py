@@ -56,16 +56,19 @@ def load_rows(path, metric="rps_ok"):
     return {key: spread(values) for key, values in runs.items()}
 
 
-def peak(rows, variant, scenario, clients):
-    """The (median, min, max) of the client count with the highest median req/s."""
-    return max((rows[variant, scenario, c] for c in clients), key=lambda point: point[0])
-
-
 def short(value, unit):
     if unit == "ms" and value >= 1000:
         return f"{value / 1000:.1f} s"
     digits = {"s": 2, "tokens": 0}.get(unit, 1)
     return f"{value:,.{digits}f} {unit}"
+
+
+def rounded(ms):
+    """A time in ms with no more digits than a reader needs: 30 ms, 815 ms, 2.6 s, 10 s."""
+    if ms >= 1000:
+        seconds = ms / 1000
+        return f"{seconds:.0f} s" if seconds == round(seconds) else f"{seconds:.1f} s"
+    return f"{ms:.0f} ms"
 
 
 def nice_max(value):
@@ -84,59 +87,83 @@ def text(x, y, body, theme, size=12, anchor="start", color="muted", weight=400):
     )
 
 
-def frame(theme, title, body):
+def frame(theme, title, body, height=HEIGHT):
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" height="{height}" '
         f'font-family=\'{FONT}\' role="img" aria-label="{escape(title)}">'
         f"<title>{escape(title)}</title>"
-        f'<rect width="{WIDTH}" height="{HEIGHT}" rx="8" fill="{theme["surface"]}"/>' + "".join(body) + "</svg>\n"
+        f'<rect width="{WIDTH}" height="{height}" rx="8" fill="{theme["surface"]}"/>' + "".join(body) + "</svg>\n"
     )
 
 
-def line_chart(theme, title, y_label, unit, x_values, series):
-    """series: [(name, {x: (median, min, max)})] on a log scale. x is placed evenly by its order (users 1, 8, 32...)."""
-    plot_w, plot_h = WIDTH - LEFT - RIGHT, HEIGHT - TOP - BOTTOM
-    highest = max(hi for _, points in series for _, _, hi in points.values())
-    decades = max(1, math.ceil(math.log10(highest)))
-    xs = {x: LEFT + plot_w * i / (len(x_values) - 1) for i, x in enumerate(x_values)}
+def scaling_chart(theme, title, note, source, users, points, callout, labelled):
+    """p95 response time against concurrent users, both on log scales, with reference lines at 100 ms and 1 s.
 
-    def y(value):
-        return TOP + plot_h * (1 - math.log10(max(value, 1)) / decades)
+    points: {users: (median, min, max)} in ms. labelled: the user counts whose value is written next to the point.
+    callout: two lines of text in the top left, for the peak throughput, so it needs no second axis.
+    """
+    width, height = WIDTH, 360
+    left, right, top, bottom = 80, 40, 64, 64
+    plot_w, plot_h = width - left - right, height - top - bottom
+    low = 10 ** math.floor(math.log10(min(lo for _, lo, _ in points.values())))
+    high = 10 ** math.ceil(math.log10(max(hi for _, _, hi in points.values())))
+    span = math.log10(high / low)
+    steps = math.log2(users[-1] / users[0])
 
-    body = []
-    for power in range(decades + 1):
-        value = 10**power
-        body.append(
-            f'<line x1="{LEFT}" x2="{LEFT + plot_w}" y1="{y(value):.1f}" y2="{y(value):.1f}" '
-            f'stroke="{theme["axis"] if power == 0 else theme["grid"]}" stroke-width="1"/>'
-        )
-        body.append(text(LEFT - 8, y(value) + 4, f"{value:,}", theme, anchor="end"))
-    for x, px in xs.items():
-        body.append(text(px, TOP + plot_h + 18, str(x), theme, anchor="middle"))
-    body.append(text(LEFT + plot_w / 2, HEIGHT - 8, "concurrent users", theme, anchor="middle"))
+    def x(count):
+        return left + plot_w * math.log2(count / users[0]) / steps
+
+    def y(ms):
+        return top + plot_h * (1 - math.log10(ms / low) / span)
+
+    body = [text(24, 28, title, theme, size=15, color="ink", weight=600)]
+    body.append(text(24, 46, note, theme, size=12))
+    references = {100: "feels instant, 100 ms", 1000: "1 second"}
+    value = low
+    while value <= high:
+        if value not in references:
+            body.append(
+                f'<line x1="{left}" x2="{left + plot_w}" y1="{y(value):.1f}" y2="{y(value):.1f}" '
+                f'stroke="{theme["axis"] if value == low else theme["grid"]}" stroke-width="1"/>'
+            )
+        body.append(text(left - 8, y(value) + 4, rounded(value), theme, size=11, anchor="end"))
+        value *= 10
+    for ms, label in references.items():
+        if low < ms < high:
+            body.append(
+                f'<line x1="{left}" x2="{left + plot_w}" y1="{y(ms):.1f}" y2="{y(ms):.1f}" stroke="{theme["muted"]}" '
+                f'stroke-width="1" stroke-dasharray="4 4"/>'
+            )
+            body.append(text(left + plot_w, y(ms) - 6, label, theme, size=11, anchor="end"))
+    for count in users:
+        body.append(text(x(count), top + plot_h + 18, f"{count:,}", theme, size=11, anchor="middle"))
+    body.append(text(left + plot_w / 2, top + plot_h + 38, "users at once", theme, anchor="middle"))
     body.append(
-        f'<text transform="translate(16 {TOP + plot_h / 2:.1f}) rotate(-90)" font-size="12" text-anchor="middle" '
-        f'fill="{theme["muted"]}">{escape(y_label)}</text>'
+        f'<text transform="translate(16 {top + plot_h / 2:.1f}) rotate(-90)" font-size="12" text-anchor="middle" '
+        f'fill="{theme["muted"]}">p95 response time (log scale)</text>'
     )
-    for index, (name, points) in enumerate(series):
-        color = theme["series"][index]
-        path = " ".join(f"{'M' if i == 0 else 'L'}{xs[x]:.1f},{y(points[x][0]):.1f}" for i, x in enumerate(x_values))
-        body.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round"/>')
-        for x in x_values:
-            median, low, high = points[x]
+    color = theme["series"][0]
+    path = " ".join(f"{'M' if i == 0 else 'L'}{x(c):.1f},{y(points[c][0]):.1f}" for i, c in enumerate(users))
+    body.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round"/>')
+    for count in users:
+        median, lo, hi = points[count]
+        if hi > lo:
             body.append(
-                f'<line x1="{xs[x]:.1f}" x2="{xs[x]:.1f}" y1="{y(low):.1f}" y2="{y(high):.1f}" '
-                f'stroke="{color}" stroke-width="1.5" stroke-linecap="round"/>'
+                f'<line x1="{x(count):.1f}" x2="{x(count):.1f}" y1="{y(lo):.1f}" y2="{y(hi):.1f}" stroke="{color}" '
+                f'stroke-width="1.5" stroke-linecap="round"/>'
             )
-            body.append(
-                f'<circle cx="{xs[x]:.1f}" cy="{y(median):.1f}" r="4.5" fill="{color}" '
-                f'stroke="{theme["surface"]}" stroke-width="2"/>'
-            )
-        first, last = points[x_values[0]][0], points[x_values[-1]][0]
-        body.append(text(xs[x_values[0]] + 10, y(first) - 10, short(first, unit), theme, color="ink", weight=600))
-        body.append(text(xs[x_values[-1]] + 14, y(last) - 2, name, theme, size=13, color="ink", weight=600))
-        body.append(text(xs[x_values[-1]] + 14, y(last) + 14, short(last, unit), theme))
-    return frame(theme, title, body)
+        body.append(
+            f'<circle cx="{x(count):.1f}" cy="{y(median):.1f}" r="4.5" fill="{color}" stroke="{theme["surface"]}" '
+            f'stroke-width="2"/>'
+        )
+    for count in labelled:  # first and last above the point, the others below it and to the right, clear of the line
+        median = points[count][0]
+        anchor, dx, dy = ("end", -10, -10) if count == users[-1] else ("start", 10, -10 if count == users[0] else 20)
+        body.append(text(x(count) + dx, y(median) + dy, rounded(median), theme, color="ink", weight=600, anchor=anchor))
+    body.append(text(left + 12, top + 16, callout[0], theme, color="ink", weight=600))
+    body.append(text(left + 12, top + 34, callout[1], theme))
+    body.append(text(24, height - 10, source, theme, size=10))
+    return frame(theme, title, body, height)
 
 
 def bar_chart(theme, title, unit, bars, label_width=170):
@@ -174,37 +201,30 @@ def bar_chart(theme, title, unit, bars, label_width=170):
     return frame(theme, title, body)
 
 
-def wait_time():
-    rows = load_rows(RESULTS / "load-main" / "results.jsonl", "p95_ms")
-    users = [1, 8, 32, 128]
-    series = [
-        ("cache on", {c: rows["cache", "officer_users", c] for c in users}),
-        ("cache off", {c: rows["nocache", "officer_users", c] for c in users}),
-    ]
-    return lambda theme: line_chart(
-        theme,
-        "p95 time an officer waits for the member list, response cache on and off",
-        "p95 response time, ms (log scale)",
-        "ms",
-        users,
-        series,
+def scaling():
+    rows = load_rows(RESULTS / "load-scaling" / "results.jsonl", "p95_ms")
+    rates = load_rows(RESULTS / "load-scaling" / "results.jsonl")
+    runs = [json.loads(line) for line in (RESULTS / "load-scaling" / "results.jsonl").read_text().splitlines()]
+    users = sorted(c for _, _, c in rows)
+    points = {c: rows["cache", "mixed_90_10", c] for c in users}
+    under_second = max(c for c in users if points[c][0] < 1000)
+    peak_users = max(users, key=lambda c: rates["cache", "mixed_90_10", c][0])
+    failed = sum(sum(run["errors"].values()) for run in runs)
+    callout = (
+        f"One server handles about {rates['cache', 'mixed_90_10', peak_users][0]:.0f} requests a second at most.",
+        f"It is full from {peak_users} users on, so more users wait longer. "
+        + ("No request failed." if failed == 0 else f"{failed} requests failed."),
     )
-
-
-def capacity():
-    main = load_rows(RESULTS / "load-main" / "results.jsonl")
-    fix = load_rows(RESULTS / "cache-fix" / "results.jsonl")
-    pairs = [
-        ("Member list", "cache off", peak(main, "nocache", "officer_users", [1, 8, 32, 128])),
-        ("", "cache on", peak(main, "cache", "officer_users", [1, 8, 32, 128])),
-        ("Reads + writes", "writes clear all orgs", peak(fix, "before", "mixed_90_10", [1, 8, 32])),
-        ("", "writes clear one org", peak(fix, "after", "mixed_90_10", [1, 8, 32])),
-    ]
-    bars = []
-    for i, (label, sublabel, point) in enumerate(pairs):
-        note = f"{point[0] / pairs[i - 1][2][0]:.1f}x" if i % 2 else ""
-        bars.append((label, sublabel, point, 0 if i % 2 else 1, note))
-    return lambda theme: bar_chart(theme, "Peak requests per second on one server, before and after", "req/s", bars)
+    return lambda theme: scaling_chart(
+        theme,
+        f"Up to {under_second} users at once, 95% of requests finish in under a second",
+        "One server, 90% reads and 10% writes. Each point is the median of 3 runs, the whisker min to max.",
+        "Load test on synthetic data (5 orgs, 5,000 users), 1 gunicorn worker with 8 threads, 16 cores of an AMD EPYC 7713.",
+        users,
+        points,
+        callout,
+        [users[0], under_second, users[-1]],
+    )
 
 
 def migration():
@@ -232,8 +252,7 @@ def agent_cost():
 
 
 CHARTS = {
-    "wait-time": wait_time,
-    "capacity": capacity,
+    "scaling": scaling,
     "migration": migration,
     "agent-cost": agent_cost,
 }

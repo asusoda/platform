@@ -52,16 +52,12 @@ Everything runs on Postgres 16 with pgvector. Modules live in `modules/`, each w
 
 ## Benchmarks
 
-Tested on AMD EPYC 7713 64-Core Processor with 5 orgs, 5,000 members, 50,000 points and 100 products.
+How one server holds up as more users use it at once. Load test on synthetic data: 5 orgs, 5,000 users, 90% reads and
+10% writes, on 16 cores of an AMD EPYC 7713.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/capacity-dark.svg">
-  <img alt="Peak requests per second on one server: member list 14.0 without the cache and 156.6 with it; 90% reads and 10% writes 48.5 when each write clears every org's cache and 98.0 when it clears only its own org's" src="site/public/benchmarks/capacity-light.svg">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/wait-time-dark.svg">
-  <img alt="p95 time to load the member list: 7.0 ms with the cache and 245.9 ms without it for one user, up to 1.2 s and 9.6 s for 128 users" src="site/public/benchmarks/wait-time-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/scaling-dark.svg">
+  <img alt="p95 response time against users at once, log scales: 30 ms for 1 user, under 100 ms up to 2 users, 815 ms for 64 users and 2.6 s for 256 users. One server handles about 120 requests a second at most, and no request failed." src="site/public/benchmarks/scaling-light.svg">
 </picture>
 
 [benchmarks/](benchmarks/RESULTS.md)
