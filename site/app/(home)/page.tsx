@@ -113,6 +113,25 @@ export default function HomePage() {
           ))}
         </div>
       </Section>
+      <Section
+        eyebrow="Performance"
+        title="More traffic on the same server."
+        text="Load test, synthetic data, 1 gunicorn worker. Medians of 3 runs."
+      >
+        <div className="grid gap-6 md:grid-cols-2">
+          {charts.map((c) => (
+            <figure key={c.name}>
+              <Chart name={c.name} alt={c.alt} />
+              <figcaption className="mt-3 text-sm font-medium">{c.title}</figcaption>
+              <p className="mt-1 text-sm text-fd-muted-foreground">{c.text}</p>
+            </figure>
+          ))}
+        </div>
+        <Link href="/docs/project/performance" className="mt-8 inline-flex items-center gap-1 text-sm font-medium">
+          All results
+          <ArrowRight className="size-4" />
+        </Link>
+      </Section>
       <CallToAction />
       <Footer />
     </main>
@@ -225,6 +244,31 @@ function Screenshot({
         <Image src={`/screenshots/${name}-light.webp`} className="block h-auto w-full dark:hidden" {...props} />
         <Image src={`/screenshots/${name}-dark.webp`} className="hidden h-auto w-full dark:block" {...props} />
       </div>
+    </div>
+  );
+}
+
+const charts = [
+  {
+    name: 'capacity',
+    title: 'Capacity',
+    text: 'Same hardware, 11.2 times the member-list traffic with the cache, and 2.0 times the traffic of a 90/10 read-write mix.',
+    alt: 'Peak requests per second on one server, before and after, for the member list and a 90% read, 10% write mix',
+  },
+  {
+    name: 'wait-time',
+    title: 'Wait time',
+    text: '95% of member-list loads finish in 7.0 ms for one user with the cache, against 245.9 ms without it.',
+    alt: 'p95 time to load the member list with the response cache on and off, for 1 to 128 concurrent users',
+  },
+];
+
+function Chart({ name, alt }: { name: string; alt: string }) {
+  const props = { alt, width: 640, height: 300, loading: 'lazy' as const };
+  return (
+    <div className="overflow-hidden rounded-xl border">
+      <Image src={`/benchmarks/${name}-light.svg`} className="block h-auto w-full dark:hidden" {...props} />
+      <Image src={`/benchmarks/${name}-dark.svg`} className="hidden h-auto w-full dark:block" {...props} />
     </div>
   );
 }
