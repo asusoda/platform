@@ -52,7 +52,7 @@ Everything runs on Postgres 16 with pgvector. Modules live in `modules/`, each w
 
 ## Benchmarks
 
-Tested on AMD EPYC 7713 64-Core Processor with 5 orgs, 25000 users, 250000 points & 100 products.
+Tested on AMD EPYC 7713 64-Core Processor with 5 orgs, 5,000 members, 50,000 points and 100 products.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/capacity-dark.svg">
