@@ -44,7 +44,7 @@ The key is the writer's fixed name for the source: letters, digits and `._:/-`, 
 - `level` 0 is page text. Levels 1 and higher are summaries of the rows below them. `parent_ordinal` points from a row to its summary. A source has up to 5000 chunks of up to 20000 characters.
 - All chunks have an `embedding` (1024 numbers), or none do. If none do and an embedder is set, Platform makes the embeddings. If there is no embedder, the source is text only.
 
-The `POST /search` body has `query`, and optional `category`, `top_k` (1 to 50; the org's setting, default 8), `window` (0 to 5; the org's setting, default 0), and `embedding` with `embedding_model` to search with the caller's own vector. Each result has `chunk_id`, `source_key`, `title`, `url`, `category`, `public`, `content`, `score` and `fetched_at`. `dense` in the response shows if the vector search ran. The `knowledge.search` tool runs the same search.
+`POST /search` takes `query`, and optional `category`, `top_k` (1 to 50, default 8), `window` (0 to 5, default 0), `embedding` + `embedding_model`. Results carry `chunk_id`, `source_key`, `title`, `url`, `content`, `score`, `fetched_at`. `dense` says whether vector search ran. Same as the `knowledge.search` tool.
 
 ## Crawls
 
@@ -90,7 +90,12 @@ flowchart LR
 
 ## Uploads
 
-`POST /api/dashboard/<org>/knowledge/documents` takes a multipart form: `files` (1 to 20 files, 10 MB each, 25 MB together), `folder` (default `upload`), `category` (default `documents`) and `public`. Platform reads `.txt`, `.md`, `.markdown`, `.csv`, `.html`, `.htm`, `.pdf` and `.docx`. Each file becomes a source with the key `<folder>/<file name>`, in lower case. The same name again replaces the source; if the file and the passage size did not change, nothing is written. A file that fails does not stop the others. The response lists each file with its key, passage count and error.
+`POST /api/dashboard/<org>/knowledge/documents` (multipart):
+
+- `files`: 1 to 20, 10 MB each, 25 MB total. `.txt`, `.md`, `.csv`, `.html`, `.pdf`, `.docx`.
+- `folder` (default `upload`), `category` (default `documents`), `public`.
+- Each file becomes source `<folder>/<file name>` (lower case). Same name replaces it. Unchanged files write nothing.
+- One failure does not stop the rest.
 
 A PDF must have a text layer. Platform does not read scanned pages.
 
@@ -101,7 +106,7 @@ A PDF must have a text layer. Platform does not read scanned pages.
 - `chunk`: a `chunk_id` from a search result. The source that holds this chunk is used. `focus` lists the page text rows the chunk covers, and the page starts near them.
 - `offset`: the first page text row of the page. Give `next_offset` to read the next page.
 
-The response has `source` (the fields of the sources list, plus `own` and `text_chars`), `passages` (`id`, `ordinal`, `text`, in order), `focus`, `offset`, `next_offset` (`null` at the end) and `total`. A page holds up to 500 rows or 200,000 characters. Summary rows are not in the text. The text that a row repeats from the end of the row before (`chunk_overlap`) is removed. The `knowledge.read_source` tool gives the same pages as one `text`.
+Returns `source`, ordered `passages`, `offset`, `next_offset` (`null` at the end) and `total`. A page is up to 500 rows or 200,000 characters, with overlap removed. `knowledge.read_source` returns the same as one `text`.
 
 On the Knowledge page, select a source or a search result to open its text at `/<org>/knowledge/sources/<key>`. A search result opens with its passage marked.
 
@@ -127,7 +132,7 @@ A new passage size applies when a source is indexed again. `POST /api/dashboard/
 
 ## Embeddings
 
-Platform embeds a source when it writes the source: a crawl, an upload or a `PUT`. Each version keeps the name of the model, and each passage keeps the text it was embedded from. Vector search uses only passages of the org's current model. A passage of another model, or with no vector, is found by text search only.
+Platform embeds on every write (crawl, upload, `PUT`) and records the model. Vector search only uses passages of the org's current model. Others are found by text search.
 
 So when an org adds an embedding service after it has sources, or changes the model, the old passages are not in the vector search. `knowledge.reembed` embeds them again from the stored text, with no new fetch:
 
@@ -149,9 +154,17 @@ The job commits one source at a time. A source that fails keeps its old vectors.
 
 ## Shared sub-modules
 
-A shared sub-module is content made once for every org, such as one campus, that an org turns on. The dashboard calls it shared content. Its switch and the org's subscription row are one thing: turning the switch on adds the row, and turning it off deletes it. The shared sub-modules are `knowledge.asu` (pages and live queries), and `feeds.jobs` and `feeds.hackathons` (feed presets, see [Feeds](./feeds.md)). A sub-module holds content and settings; features are [modules](../writing-a-module.md#sub-module).
+Shared content is made once for every org. Turning the switch on adds a subscription row, off deletes it. Shared sub-modules: `knowledge.asu` (pages, live queries), `feeds.jobs`, `feeds.hackathons` ([Feeds](./feeds.md)).
 
-The pages of a shared sub-module are shared sources with no org: the deployment crawls and embeds them once, and the search of each org that has the sub-module on reads them. An org's search reads its own sources, public sources, and the shared sources of the sub-modules it has on. Shared sources do not count against the org's `knowledge.sources` and `knowledge.passages` limits, and `knowledge.reindex` skips them.
+```mermaid
+flowchart LR
+  D["deployment crawls + embeds once"] --> SS[("shared sources, no org")]
+  O["org search"] --> OWN["own sources"]
+  O --> PUB["public sources"]
+  O --> SS
+```
+
+Shared sources do not count against org limits and `knowledge.reindex` skips them.
 
 The dashboard groups sources by domain: the part of the key before the first `/`.
 
@@ -213,9 +226,15 @@ flowchart LR
   N -->|live kind| L
 ```
 
-It answers `{"from": "stored", "results": [...]}`, `{"from": "live", "source", "url", "text"}`, or `{"from": "none", "note"}`. Stored results older than `SEARCH_STALE_DAYS` add a `note` to read the url again. A query that misses a required value, like a campus for `dining`, returns 422 naming the values to add. `knowledge.submodules` and `knowledge.sync_submodule` do the same as `modules.submodules` and `modules.subscribe`.
+Answers are `from`: `stored` (results), `live` (source, url, text) or `none` (note). Stored results older than `SEARCH_STALE_DAYS` add a note to re-read the url. A missing required value (like a campus for `dining`) returns 422 naming it.
 
-Platform checks the parameters of a live query before it gets a page. An unknown sub-module or query returns 404. A bad parameter returns 422 with the values the query accepts. A failed fetch returns 502. After the answer, the `submodules.index_result` job adds the result to the org's knowledge as its own `<name>-live/<query>-<hash>` source. It never writes into a shared page, and it does not write a result that did not change. A query with `index=False`, such as `web`, is not indexed. Live queries need the `knowledge` module on.
+| Case | Status |
+| --- | --- |
+| unknown sub-module or query | 404 |
+| bad parameter | 422 with accepted values |
+| fetch failed | 502 |
+
+After answering, `submodules.index_result` saves the result as the org's own `<name>-live/<query>-<hash>` source (never into a shared page, skipped if unchanged or `index=False`). Needs `knowledge` on.
 
 ### How the shared pages are crawled
 

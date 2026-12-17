@@ -1,6 +1,13 @@
 # feeds
 
-Posts new job listings and hackathons to Discord channels: each feed reads one source on a schedule and posts only new items to its alert destination (`destination_id`, see `modules/alerts`). A feed has a kind: `github_jobs` (the job table of a GitHub README) or `hackathons` (Hack Club, Euro-Hackathons and Hackalist). Each kind belongs to a sub-module: `github_jobs` to [feeds.jobs](submodules/jobs/README.md) and `hackathons` to [feeds.hackathons](submodules/hackathons/README.md). When the org has the module or the kind's sub-module off, those feeds are hidden and do not run. The presets are the `FEEDS` of the sub-modules the org has on. Each post goes through the alerts send path (`modules/alerts/delivery.py`), which logs it in `deliveries` and updates the destination's last result. Other org events go to the same destinations.
+Posts new job listings and hackathons to Discord. Each feed reads one source on a schedule and posts only new items to its alert destination.
+
+| Kind | Source | Sub-module |
+| --- | --- | --- |
+| `github_jobs` | job table of a GitHub README | [feeds.jobs](submodules/jobs/README.md) |
+| `hackathons` | Hack Club, Euro-Hackathons, Hackalist | [feeds.hackathons](submodules/hackathons/README.md) |
+
+A kind whose sub-module is off is hidden and does not run. Posts go through `modules/alerts/delivery.py`.
 
 ## Files
 

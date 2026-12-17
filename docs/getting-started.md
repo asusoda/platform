@@ -82,7 +82,19 @@ To run one test file: `uv run pytest tests/contract/test_godfather.py -v`. The t
 
 ## Run it on one RunPod pod
 
-`deploy/runpod/start.sh` runs Platform on one CPU pod with no Docker. It starts the API on port 8000, the dashboard on 5000 and the MCP server on 8001. With `RUN_BROWSER=true` and `RUN_SEARCH=true` it also runs the shared browser (a Playwright server, for pages that need JavaScript and the ASU sign-in) and SearXNG (web search) on `127.0.0.1`, so live queries work as on a Docker server. Both are off by default. If `BOT_TOKEN` is set, it also starts the bot. Set `RUN_BOT=false` to use the token of a bot that runs elsewhere, such as an agent bot: the API then uses the token only for Discord's REST API, and the bot commands, LeetCode posts and games do not run. Do not run two bot processes with one token. The script also runs the job worker and Postgres 16 with pgvector, as a process on `127.0.0.1:5432` with its data in `/workspace/postgres/16`.
+`deploy/runpod/start.sh` runs Platform on one CPU pod with no Docker:
+
+| Process | Port | When |
+| --- | --- | --- |
+| API | 8000 | always |
+| dashboard | 5000 | always |
+| MCP server | 8001 | always |
+| worker, Postgres 16 + pgvector | 5432 (`/workspace/postgres/16`) | always |
+| bot | | `BOT_TOKEN` set and `RUN_BOT` not `false` |
+| shared browser | local | `RUN_BROWSER=true` |
+| SearXNG | local | `RUN_SEARCH=true` |
+
+`RUN_BOT=false` lets another process own the bot token. Never run two bots on one token.
 
 At each start the script gets the head of `PLATFORM_BRANCH`. A pod restart thus deploys the branch.
 
@@ -111,7 +123,7 @@ Caution: keep `/workspace/data/keys.env`. It holds `SECRET_KEY`, `SECRETS_KEY` a
 
 At each start the script writes a `pg_dump` to `/workspace/backups` before the migrations, and one more every `PG_BACKUP_HOURS` (default 24). It keeps the last `PG_BACKUP_KEEP` (default 14). A SIGTERM stops the services, then Postgres.
 
-A pod that ran on SQLite has `/workspace/data/user.db`. At the first start on Postgres, the script copies it with `deploy/copy_sqlite_to_postgres.py` and writes the marker `/workspace/data/user.db.copied`, so it copies only once. The copy needs the SQLite file at the same Alembic revision as the new code. If the copy fails, the start stops and the log shows why. See [Move a SQLite server to Postgres](./operations.md#move-a-sqlite-server-to-postgres).
+A pod with `/workspace/data/user.db` copies it to Postgres once on first start (marker `user.db.copied`). It needs the same Alembic revision. A failed copy stops the start. See [Move a SQLite server to Postgres](./operations.md#move-a-sqlite-server-to-postgres).
 
 1. Create a network volume and mount it at `/workspace`.
 2. Create a pod from the image `nikolaik/python-nodejs:python3.12-nodejs26` with the ports `8000/http`, `5000/http` and `8001/http`.

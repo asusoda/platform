@@ -3,49 +3,56 @@ title: Concepts
 description: Organizations, features, shared content, apps, limits, access, tokens and jobs.
 ---
 
+<Mermaid chart={"flowchart LR\n  org[\"Organization<br/>(a Discord server)\"] -->|\"turns on\"| f[\"Features<br/>points, knowledge, uptime...\"]\n  org -->|\"subscribes\"| s[\"Shared content<br/>knowledge.asu, feeds.jobs\"]\n  org -->|\"deploys\"| a[\"Apps<br/>own container or pod\"]\n  org -->|\"connects\"| i[\"Integrations<br/>own keys\"]\n  a -->|\"plat_ token, MCP\"| p[\"Platform\"]\n  f --> p"} />
+
 ## Organizations
 
-An organization is one Discord server. Almost every route is under the organization's prefix, for example `/api/compute/robotics/pods`. Members are the people in the server. Officers hold the officer role the organization configured. Superadmins manage every organization on the deployment.
+An organization is one Discord server. Almost every route sits under its prefix, like `/api/compute/robotics/pods`.
+
+| Role | Who |
+| --- | --- |
+| Member | anyone in the server |
+| Officer | holds the org's officer role |
+| Superadmin | manages every org on the deployment |
 
 ## Features
 
-A feature is something Platform does for an organization, such as Points, Knowledge or Uptime. In the code, a feature is a module under `modules/`. Each feature is in one category: Core, Members, AI, Automations, Discord or Compute. Some features have parts with their own switch, such as the Store of Points. A part is on only while its feature is on.
+A feature is a module under `modules/` (Points, Knowledge, Uptime). Categories: Core, Members, AI, Automations, Discord, Compute.
 
-Core features, such as sign-in, Alerts and the MCP server, are always on. The others switch on or off for each organization on the Features tab of Explore. A new organization starts with each of them off. A feature that is off returns 404 for that organization, and the dashboard hides it. A feature keeps its logic in a Flask-free `service.py` that the REST API, the MCP server, jobs and the bot all use.
+- Core (sign-in, Alerts, MCP) is always on. The rest switch per org on Explore and start off.
+- A feature that is off returns 404 and is hidden.
+- Some features have parts with their own switch (Points has Store). A part needs its feature on.
+- Logic lives in a Flask-free `service.py` that the API, MCP, jobs and bot share.
 
 ## Shared content
 
-Shared content is made once for every organization, such as ASU's campus pages or the job and hackathon feeds. In the code, each one is a shared sub-module of the feature that reads it, such as `knowledge.asu` or `feeds.jobs`. An organization turns it on in the feature on Explore, or subscribes on the Shared tab: Knowledge searches the pages, and Feeds offers the feeds. The deployment crawls the pages once for every organization that has it on.
+Content made once for every org, like ASU campus pages or the job feeds. In code it is a shared sub-module (`knowledge.asu`, `feeds.jobs`). Turn it on in the feature, or subscribe on Explore, Shared.
 
 ## Shared or isolated
 
 | | Isolated | Shared |
 | --- | --- | --- |
-| Owner | One organization | The deployment |
-| Examples | Its points, documents, pods, apps, monitors | Shared content, the Discord bot, the MCP server, the embedder |
-| Counts against the organization's limits | Yes | Only its use, such as embeddings a day. Shared content does not count |
+| Owner | one org | the deployment |
+| Examples | points, documents, pods, apps, monitors | shared content, the bot, the MCP server, the embedder |
+| Counts against org limits | yes | only its use (like embeddings a day) |
 
 ## Apps
 
-An app is a program in its own container or pod, never a Platform process, such as an org's own Discord agent or a password vault. The Hosting page, in the Apps section of the dashboard, deploys the organization's apps, from a manifest or a template, and rolls them back. An app runs on RunPod with the organization's own key, or on This server as a capped container that the deployment provides. A shared app, such as the vault, runs once for the whole deployment: an organization subscribes on the Shared tab of Explore and gets its own space in it. Uptime watches any address, also one that Platform does not run. An app reaches Platform over MCP with a token of its organization.
+An app is a program in its own container or pod, never a Platform process. Deploy it on Hosting from a manifest or template, on RunPod (org's key) or This server (capped container). Shared apps like the vault run once and orgs subscribe. Apps call Platform over MCP with their org's token.
 
 ## Limits
 
-All organizations share the same processes and database. Each feature declares limits, such as knowledge sources, pods or tool calls a minute. Each limit says who pays: the organization's own data, or its use of a shared service. Each container also has a memory and CPU cap. The superadmins see each organization's use and the server's health, and set the limits of each organization. See [Limits](/docs/codebase/limits).
+Every feature declares limits (sources, pods, tool calls a minute) and who pays. Containers also have memory and CPU caps. Superadmins set each org's limits. See [Limits](/docs/codebase/limits).
 
 ## Access
 
-People sign in with Discord. Every organization route checks whether the caller is a member, an officer or a superadmin before it runs. Changes made by officers and tokens are written to the audit log.
-
-Programs use machine tokens instead of a login. A token starts with `plat_`, is stored only as a hash, belongs to one organization, and carries scopes such as `knowledge:read` or `godfather:connect`. Agents, deploy pipelines and the godfather CLI each hold one.
-
-## Secrets
-
-Per-organization credentials (a RunPod key, a Google service account, OAuth grants) are encrypted with `SECRETS_KEY` and stored in the database. They are never returned by the API.
+- People sign in with Discord. Every org route checks member, officer or superadmin. Changes go to the audit log.
+- Programs use `plat_` machine tokens: hashed, one org each, with scopes like `knowledge:read`.
+- Org credentials are encrypted with `SECRETS_KEY` and never returned.
 
 ## Jobs
 
-Background work is declared with `@job` in each module's `jobs.py`. The worker process runs it from a Procrastinate queue in Postgres, with one queue for light jobs and one for heavy jobs such as crawls. Examples are the daily LeetCode post, crawls, pod session start and stop, and token cleanup.
+`@job` in a module's `jobs.py`. The worker runs them from a Procrastinate queue in Postgres (light and heavy queues). Examples: LeetCode post, crawls, pod sessions, token cleanup.
 
 ## Processes
 

@@ -1,6 +1,6 @@
 # godfather
 
-Runs GPU and CPU pods on an org's own hosting provider account that members connect to over SSH. Each pod keeps its `provider`, and calls go through `core/hosting/`. RunPod is the only provider Godfather uses: its pods need SSH. Officers create, share, start, stop and schedule pods and manage their files. Members get a short-lived SSH certificate from the Godfather CLI.
+GPU and CPU pods on the org's RunPod account that members SSH into. Officers create, share, schedule pods and manage files. Members get a short-lived SSH certificate from the Godfather CLI. Calls go through `core/hosting/`.
 
 Terminate also forgets a pod that was already deleted on RunPod, such as one deleted in the RunPod console.
 

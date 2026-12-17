@@ -2,9 +2,9 @@
 
 One folder for each module. Each folder has a `README.md` with its files and its surface: routes, jobs, tools and tables. [docs/writing-a-module.md](../docs/writing-a-module.md) gives the rules and the places to register a new module.
 
-`CATEGORIES` in `manifest.py` groups the modules below in the same sections as the Explore page and the sidebar of the dashboard. Each module is in one category. `CATALOG` in `manifest.py` gives the title, description and needs that the page shows for each module. A new org starts with every switch in the Org switch column off.
+`CATEGORIES` in `manifest.py` sets the Explore and sidebar sections. `CATALOG` sets each module's title, description and needs. New orgs start with every switch off.
 
-A module can have sub-modules: parts with their own switch, in `modules/<module>/submodules/<name>/`. Each sets `SUBMODULE` in its `__init__.py` (`core/submodules.py`), and `SUBMODULES` in `manifest.py` lists them. The switch key is `<module>.<name>`, and a sub-module is on only when its module is on too. A shared sub-module (`shared=True`), such as `knowledge.asu`, holds content made once for every org; its switch is the org's subscription row in `core/submodules.py`.
+Sub-modules live in `modules/<module>/submodules/<name>/`, set `SUBMODULE` in `__init__.py`, and are listed in `SUBMODULES`. Key `<module>.<name>`, on only while the module is on. A shared one (`shared=True`, like `knowledge.asu`) is content made once for every org.
 
 ```mermaid
 flowchart LR

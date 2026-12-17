@@ -1,6 +1,6 @@
 # superadmin
 
-Routes for the superadmins of the deployment (the Discord user ids in `SYS_ADMIN`, comma-separated), used by the superadmin space of the dashboard at `/admin`: list every org, add and remove orgs for Discord servers, set an org's officer role, list a server's roles, read the audit log and errors of all orgs, see the server's health and services, and set each org's limits.
+Routes for the deployment's superadmins (`SYS_ADMIN` Discord ids), behind the dashboard's `/admin`: orgs, officer roles, audit log and errors across orgs, server health and services, org limits.
 
 ## Files
 

@@ -1,6 +1,6 @@
 # Hosting apps
 
-Deploys an org's own apps (a Discord bot, an agent, a site) to a hosting provider. Hosting is a layer in `hosting/`, next to `modules/`, with the switch `hosting`. Its limit keys keep the `runpod.` prefix. An officer registers the app's manifest one time. Then the app's CI deploys each new image tag with a token that can do nothing else. There are two providers:
+Deploys an org's own apps (bot, agent, site). Hosting is a layer in `hosting/` with switch `hosting` (limit keys keep the `runpod.` prefix). An officer registers the manifest once, then the app's CI deploys each tag with a deploy-only token. Two providers:
 
 | Provider | Runs an app as | Who pays | Limits |
 | --- | --- | --- | --- |
@@ -65,7 +65,7 @@ With a repo, a change to the pod's env, ports or disk is a pull request to the a
 
 `PUT /<name>` with `"pod_id"` adopts a RunPod pod that already runs the app. The org's RunPod key must find the pod. The next deploy changes that pod's image instead of creating a new pod.
 
-The first deploy also adopts a pod on its own, so a retry never makes a second pod. It looks for a pod named `<org>-<app>` (on This server, the app's container) that is not terminated and that no other app or Godfather pod has. It looks before it creates the pod, and again when the create call times out or the provider answers 5xx. It changes the pod it finds to the new image and keeps its id.
+A retry never makes a second pod. Before creating, and after a timeout or 5xx, the first deploy adopts a live, unclaimed pod named `<org>-<app>` and moves it to the new image.
 
 ```mermaid
 flowchart LR
@@ -124,7 +124,10 @@ The server reaches the database as `db:5432` and Redis as `redis:6379`. Deploy t
 
 ## Shared apps
 
-A shared app is an app that the deployment owns on This server and every org uses, such as the vault. It is an app with no org: the superadmin registers, deploys, rolls back and sets its secrets on the Shared apps page of the superadmin space (`/admin/shared-apps`, `/api/superadmin/shared-apps`). Its container is `shared-<name>`, on the network `shared-apps`, and the runner checks it against the `shared` section of its policy. Its secrets are deployment secrets named `shared_<app>_<key>`. A dash in the app name is written as two underscores, so one app's secret cannot match another's. Name the secret in `secret_env`.
+A shared app (like the vault) has no org. The superadmin manages it at `/admin/shared-apps`.
+
+- Container `shared-<name>` on network `shared-apps`, checked against the runner policy's `shared` section.
+- Secrets are `shared_<app>_<key>` (a dash in the name becomes `__`). Reference them in `secret_env`.
 
 A shared app with no `access`, such as the embedding server, is the deployment's own: orgs do not see it or subscribe to it. An org subscribes on the Shared tab of Explore (`PUT /api/dashboard/<org>/shared-apps/<name>/subscription` with `{"emails": [...]}`). The manifest's `access` field says what a subscription does:
 
@@ -155,7 +158,16 @@ All routes are under `/api/apps`. They need a machine token, and the org is the 
 
 The `hosting.list` tool returns the same list as `GET /`.
 
-The first deploy creates the pod, named `<org>-<app>`. A later deploy changes its image, which restarts it: the container disk is erased and volumes stay. A new deploy replaces one that is still in progress. The `hosting.check_deployments` job runs each minute and queues `hosting.check_org_deployments` for each org with a deployment in progress, on the heavy queue. It marks a deployment healthy when its health path returns a status below 400, or failed after 15 minutes. There is no automatic rollback. The Uptime module checks the app: a new app gets a monitor when it is registered and Uptime is on, and a deleted app loses its monitors.
+```mermaid
+flowchart LR
+  D["deploy tag"] -->|first| C["create pod #lt;org#gt;-#lt;app#gt;"]
+  D -->|later| U["swap image<br/>container disk erased, volumes kept"]
+  C & U --> W["hosting.check_deployments<br/>every minute"]
+  W -->|"health < 400"| H(["healthy"])
+  W -->|"15 min"| F(["failed, no auto rollback"])
+```
+
+A new deploy replaces one in progress. With Uptime on, a registered app gets a monitor.
 
 ```mermaid
 sequenceDiagram

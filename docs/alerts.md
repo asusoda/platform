@@ -1,6 +1,6 @@
 # Alerts
 
-The Alerts module (`modules/alerts/`) sends a message to a channel when an event happens in an org. It is a Core module, so it is always on. Officers add destinations on the Alerts page. A destination is a Discord webhook with a name and the events it gets: its routes. Feeds post to a destination too.
+Alerts (`modules/alerts/`, Core) posts to Discord when something happens in an org. A destination is a named Discord webhook plus the events routed to it. Feeds post through it too.
 
 Each event also shows on the Activity page and in the bell, also when no destination gets it. The hourly limit applies only to messages to destinations.
 
@@ -38,7 +38,7 @@ The Alerts page has two cards. Destinations lists each destination with its stat
 | `leetcode.post_failed` | LeetCode post failures | `modules/bot/submodules/leetcode/daily.py` | The bot cannot post the org's daily question. Sent once a day; the post is tried again every 5 minutes |
 | `calendar.sync_failed` | Calendar sync failures | `modules/calendar/service.py` | A Notion to Google Calendar sync fails. The message names the Notion properties that are missing. See [Calendar](./modules/calendar.md) |
 
-The page lists and sends an event only when its module is on for the org. Pods need `godfather`, orders need `points.store`, monitors need `uptime` and calendar syncs need `calendar`. An event of a module that is off stays on the destination, so it is sent again when the module comes back. Uptime checks each Hosting app; `app.deployed` says only how a deploy ended.
+An event is listed and sent only while its module is on (pods: `godfather`, orders: `points.store`, monitors: `uptime`, syncs: `calendar`). Routes for an off module stay saved and resume when it comes back.
 
 ## Delivery
 
@@ -75,7 +75,7 @@ To add a kind, such as Slack, add a `Kind` to `KINDS` in `modules/alerts/deliver
 
    `emit()` takes an org id or an org prefix. It never raises.
 3. Add the event to the table on this page and to `alertEvents` in `dashboard/scripts/fixtures.ts`.
-4. Add the real action that sends it to `tests/contract/test_alerts_delivery.py`, which checks every declared event against a strict fake Discord. The `sent` fixture keeps each post and returns 400 for a body Discord would refuse. Reading it waits for the queued `events.deliver` jobs; `sent.wait()` does that alone.
+4. Add the action that sends it to `tests/contract/test_alerts_delivery.py`. It checks every event against a strict fake Discord (`sent` fixture, `sent.wait()` drains queued jobs).
 
 ## Routes
 

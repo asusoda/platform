@@ -1,6 +1,6 @@
 # Points
 
-Keeps the points that an org's members earn at events. Officers add members, give points by hand or from an attendance CSV, and read the leaderboard. The `points` switch turns the module on and off. Three sub-modules have their own switch and are on only while points is on: `points.leaderboard` (the leaderboard routes and tool), `points.checkins` (the attendance CSV) and `points.store` (the [store](./store.md)).
+Points members earn at events. Officers award by hand or by attendance CSV and read the leaderboard. Sub-modules (each needs `points` on): `points.leaderboard`, `points.checkins` (CSV), `points.store` ([store](./store.md)).
 
 ## In the dashboard
 
@@ -13,7 +13,7 @@ Totals change on every page that shows them (Points, the member drawer, Overview
 
 ## Attendance CSV
 
-Upload a CSV with an event name and the points for each person (a whole number). A background job reads it and adds the points in batches of 25 rows. The upload dialog shows the progress, then the counts and a table of the rows that failed, with the CSV row number and the email. Close the dialog and the Points page shows the progress while the import runs.
+Upload a CSV with an event name and whole-number points per person. A job imports it in batches of 25 and shows progress, counts and failed rows (row number, email).
 
 | Column | Use |
 | --- | --- |

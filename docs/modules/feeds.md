@@ -1,6 +1,6 @@
 # Feeds
 
-The Feeds module (`feeds`) posts listings to Discord channels: new internship and new grad roles from GitHub job lists, and upcoming hackathons. It is in the Automations category and starts off. Each feed reads one source on a schedule and posts the new items to one Discord destination of [Alerts](../alerts.md). Org events such as errors go through Alerts too.
+Feeds post new listings to Discord: internships and new grad roles from GitHub job lists, and hackathons. Each feed reads one source on a schedule and posts to one [Alerts](../alerts.md) destination. Off by default.
 
 ```mermaid
 flowchart LR
@@ -18,11 +18,19 @@ Each kind belongs to a sub-module of Feeds with its own switch: `github_jobs` to
 | `github_jobs` | `github_jobs.py` | The job table in a GitHub repo's README (Company, Role, Location, Application/Link, Date Posted), as in the internship and new grad lists | A hash of company, role, first location, and link with no tracking parameters |
 | `hackathons` | `hackathons.py` | Hack Club, Euro-Hackathons and Hackalist | The event name, in lowercase |
 
-The two sub-modules are [shared](./knowledge.md#shared-sub-modules) and give ready feeds: `internships` and `new-grad` in [feeds.jobs](../../modules/feeds/submodules/jobs/README.md), and `hackathons` in [feeds.hackathons](../../modules/feeds/submodules/hackathons/README.md). When the org turns one on, the Feeds module page on Explore lists its feeds. **Add** on a feed opens the page of its kind with the new feed form filled. A feed you make is your own. It counts against the org's `feeds.feeds` limit, default 20 (see [Limits](../limits.md)).
+Two [shared](./knowledge.md#shared-sub-modules) sub-modules give ready feeds: `internships` and `new-grad` ([feeds.jobs](../../modules/feeds/submodules/jobs/README.md)), `hackathons` ([feeds.hackathons](../../modules/feeds/submodules/hackathons/README.md)). **Add** on Explore opens a filled form. Each feed counts against `feeds.feeds` (default 20, [Limits](../limits.md)).
 
 Before 2026-10, the two kinds were the modules `job_webhook` and `hackathon_webhook`. Migration `a3c5e7f9b1d3` turned `feeds` on for each org that had either one on. Before 2026-11, the presets came from the `careers` shared content. Migration `c5e7a9b1d3f4` turned `feeds.jobs` and `feeds.hackathons` on for each org that subscribed to `careers` or had a feed of that kind.
 
-The first run of a feed records all current items and posts none. Thus a new feed does not post hundreds of old listings. Later runs post up to 25 new items, with half a second between posts. If a post fails, the item stays new and goes out on the next run. A run records an item before it posts it, so two runs at the same time do not post the same item. Each post goes through the Alerts send path: it is logged in `deliveries` and sets the destination's last result on the Alerts page.
+```mermaid
+flowchart LR
+  R["run"] --> F{"first run?"}
+  F -->|yes| M["mark all seen, post none"]
+  F -->|no| P["post up to 25 new items<br/>via Alerts, 0.5 s apart"]
+```
+
+- An item is recorded before posting, so parallel runs never double post.
+- A failed post stays new and retries next run.
 
 ## Dashboard
 
@@ -89,7 +97,7 @@ A hackathon feed fails only if all its sources fail. MLH and Devpost refuse auto
 
 ## Schedule
 
-The `feeds.run_due` job runs every 15 minutes. It runs each enabled feed whose `every_hours` has passed since its last run, if the Feeds module is on for the org. A failed run keeps its reason in `last_error`. Each run, scheduled or started with Run now, adds a row to `feed_runs`; Platform keeps the last 50 for each feed. The next run occurs at the next due time.
+`feeds.run_due` runs every 15 minutes and starts each enabled feed whose `every_hours` has passed. Failures keep `last_error`. `feed_runs` keeps the last 50 runs per feed.
 
 ## Move from a webhook script
 

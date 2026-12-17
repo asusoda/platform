@@ -1,6 +1,6 @@
 # Integrations
 
-An integration is an account or a service outside Platform, such as Notion or RunPod. An officer connects it one time on the Integrations tab of the dashboard Explore page. Then each module that needs it uses it. Each card shows whether the integration is connected, the modules that use it, a Test button and a link to its docs.
+An integration is an outside account or service, like Notion or RunPod. An officer connects it once on Explore, Integrations, and every module that needs it uses it.
 
 The page shows the cards in two groups:
 
@@ -23,7 +23,9 @@ The description of a card says what the officer connects, not what each module d
 | RunPod | `runpod_api_key` | none | Godfather, Hosting |
 | Web search (SearXNG) | `searxng_url`, [`searxng_engines`] | `SEARXNG_URL`, `SEARXNG_ENGINES` | ASU |
 
-The keys are org secrets, encrypted with `SECRETS_KEY`. The API never returns a secret key. It returns the value of a field that is not secret, such as a URL or a model name, so the form can show it. When an org saves its own keys, they replace the deployment default for that org as a whole: Platform never mixes an org URL with a deployment key. An org must set every required field. Discord is set only in `.env`, for every org.
+- Keys are org secrets encrypted with `SECRETS_KEY`. The API never returns a secret, only non-secret fields like URLs.
+- Org keys replace the deployment default as a whole. An org URL is never mixed with a deployment key.
+- Discord is `.env` only, for every org.
 
 This diagram shows how Platform saves and reads the keys.
 
@@ -39,9 +41,9 @@ flowchart LR
   module -->|"org_values returns None"| env[".env default"]
 ```
 
-A URL that an org saves must be http or https on a host with only public addresses. Platform checks this when the org saves the URL and again at each call, and does not follow redirects. Each call connects to an address that passed the check, so a second DNS answer cannot send it to the private network. A deployment default in `.env` can be on the private network, such as `http://firecrawl:3002`.
+An org URL must be http(s) on public addresses only, checked on save and on every call, no redirects, pinned to the checked address. Deployment defaults in `.env` may be private (`http://firecrawl:3002`).
 
-Search compares only vectors of the same embedding model. An org with its own model searches its own vectors, and the vectors of public sources only if the publisher used the same model. Text search still covers every source. On Postgres the vector column holds 1024 numbers, so the model must return 1024. Test says so when it does not.
+Vectors only compare within one model. An org with its own model searches its own vectors (and public ones of the same model). Text search covers everything. The model must return 1024 dimensions, and Test checks this.
 
 A card has one of three states:
 
@@ -109,7 +111,7 @@ Error text, logs and issues are written by people outside the org. Treat them as
 
 ### Sign in with a service
 
-Some MCP servers take no API key. The officer signs in with the service, and the agent acts as that person. On the Integrations tab of Explore, click **Sign in with Notion** or **Sign in with Google**. **Sign out** removes the saved sign-in. Platform keeps the sign-in as the org secret `oauth_<key>` and refreshes it before it expires.
+Some MCP servers use sign-in instead of a key. Click **Sign in with Notion** or **Sign in with Google** on Explore, Integrations. The agent then acts as that officer. Platform stores it as `oauth_<key>` and refreshes it.
 
 - The API must have a public URL in `ACCOUNTS_BASE_URL`. The service sends the browser back to `<ACCOUNTS_BASE_URL>/api/dashboard/integrations/oauth/callback`.
 - Notion: nothing to set up. Platform finds the sign-in URLs from the MCP server and registers itself as a client.
@@ -141,7 +143,11 @@ uv run playwright install --with-deps chromium
 
 Then restart the API and the MCP server. Tests do not need the browser: they use a fake one.
 
-To pass through another service's MCP server, add a `RemoteServer` in `modules/integrations/servers.py`: its URL, the headers that sign in with the org's keys and a read and a write scope. For a server that takes OAuth, register a `Service` in `modules/integrations/oauth.py` and use `_oauth_headers(<key>)`. To call a service's API, add a file in `modules/integrations/` with `@tool(..., integration="<key>", available=<check>)`, and import it in `modules/integrations/tools.py`.
+| To add | Do |
+| --- | --- |
+| a remote MCP server | `RemoteServer` in `modules/integrations/servers.py` (URL, auth headers, read and write scope) |
+| an OAuth MCP server | also a `Service` in `modules/integrations/oauth.py`, headers from `_oauth_headers(<key>)` |
+| direct API tools | a file in `modules/integrations/` with `@tool(..., integration="<key>")`, imported in `tools.py` |
 
 ## Routes
 

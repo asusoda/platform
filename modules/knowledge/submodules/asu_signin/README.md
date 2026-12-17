@@ -1,6 +1,6 @@
 # knowledge.asu_signin
 
-The ASU sign-in. An officer signs in to ASU once with a NetID, a password and Duo, on the ASU card of the Shared tab of Explore. Platform keeps only the browser cookies, as the org secret `asu_session`. Two live queries of [knowledge.asu](../asu/README.md) then read Sun Devil Central with it, like any other live query (`search` with a source, or `knowledge.query`):
+An officer signs in to ASU once (NetID, password, Duo) on Explore, Shared, ASU card. Platform keeps only the cookies (org secret `asu_session`). Two [knowledge.asu](../asu/README.md) live queries then read Sun Devil Central:
 
 | Query | Parameters | Reads |
 | --- | --- | --- |
@@ -24,4 +24,6 @@ The ASU sign-in. An officer signs in to ASU once with a NetID, a password and Du
 - Routes: `GET`, `POST` and `DELETE /api/dashboard/<org>/submodules/asu/signin` in `modules/dashboard/api.py`. Sign-out works with the switch off, so the saved session can go.
 - Secret: `asu_session`. Event: `asu.session_expired`.
 
-Playwright is an optional extra: `uv sync --extra browser`. The API image has it. With `BROWSER_URL` set, the sign-in uses the shared browser ([operations](../../../../docs/operations.md#run-the-shared-browser)). Its requests go through the guard of `core/browser.py`, which loads public addresses only and closes WebSockets. Without `BROWSER_URL`, run `uv run playwright install --with-deps chromium` on the machine. Without the package, the card says so and the two queries refuse. Their results are never added to knowledge. See [docs/integrations.md](../../../../docs/integrations.md#sign-in-to-asu).
+- Needs Playwright (`uv sync --extra browser`, in the API image). Uses the [shared browser](../../../../docs/operations.md#run-the-shared-browser) when `BROWSER_URL` is set, else a local Chromium.
+- `core/browser.py` allows public addresses only.
+- Results are never added to knowledge. See [docs/integrations.md](../../../../docs/integrations.md#sign-in-to-asu).

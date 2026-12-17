@@ -1,6 +1,6 @@
 # integrations
 
-Gives agents the tools of the services an org connects on the Integrations tab of Explore, through the same token and MCP server as the Platform tools. Platform passes a call to the service's own MCP server, with an API key (GitHub, RunPod) or as an officer who signed in (Notion, Google). It also calls some APIs itself with the org's keys (Google, Notion). The agent never gets the keys.
+Gives agents the tools of services an org connects, through the same token and MCP server. Calls pass through to the service's MCP server with an API key (GitHub, RunPod) or an officer's sign-in (Notion, Google), or call the API directly. The agent never sees the keys.
 
 ## Files
 

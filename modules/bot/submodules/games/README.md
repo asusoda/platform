@@ -34,7 +34,7 @@ flowchart LR
   ready -->|"get_guild, get_channel, get_role, fetch_message"| session
 ```
 
-`active_game.game_data` is `JeopardyGame.to_json()`. `helper_data` holds the ids of the category, stage, team roles, voice channels, announcement and scoreboard channels, the sign-up, scoreboard, gameboard and question posts, the players and teams, and the date and time. After a restart, `GameCog.on_ready` builds each session from its row. A channel, role, message or member that is gone is dropped and logged (`game restore dropped missing Discord objects`). The sign-up listener of `HelperCog` and the buzz-in buttons of open questions come back too. A row whose server the bot is not in is kept and skipped.
+`active_game.game_data` is `JeopardyGame.to_json()`. `helper_data` holds the Discord ids the game uses (channels, roles, posts, players, teams). After a restart `GameCog.on_ready` rebuilds each session, drops and logs Discord objects that are gone, and restores the sign-up listener and buzz-in buttons.
 
 ## Known gaps
 
