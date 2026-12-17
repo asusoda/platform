@@ -87,23 +87,23 @@ def text(x, y, body, theme, size=12, anchor="start", color="muted", weight=400):
     )
 
 
-def frame(theme, title, body, height=HEIGHT):
+def frame(theme, title, body, height=HEIGHT, width=WIDTH):
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" height="{height}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
         f'font-family=\'{FONT}\' role="img" aria-label="{escape(title)}">'
         f"<title>{escape(title)}</title>"
-        f'<rect width="{WIDTH}" height="{height}" rx="8" fill="{theme["surface"]}"/>' + "".join(body) + "</svg>\n"
+        f'<rect width="{width}" height="{height}" rx="8" fill="{theme["surface"]}"/>' + "".join(body) + "</svg>\n"
     )
 
 
 def scaling_chart(theme, title, note, users, points, labelled, ticks):
-    """p95 response time against people browsing at once, both on log scales, with reference lines at 100 ms and 1 s.
+    """p95 latency against concurrent users, both on log scales, with reference lines at 100 ms and 1 s.
 
     points: {people: (median, min, max)} in ms. labelled: {people: (text-anchor, dx, dy)} for the values written next to
     their point.
     ticks: the loads named on the x axis.
     """
-    width, height = WIDTH, 340
+    width, height = 760, 340
     left, right, top, bottom = 80, 40, 64, 48
     plot_w, plot_h = width - left - right, height - top - bottom
     low = 10 ** math.floor(math.log10(min(lo for _, lo, _ in points.values())))
@@ -119,7 +119,7 @@ def scaling_chart(theme, title, note, users, points, labelled, ticks):
 
     body = [text(24, 28, title, theme, size=15, color="ink", weight=600)]
     body.append(text(24, 46, note, theme, size=12))
-    references = {100: "feels instant, 100 ms", 1000: "1 second"}
+    references = {100: "100 ms", 1000: "1 s"}
     value = low
     while value <= high:
         if value not in references:
@@ -127,7 +127,8 @@ def scaling_chart(theme, title, note, users, points, labelled, ticks):
                 f'<line x1="{left}" x2="{left + plot_w}" y1="{y(value):.1f}" y2="{y(value):.1f}" '
                 f'stroke="{theme["axis"] if value == low else theme["grid"]}" stroke-width="1"/>'
             )
-        body.append(text(left - 8, y(value) + 4, rounded(value), theme, size=11, anchor="end"))
+        if value not in references:  # the reference lines carry their own labels
+            body.append(text(left - 8, y(value) + 4, rounded(value), theme, size=11, anchor="end"))
         value *= 10
     for ms, label in references.items():
         if low < ms < high:
@@ -138,10 +139,10 @@ def scaling_chart(theme, title, note, users, points, labelled, ticks):
             body.append(text(left + 6, y(ms) - 6, label, theme, size=11))
     for count in ticks:
         body.append(text(x(count), top + plot_h + 18, f"{count:,}", theme, size=11, anchor="middle"))
-    body.append(text(left + plot_w / 2, top + plot_h + 38, "people browsing at once", theme, anchor="middle"))
+    body.append(text(left + plot_w / 2, top + plot_h + 38, "concurrent users", theme, anchor="middle"))
     body.append(
         f'<text transform="translate(16 {top + plot_h / 2:.1f}) rotate(-90)" font-size="12" text-anchor="middle" '
-        f'fill="{theme["muted"]}">p95 response time</text>'
+        f'fill="{theme["muted"]}">p95 latency</text>'
     )
     color = theme["series"][0]
     path = " ".join(f"{'M' if i == 0 else 'L'}{x(c):.1f},{y(points[c][0]):.1f}" for i, c in enumerate(users))
@@ -160,7 +161,7 @@ def scaling_chart(theme, title, note, users, points, labelled, ticks):
     for count, (anchor, dx, dy) in labelled.items():  # placed by hand so that no label sits on a line
         median = points[count][0]
         body.append(text(x(count) + dx, y(median) + dy, rounded(median), theme, color="ink", weight=600, anchor=anchor))
-    return frame(theme, title, body, height)
+    return frame(theme, title, body, height, width)
 
 
 def bar_chart(theme, title, unit, bars, label_width=170):
@@ -203,12 +204,11 @@ def scaling():
     p95 = load_rows(path, "p95_ms")
     people = sorted(c for _, _, c in p95)
     points = {c: p95["cache", "mixed_90_10", c] for c in people}
-    limit = max(c for c in people if points[c][0] < 1000)  # the most people before the p95 passes a second
-    bound = next(ms for ms in (50, 100, 150, 200, 250, 300, 400, 500, 750, 1000) if points[limit][0] < ms)
+    limit = max(c for c in people if points[c][0] < 1000)  # the most users before the p95 passes a second
     return lambda theme: scaling_chart(
         theme,
-        f"{limit:,} people browsing at once: 95% of requests under {rounded(bound)}",
-        "Each person sends about one request every 10 s. One server, median of 3 runs.",
+        "p95 latency vs. concurrent users",
+        "Single server (gunicorn, 1 worker \u00d7 8 threads), 90% reads / 10% writes, 10 s mean think time, median of 3 runs.",
         people,
         points,
         {

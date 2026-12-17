@@ -1,7 +1,7 @@
 # Results
 
 Measured on 2026-12-16 at main `e1094af`, with two exceptions. "Cache after a write (#647)" compares main `a144666`
-with the same code minus the cache change of #647. "People browsing at once" and "Clients with no wait" were measured
+with the same code minus the cache change of #647. "Concurrent users" and "Clients with no wait" were measured
 on 2026-12-17 with the app code of main `0fbc026`. All data is synthetic. Nothing here ran against a live deployment.
 
 Test machine: one compute node of a shared Slurm cluster, AMD EPYC 7713, with the cores and memory of each job
@@ -61,7 +61,7 @@ What the numbers show:
   commit every write dropped the cached reads of every org. See "Cache after a write (#647)" below.
 - No request failed in any run.
 
-## People browsing at once
+## Concurrent users
 
 The app as shipped at main `0fbc026`, with the response cache and with #647's org-scoped cache drops. The run used
 branch commit `20bcb05`, which changes only `benchmarks/`: it adds `--think` to `drive.py`. Scenario `mixed_90_10`.
@@ -218,6 +218,6 @@ and 80.1 (80.1-84.9) req/s for one client, before and after. Raw output:
 
 | Chart | What it plots | From |
 | --- | --- | --- |
-| `scaling` | p95 ms of `mixed_90_10` by people browsing at once, both on log scales, with lines at 100 ms and 1 s | `load-people` |
+| `scaling` | p95 ms of `mixed_90_10` by concurrent users, both on log scales, with lines at 100 ms and 1 s | `load-people` |
 | `migration` | Copy wall time by rows, and whether all 4 checksum runs matched | `migration-*` |
 | `agent-cost` | Estimated tokens (bytes / 4) of the layered and the flat tool list | `surface-main` |

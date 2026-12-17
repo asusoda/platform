@@ -115,15 +115,11 @@ export default function HomePage() {
       </Section>
       <Section
         eyebrow="Performance"
-        title="How one server holds up as more people use it."
-        text="Load test, synthetic data, 1 gunicorn worker. Medians of 3 runs."
+        title="Latency under load."
+        text="Load test on synthetic data, median of 3 runs."
       >
         <figure className="mx-auto max-w-3xl">
           <Chart name="scaling" alt={scalingAlt} />
-          <figcaption className="mt-3 text-sm text-fd-muted-foreground">
-            Each person sends a request about every 10 s. One server handles about 70 requests a second, and no request
-            failed.
-          </figcaption>
         </figure>
         <Link href="/docs/project/performance" className="mt-8 inline-flex items-center gap-1 text-sm font-medium">
           All results
@@ -247,7 +243,7 @@ function Screenshot({
 }
 
 const scalingAlt =
-  'p95 response time against people browsing at once, log scales: 35 ms for 50 people, under 100 ms up to 200, 487 ms for 700, then 5.3 s for 800 and 9.6 s for 1,600';
+  'p95 latency vs. concurrent users, log scales: 35 ms at 50 users, 487 ms at 700, 9.6 s at 1,600';
 
 function Chart({ name, alt }: { name: string; alt: string }) {
   const props = { alt, width: 640, height: 340, loading: 'lazy' as const };
