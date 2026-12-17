@@ -10,7 +10,7 @@ import hashlib
 from collections.abc import Callable, Hashable
 from typing import Any
 
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, g, jsonify, request
 
 from core.cache import cache, publish
 from core.log import get_logger
@@ -48,13 +48,26 @@ def cached_json(key: tuple[Hashable, ...], ttl: float, build: Callable[[], Any])
     return conditional_json(body, etag)
 
 
+def write_touches_only_org(org_prefix: str) -> None:
+    """Mark this request's write as one that changes only org-scoped rows of org_prefix, such as its point entries.
+
+    After it succeeds, only that org's cached reads are dropped. Without the mark, a write drops every org's.
+    Call it only from a write that changes no row shared by several orgs, such as a user's name or email.
+    """
+    g.cache_scope = org_prefix
+
+
 def register_cache_invalidation(app: Flask) -> None:
-    """Drop every cached org read, here and in the other processes, after a successful API write."""
+    """Drop cached org reads, here and in the other processes, after a successful API write.
+
+    Every org's reads are dropped, unless the view called write_touches_only_org: then only that org's.
+    """
 
     @app.after_request
     def _invalidate(response):
         if request.method in WRITE_METHODS and response.status_code < 400 and request.path.startswith("/api/"):
-            dropped = publish("org")
+            scope = g.cache_scope if "cache_scope" in g else None
+            dropped = publish("org", scope) if scope else publish("org")
             if dropped:
                 logger.debug("cache invalidated entries=%s path=%s", dropped, request.path)
         return response

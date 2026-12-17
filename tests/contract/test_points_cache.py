@@ -118,7 +118,76 @@ def test_a_bad_message_drops_nothing(client, officer_headers, payload):
 def test_an_api_write_tells_the_other_processes(client, officer_headers, notices, remove_cache_check_points):
     body = {"user_identifier": MEMBER_EMAIL, "points": 1, "event": "Cache check", "awarded_by_officer": "officer"}
     assert client.post("/api/points/soda/assign_points", json=body, headers=officer_headers).status_code == 201
+    assert ("org", "soda") in notices
+
+
+LEADERBOARD = "/api/points/soda/leaderboard"
+OTHER_ORG_KEY = ("org", "ais", "points", "users")
+
+
+def _alice(client, officer_headers):
+    """Alice's total in each cached soda read: the member list, the entries and the leaderboard."""
+    users = client.get(USERS, headers=officer_headers).get_json()["users"]
+    entries = client.get(ENTRIES, headers=officer_headers).get_json()
+    board = client.get(LEADERBOARD, headers=officer_headers).get_json()
+    return (
+        next(u for u in users if u["email"] == MEMBER_EMAIL)["points"],
+        sum(e["points"] for e in entries if e.get("event") == "Cache check"),
+        next(e for e in board if e["identifier"] == MEMBER_EMAIL)["total_points"],
+    )
+
+
+def _assign(client, officer_headers, points):
+    body = {"user_identifier": MEMBER_EMAIL, "points": points, "event": "Cache check", "awarded_by_officer": "officer"}
+    response = client.post("/api/points/soda/assign_points", json=body, headers=officer_headers)
+    assert response.status_code == 201
+    return response.get_json()["points"]
+
+
+def _entry_id(client, officer_headers):
+    entries = client.get(ENTRIES, headers=officer_headers).get_json()
+    return next(e["id"] for e in entries if e.get("event") == "Cache check")
+
+
+WRITES = {
+    "assign": lambda client, headers: _assign(client, headers, 4),
+    "delete entry": lambda client, headers: client.delete(
+        f"/api/points/soda/entries/{_entry_id(client, headers)}", headers=headers
+    ),
+    "delete by event": lambda client, headers: client.delete(
+        "/api/points/soda/delete_points", json={"user_email": MEMBER_EMAIL, "event": "Cache check"}, headers=headers
+    ),
+}
+
+
+@pytest.mark.parametrize("write", list(WRITES))
+def test_a_points_write_refreshes_its_org_and_keeps_other_orgs_cached(
+    client, officer_headers, notices, remove_cache_check_points, write
+):
+    from core import cache
+
+    _assign(client, officer_headers, 4)
+    before = _alice(client, officer_headers)
+    cache.cache.set(OTHER_ORG_KEY, "other org's list", 60)
+    notices.clear()
+
+    WRITES[write](client, officer_headers)
+
+    change = 4 if write == "assign" else -4
+    after = _alice(client, officer_headers)
+    assert after == tuple(value + change for value in before), "a soda read was served stale"
+    assert notices == [("org", "soda")]
+    assert cache.cache.get(OTHER_ORG_KEY) == (True, "other org's list")
+
+
+def test_a_write_to_shared_rows_drops_every_orgs_cached_reads(client, officer_headers, notices):
+    from core import cache
+
+    cache.cache.set(OTHER_ORG_KEY, "other org's list", 60)
+    response = client.put(f"/api/points/soda/users/{MEMBER_EMAIL}", json={"name": "Alice"}, headers=officer_headers)
+    assert response.status_code < 400
     assert ("org",) in notices
+    assert cache.cache.get(OTHER_ORG_KEY) == (False, None)
 
 
 def test_the_csv_job_tells_the_other_processes(app, notices, remove_cache_check_points):
