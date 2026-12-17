@@ -6,7 +6,7 @@ The member and public routes (store sign-in, member profile, leaderboard) are in
 from flask import Blueprint, jsonify, request
 
 from core.db import db_connect
-from core.http.cached import cached_json, org_key
+from core.http.cached import cached_json, org_key, write_touches_only_org
 from core.http.responses import json_body
 from core.log import get_logger
 from modules.auth.access import awarded_by, is_org_officer
@@ -113,18 +113,21 @@ def get_import(db, org, import_id):
 def assign_points_to_org(db, org):
     """Add points to an active member found by email, uuid or username."""
     data = json_body()
+    write_touches_only_org(org.prefix)  # adds one point entry of this org
     return service.assign(db, org, data, awarded_by(data.get("awarded_by_officer"))), 201
 
 
 @officer_route(points_blueprint, "/delete_points", ["DELETE"])
 def delete_points_by_event(db, org):
     """Delete a member's first entry for an event in the org."""
+    write_touches_only_org(org.prefix)  # deletes one point entry of this org
     return service.delete_event_points(db, org.id, json_body())
 
 
 @officer_route(points_blueprint, "/entries/<int:entry_id>", ["DELETE"])
 def delete_entry(db, org, entry_id):
     """Delete one point entry of the org by its id. An entry of another org is not found."""
+    write_touches_only_org(org.prefix)  # deletes one point entry of this org
     return {"message": "Points deleted successfully", "deleted_points": service.delete_entry(db, org.id, entry_id)}
 
 

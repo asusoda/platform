@@ -10,7 +10,7 @@ from core.db import db_connect
 from core.http.cached import cached_json, org_key
 from core.http.request_log import bearer_token
 from core.log import get_logger
-from modules.auth.access import decide, discord_directory
+from modules.auth.access import decide, discord_directory, member_details_allowed
 from modules.auth.tokens import token_manager
 from modules.points import service
 from modules.points.api import ORG_NOT_FOUND, active_org, points_blueprint
@@ -50,12 +50,13 @@ def member_login(org_prefix):
     if not data:
         return jsonify({"error": "Request data is required"}), 400
 
-    # The caller proves the email with a Clerk session token for it
+    # The caller proves the email with a Clerk session token for it. Refused in report mode too:
+    # the route reads and changes the member's record.
     verified_email = _clerk_email()
     claimed_email = str(data.get("email") or "").strip().lower()
     if not verified_email or verified_email.lower() != claimed_email:
-        if decide("member_login_unverified", org=org_prefix):
-            return jsonify({"error": "Sign in to log in as this member"}), 403
+        decide("member_login_unverified", org=org_prefix)
+        return jsonify({"error": "Sign in to log in as this member"}), 403
 
     db = db_connect.SessionLocal()
     try:
@@ -101,25 +102,25 @@ def get_member_profile(org_prefix):
         db.close()
 
 
-def _leaderboard_show_email():
-    """(show_email, None), or (None, error response) when the Bearer token is expired or bad."""
+def _leaderboard_token_refusal():
+    """The error response when the Bearer token is expired or bad, else None. No token is fine."""
     token = bearer_token()
     if not token:
-        return False, None
+        return None
     try:
         if token_manager.is_token_valid(token) and not token_manager.is_token_expired(token):
-            return True, None
+            return None
         if token_manager.is_token_expired(token):
-            return None, (jsonify({"message": "Token is expired!"}), 403)
+            return jsonify({"message": "Token is expired!"}), 403
     except Exception:
-        return None, (jsonify({"message": "Token is invalid!"}), 401)
-    return False, None
+        return jsonify({"message": "Token is invalid!"}), 401
+    return None
 
 
 @points_blueprint.route("/<string:org_prefix>/leaderboard", methods=["GET"])
 def get_org_leaderboard(org_prefix):
-    """The org's leaderboard. A valid platform token shows emails; without one it shows uuids."""
-    show_email, refusal = _leaderboard_show_email()
+    """The org's leaderboard. Officers of the org see emails; anyone else sees uuids, also in report mode."""
+    refusal = _leaderboard_token_refusal()
     if refusal is not None:
         return refusal
 
@@ -128,10 +129,11 @@ def get_org_leaderboard(org_prefix):
         organization = active_org(db, org_prefix)
         if not organization:
             return jsonify({"error": ORG_NOT_FOUND}), 404
+        show_email = member_details_allowed(organization)
         return cached_json(
-            org_key(org_prefix, "points", "leaderboard", bool(show_email)),
+            org_key(org_prefix, "points", "leaderboard", show_email),
             LEADERBOARD_CACHE_TTL,
-            lambda: leaderboards.officer_leaderboard(db, organization, bool(show_email)),
+            lambda: leaderboards.officer_leaderboard(db, organization, show_email),
         )
     except Exception:
         logger.exception("leaderboard failed org=%s", org_prefix)

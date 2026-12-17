@@ -57,24 +57,46 @@ def test_login_sends_state_and_callback_returns_code(client, discord):
     assert client.post("/api/auth/exchange", json={"code": code}).status_code == 400
 
 
-def test_callback_with_wrong_state_is_refused(client, discord, enforce):
+@pytest.mark.parametrize("enforce_access", [True, False])
+def test_callback_with_wrong_or_missing_state_is_refused(client, discord, monkeypatch, enforce_access):
+    from core.config import config
+
+    monkeypatch.setattr(config, "ACCESS_ENFORCE", enforce_access)
     client.get("/api/auth/login")
-    response = client.get("/api/auth/callback?code=abc&state=forged")
-    assert "error" in _query(response)
+    for query in ("code=abc&state=forged", "code=abc"):
+        response = client.get(f"/api/auth/callback?{query}")
+        assert "error" in _query(response) and "code" not in _query(response)
+        with client.session_transaction() as session:
+            assert "token" not in session and "user" not in session
 
 
-def test_callback_with_wrong_state_only_logs_in_report_mode(client, discord):
-    client.get("/api/auth/login")
-    response = client.get("/api/auth/callback?code=abc&state=forged")
-    assert "code" in _query(response)
+@pytest.mark.parametrize("enforce_access", [True, False])
+def test_member_login_needs_matching_clerk_session(client, app, clerk_headers, monkeypatch, enforce_access):
+    from core.config import config
+    from core.db import db_connect
+    from modules.members.models import User
 
+    monkeypatch.setattr(config, "ACCESS_ENFORCE", enforce_access)
 
-def test_member_login_needs_matching_clerk_session(client, clerk_headers, enforce):
+    def bob():
+        with db_connect.SessionLocal() as db:
+            user = db.query(User).filter_by(email="bob@asu.edu").one()
+            return (user.name, user.student_id, user.major, user.discord_id)
+
+    before = bob()
     body = {"name": "Alice", "email": MEMBER_EMAIL, "asu_id": "1200000001"}
-    assert client.post("/api/points/soda/member_login", json=body).status_code == 403
-    other = {**body, "email": "bob@asu.edu"}
-    assert client.post("/api/points/soda/member_login", json=other, headers=clerk_headers).status_code == 403
+    other = {"name": "Mallory", "email": "bob@asu.edu", "asu_id": "1299999999", "major": "Changed"}
+    for json, headers in ((body, None), (other, None), (other, clerk_headers)):
+        response = client.post("/api/points/soda/member_login", json=json, headers=headers)
+        assert response.status_code == 403
+        assert response.get_json() == {"error": "Sign in to log in as this member"}
+        with client.session_transaction() as session:
+            assert "member_user_id" not in session and "member_org_id" not in session
+    assert bob() == before
+
     assert client.post("/api/points/soda/member_login", json=body, headers=clerk_headers).status_code == 200
+    with client.session_transaction() as session:
+        assert session["member_org_id"]
 
 
 def test_game_controls_need_an_officer(client, app, monkeypatch, officer_headers, enforce):

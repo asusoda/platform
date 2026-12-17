@@ -35,7 +35,7 @@ Calls `https://api.thesoda.io` (`VITE_API_URL`). Storefront and points calls sen
 | GET | /api/storefront/{org}/orders/{email} | src/lib/api.ts:134 | Clerk | orders-by-email |
 | POST | /api/storefront/{org}/checkout | src/lib/api.ts:147 | Clerk | checkout |
 | GET | /api/storefront/{org}/wallet/{email} | src/lib/api.ts:164 | Clerk | wallet |
-| POST | /api/points/{org}/member_login | src/lib/api.ts:172 | none | member-login |
+| POST | /api/points/{org}/member_login | src/lib/api.ts:172 | Clerk (required; the helper sends none today and nothing calls it) | member-login |
 
 ## Member fields
 

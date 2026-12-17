@@ -120,11 +120,11 @@ def callback():
     store_page = session.pop("store_login_page", None)
     store_url = f"{client_url}/{store_page if store_page in MEMBER_PAGES else 'store'}/{store_org}"
     if not expected_state or not secrets.compare_digest(expected_state, request.args.get("state", "")):
-        # A store login is new, so it refuses a wrong state in report mode too
+        # Refused in report mode too: /login and /store_login always store the state
+        decide("oauth_state_mismatch")
         if store_org:
             return redirect(f"{store_url}?error=Sign-in expired, please try again")
-        if decide("oauth_state_mismatch"):
-            return redirect(f"{client_url}/auth/?error=Login expired, please try again")
+        return redirect(f"{client_url}/auth/?error=Login expired, please try again")
 
     logger.info("Received authorization code, exchanging for token.")
     token_response = requests.post(

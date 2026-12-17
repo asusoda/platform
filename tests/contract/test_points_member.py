@@ -55,9 +55,9 @@ def test_member_login_refusals(client, clerk_headers, member_body, monkeypatch):
     def broken(token):
         raise RuntimeError("Clerk is down")
 
-    # In report mode a Clerk failure is logged and the login goes on
+    # When Clerk cannot check the token, the email is not verified: refused in both modes
     monkeypatch.setattr(clerk, "verify_clerk_token", broken)
-    assert client.post("/api/points/soda/member_login", json=member_body, headers=clerk_headers).status_code == 200
+    assert client.post("/api/points/soda/member_login", json=member_body, headers=clerk_headers).status_code == 403
 
 
 def test_member_login_reports_a_service_error(client, clerk_headers, member_body, monkeypatch):

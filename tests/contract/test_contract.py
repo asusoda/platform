@@ -39,7 +39,7 @@ CASES = [
         "website",
         "POST",
         "/api/points/soda/member_login",
-        None,
+        "clerk",
         {"name": "Alice", "email": MEMBER_EMAIL, "username": "alice", "asu_id": "1200000001"},
     ),
     ("member-profile", "dashboard", "GET", "/api/points/soda/member_profile", "member", None),
