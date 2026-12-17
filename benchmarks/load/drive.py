@@ -2,6 +2,10 @@
 
     uv run python benchmarks/load/drive.py --mix scenario.json --concurrency 32 --duration 20 --warmup 5 --procs 4
 
+With --think MIN MAX, each client is a person browsing: after each answer it waits a random time from MIN to MAX
+seconds before the next request, and it sends its first request at a random time in the first MAX seconds, so the
+people do not all start at once.
+
 scenario.json is a list of {"weight", "method", "url", "headers", "json"}; each request picks one by weight. The
 clients are spread over --procs processes (aiohttp, keep-alive). Latency is measured from send to the full body.
 Requests during the warm-up are not counted. Prints one JSON line: requests, rps, errors by status, p50/p95/p99/max ms.
@@ -17,7 +21,9 @@ import time
 import aiohttp
 
 
-async def client(session, mix, weights, until_warm, until_end, out, rnd):
+async def client(session, mix, weights, until_warm, until_end, out, rnd, think):
+    if think:
+        await asyncio.sleep(rnd.uniform(0, think[1]))
     while time.perf_counter() < until_end:
         r = rnd.choices(mix, weights)[0]
         t0 = time.perf_counter()
@@ -30,9 +36,11 @@ async def client(session, mix, weights, until_warm, until_end, out, rnd):
         t1 = time.perf_counter()
         if t0 >= until_warm and t1 <= until_end:
             out.append((t1 - t0, status))
+        if think:
+            await asyncio.sleep(min(rnd.uniform(*think), max(0.0, until_end - time.perf_counter())))
 
 
-async def run(mix, n, warmup, duration, seed):
+async def run(mix, n, warmup, duration, seed, think):
     weights = [m.get("weight", 1) for m in mix]
     start = time.perf_counter()
     until_warm, until_end = start + warmup, start + warmup + duration
@@ -40,14 +48,17 @@ async def run(mix, n, warmup, duration, seed):
     conn = aiohttp.TCPConnector(limit=0)
     async with aiohttp.ClientSession(connector=conn, timeout=aiohttp.ClientTimeout(total=120)) as s:
         await asyncio.gather(
-            *(client(s, mix, weights, until_warm, until_end, out, random.Random(seed * 1000 + i)) for i in range(n))  # nosec B311 - seeded load mix, not security
+            *(
+                client(s, mix, weights, until_warm, until_end, out, random.Random(seed * 1000 + i), think)  # nosec B311 - seeded load mix, not security
+                for i in range(n)
+            )
         )
     return out
 
 
 def worker(args):
-    mix, n, warmup, duration, seed = args
-    return asyncio.run(run(mix, n, warmup, duration, seed))
+    mix, n, warmup, duration, seed, think = args
+    return asyncio.run(run(mix, n, warmup, duration, seed, think))
 
 
 def pct(sorted_ms, q):
@@ -61,13 +72,16 @@ def main():
     p.add_argument("--duration", type=float, default=20)
     p.add_argument("--warmup", type=float, default=5)
     p.add_argument("--procs", type=int, default=4)
+    p.add_argument(
+        "--think", type=float, nargs=2, metavar=("MIN", "MAX"), help="seconds a person waits between requests"
+    )
     p.add_argument("--label", default="")
     a = p.parse_args()
     mix = json.load(open(a.mix))
     procs = min(a.procs, a.concurrency)
     split = [a.concurrency // procs + (1 if i < a.concurrency % procs else 0) for i in range(procs)]
     with mp.Pool(procs) as pool:
-        parts = pool.map(worker, [(mix, n, a.warmup, a.duration, i + 1) for i, n in enumerate(split)])
+        parts = pool.map(worker, [(mix, n, a.warmup, a.duration, i + 1, a.think) for i, n in enumerate(split)])
     samples = [s for part in parts for s in part]
     ok = sorted(1000 * t for t, st in samples if isinstance(st, int) and st < 400)
     errors: dict = {}
@@ -79,6 +93,7 @@ def main():
             {
                 "label": a.label,
                 "concurrency": a.concurrency,
+                "think_s": a.think,
                 "duration_s": a.duration,
                 "requests": len(samples),
                 "ok": len(ok),
