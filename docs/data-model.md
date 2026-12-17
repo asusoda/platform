@@ -130,11 +130,11 @@ The `godfather` tables keep the `compute_` names of the module's old name. The `
 
 `audit_log` has one row for each successful POST, PUT, PATCH or DELETE under `/api`, and one row for each job run. It keeps the route, org, caller, status and path. It never keeps request bodies or file contents. The `audit.prune` job removes rows older than `AUDIT_RETENTION_DAYS` (default 365).
 
-`error_groups` has one row for each distinct error. Errors with the same source, org, exception type and first frame in this repo add to one row: `count` goes up and `last_seen`, `message` and `stack` change. A resolved row opens again when its error happens again. The `error_log.prune` job removes rows not seen for `ERROR_RETENTION_DAYS` (default 90).
+`error_groups`: one row per distinct error (source, org, exception type, first repo frame). Repeats bump `count` and `last_seen`. Resolved rows reopen on repeat. Pruned after `ERROR_RETENTION_DAYS` (90).
 
-`webhooks` has one row for each alert destination of an org: a name, a kind (`discord`), the URL encrypted with `SECRETS_KEY` in `url_ciphertext`, a `url_hint` with no token in it, and the list of event keys it sends. `last_sent_at` and `last_error` keep the result of the last message. Migration `a1358e0da9ef` moved each org secret `error_webhook_url` to a webhook named Errors.
+`webhooks`: one row per alert destination (name, `discord`, encrypted `url_ciphertext`, token-free `url_hint`, event keys, `last_sent_at`, `last_error`).
 
-`deliveries` has one row for each message that Platform sent or tried to send for an org: the `source` (`event`, `feed`, `leetcode` or `test`), the `ref` (the event key, feed key or LeetCode scope), the title, the `status` (`sent` or `failed`) and the error. `destination_id` is null for a bot post or a feed's older webhook secret, and becomes null when the destination is deleted. A LeetCode row has the `channel_id` and `message_id` of the post. The `alerts.prune` job removes rows older than 30 days.
+`deliveries`: one row per message sent or tried (`source`, `ref`, title, `status`, error, and `channel_id`/`message_id` for LeetCode). Pruned after 30 days.
 
 Migration `a99eddf1ca19` renamed `alert_feeds`, `alert_posts` and `alert_runs` to `feeds`, `feed_posts` and `feed_runs`. It also added the calendar sync columns of `organizations`: `calendar_sync_cron` (null is the server default), `calendar_last_attempt_at`, `calendar_last_error` and `calendar_missing_properties`.
 

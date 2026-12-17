@@ -19,7 +19,17 @@ Keeps the org record (Discord server, URL prefix, officer role, config) and the 
 - Tools: `org.info`, `org.branding`, `org.settings`, `org.limits` (scope `org:read`); `modules.set` (confirm), `org.set_branding`, `org.update_settings` (scope `settings:write`); `access.secrets`, `access.set_secret` (confirm), `access.delete_secret` (confirm) (scope `secrets:manage`; values are never returned); `access.tokens`, `access.create_token` (confirm), `access.revoke_token` (confirm) (scope `tokens:manage`). `access.create_token` gives only scopes and limits that the calling token has, and an expiry no later than the expiry of the calling token. It returns the new value once. Tools marked confirm run only with `confirm=true`.
 - Tables: `organizations`.
 
-Config keys: `modules` (a module name set to false for each module that is off; a new org has an entry for each optional module, on only for `NEW_ORG_MODULES` in `modules/manifest.py`; `NEW_ORG_MODULES` is empty, so a new org starts with each optional module off; migration `c4d6e8f0a2b4` turns off the old compute and alerts modules and uptime for existing orgs that have no data for them; migration `d7f9b1c3e5a7` renames the `compute` switch and config key to `godfather`, puts `job_webhook` and `hackathon_webhook` in place of `alerts` (each on only if `alerts` was on and the org has a feed of that kind), removes the `mcp` switch, and renames the token scopes `compute:*` to `godfather:*` and `alerts:manage` to `feeds:manage`; migration `a3c5e7f9b1d3` merges `job_webhook` and `hackathon_webhook` into `feeds`, on when either was on), `branding` (`logo_url`, `accent_color` and `website_url`), `leetcode`, `dashboard`, `godfather` (pod settings).
+Config keys:
+
+| Key | Holds |
+| --- | --- |
+| `modules` | module and sub-module switches. New orgs start all off (`NEW_ORG_MODULES` is empty) |
+| `branding` | `logo_url`, `accent_color`, `website_url` |
+| `leetcode` | daily post settings |
+| `dashboard` | resolved notification ids |
+| `godfather` | pod settings |
+
+Old switch names were renamed by migrations `c4d6e8f0a2b4`, `d7f9b1c3e5a7` (`compute` to `godfather`, scopes `compute:*` to `godfather:*`) and `a3c5e7f9b1d3` (job and hackathon webhooks into `feeds`).
 
 ## Flow
 

@@ -2,8 +2,6 @@
 
 Platform has one frontend, `dashboard/`. Officers use it to see and control what each org runs. Members use its store pages, `/store/<org>`, and the Godfather member page, `/godfather/<org>`. SoDA serves it at admin.thesoda.io.
 
-This diagram shows the API routes that each part of the dashboard calls and the credential it sends.
-
 ```mermaid
 flowchart LR
   officer["dashboard/ officer pages"] -->|"platform token"| dash["/api/dashboard/#lt;org#gt;/..."]
@@ -17,39 +15,66 @@ flowchart LR
 
 `dashboard/` is a Vite and React app with Tailwind and TanStack Query. It calls the API and has no server code.
 
-The sidebar puts the pages in sections that follow the module categories on Explore: Members (Points, Store), AI (Knowledge), Automations (Job alerts, Hackathons, Calendar, Uptime), Discord (LeetCode), Compute (Godfather) and Apps (Hosting). Alerts, Tokens, Activity and Settings are at the bottom. Core modules have no section. A sidebar label is the short name of the page, without the category: Job alerts, not Job alert feeds.
+Sidebar sections follow the Explore categories: Members (Points, Store), AI (Knowledge), Automations (Job alerts, Hackathons, Calendar, Uptime), Discord (LeetCode), Compute (Godfather), Apps (Hosting). Alerts, Tokens, Activity and Settings sit at the bottom. Labels are short: Job alerts, not Job alert feeds.
 
-`dashboard/src/pages/registry.tsx` has one entry for each page, with its section, its module, one short line of description and its docs page. `PageHeader` reads the label, description and docs page of the current entry, so the header of a page always matches its sidebar item and links to its docs.
+- A module that is off hides its page. Opening it anyway links to Explore.
+- Old paths redirect:
 
-The sidebar hides the page of an optional module when the module is off for the org. A section with no pages has no header. If you open the page of a module that is off, the page links to Explore. Old paths open the new pages: `ci` opens Activity, CI runs; `notifications` opens Activity, Notifications; `modules` opens Explore; `integrations` opens the Integrations tab of Explore; `apps` opens Hosting; `compute` and `hosting?tab=pods` open Godfather; `mcp` opens Tokens; `webhooks` opens Alerts; `agents`, the path of a removed module, opens Explore.
+| Old | New |
+| --- | --- |
+| `ci`, `notifications` | Activity tabs |
+| `modules`, `agents` | Explore |
+| `integrations` | Explore, Integrations |
+| `apps` | Hosting |
+| `compute`, `hosting?tab=pods` | Godfather |
+| `mcp` | Tokens |
+| `webhooks` | Alerts |
 
-The sidebar collapses to a 56px rail of icons. To collapse or expand it, use the button at the left of the top bar, Ctrl+B (Cmd+B on a Mac) or `[`. The `[` key does nothing while you type in a field. The rail shows a tooltip with the page name on hover and on keyboard focus. The dashboard keeps the state in `localStorage` as `platform.sidebar`. On a phone, the sidebar is a menu that opens from the top bar.
+The sidebar collapses to a 56px icon rail with Ctrl+B, Cmd+B or `[`. State is in `localStorage` (`platform.sidebar`). On a phone it is a menu.
 
-The top bar above each page shows where the page is: Org / Section / Page. Each page starts with `PageHeader`: the title is the sidebar label of the page, one short line of description, a Docs link and the page actions on the right. The three come from the registry entry; a page passes its own title only when it shows one row, such as a knowledge source. A page does not explain itself in long text: it has at most one short line and links to its page in `docs/`. On a phone, the secondary header actions show only their icons.
+The top bar shows Org / Section / Page. Each page starts with `PageHeader`: title, one short line, a Docs link, actions. These come from the registry. No long explanations in the UI, link to `docs/` instead.
 
-The pages use the same parts from `dashboard/src/components/ui/`: `CardHeader` with a title and a count, `TabBar` with a search field or filters on the right (`action`), icon buttons for row actions, `TextButton` for a row title that opens its details or a small text action, `LinkButton` for a link that looks like a button, `Segmented` for a range or a preset choice, `EmptyState` with one short line and an optional `docs` link, `PageError` with Try again when the main request of a page fails, `BannerLink` for a line above the page that links to a fix, and `Dialog` for every form that adds or edits. A delete, stop, restart or discard asks in a confirm dialog before it runs. A list that can select rows uses `useSelection`, `Checkbox` and `SelectionBar` from `components/selection.tsx`: the row checkbox shows on hover, and the actions for the selected rows show in a bar at the bottom of the screen.
+Shared parts in `dashboard/src/components/ui/`:
+
+| Part | Use |
+| --- | --- |
+| `CardHeader` | title and count |
+| `TabBar` | tabs, search or filters on the right |
+| `TextButton`, `LinkButton` | row title or small action, link styled as a button |
+| `Segmented` | range or preset |
+| `EmptyState`, `PageError` | one short line, Try again |
+| `BannerLink` | a line that links to a fix |
+| `Dialog` | every add or edit form |
+| `useSelection`, `SelectionBar` | multi-select with a bottom action bar |
+
+Delete, stop, restart and discard always confirm first.
 
 Lists that can be long (knowledge sources, points members and events, knowledge runs, store orders) show 100 rows, or 50 runs, and a button that shows more. A search field filters with `useDeferredValue`, so typing does not wait for the list. The audit log rows use `content-visibility: auto`.
 
-The dashboard has one React Query client, made in `dashboard/src/lib/query-client.ts`. An answer is fresh for 30 seconds and stays in memory for 10 minutes after no page shows it, so a page opened again shows its data at once. A window focus does not refetch; pages with live data poll with `refetchInterval`. A list with a filter keeps the previous rows while the next ones load (`keepPreviousData`). The cache is in memory only, because answers hold member details; sign out clears it. A page entry in `registry.tsx` can have `prefetch`: the sidebar calls it on hover or keyboard focus, and the shell calls it when the page opens, so a gated page does not wait for its module check before it asks for its data. When requests fail together on an expired access token, they wait for one refresh.
+One React Query client (`dashboard/src/lib/query-client.ts`):
+
+- Fresh 30 seconds, kept 10 minutes. No refetch on focus. Live pages poll with `refetchInterval`.
+- Memory only (answers hold member details). Sign out clears it.
+- `prefetch` in `registry.tsx` runs on sidebar hover and on page open.
+- Requests that fail on an expired token share one refresh.
 
 | Page | Shows |
 | --- | --- |
 | Overview | A link to the open notifications in Activity, the main counts, CI, and the services, feeds and sessions of the modules that are on, recent changes and job runs |
-| Explore | Second in the sidebar. Three tabs with one search field. Features (modules): each module that is not Core, in category sections, with its icon, the title (a link to the module page), one line on what it does, a need that is not connected (a link to Integrations), and Add or Remove. Add is off until the needs are connected. Remove asks first, turns the module off and keeps its data. Modules that are always on show Included. Each feature card lists its sub-modules, each with its own switch, off while the module is off, and the feeds of the feeds sub-modules that are on (Add opens the new feed form). Shared (`?tab=shared`): Apps, the shared apps the org subscribes to (Subscribe or Invite sends the emails an invite, such as to the vault); and Content, the shared content (code name shared sub-modules) the org has on, with its parts; Subscribe turns the sub-module's switch on. The ASU card has the ASU sign-in when `knowledge.asu` and `knowledge.asu_signin` are on. The old values `?tab=modules` and `?tab=submodules` still open the Features and Shared tabs. Integrations (`?tab=integrations`): the accounts and services the org connects, with state, keys, Test and the modules that use each one. See [integrations.md](./integrations.md) and [Modules, shared content, apps and integrations](./architecture.md#modules-shared-content-apps-and-integrations) |
-| Explore module (`explore/<module>`) | One module from the `modules` catalog: its switch (off asks first), a link to its page, its Docs link, what it needs (Connect opens Integrations), its sub-modules with their switches and the feeds of the feeds sub-modules, the org's use of its limits, its tool group and whether tokens can call it, and its newest notifications. An empty section does not show. Jobs and events of a module need a new API route and are not on the page yet |
-| Points | Members ranked by points. A member opens the member drawer (`?member=`): the live total, the last 30 days and the entries by event, with Edit, Award and delete of one entry. Award points to a member by email, username or Discord user ID. Upload an event check-in CSV, with its progress and the rows that failed. Events grouped by name, with delete for all entries of an event. The lists ask again every 15 seconds |
-| Store | Products: add, edit (name, category, price in points, stock, image URL, description) and delete. Orders: the points each order holds, change the status, add a message to the member, delete. A cancel or a delete gives the points back |
-| Calendar | The Notion database and Google calendar settings, the sync schedule (server default, daily, every 6 hours, a cron or off), sync now, the last sync error and the missing Notion properties, create the Google calendar, and the upcoming events |
+| Explore | Three tabs, one search. Features: modules by category with Add or Remove (Remove keeps data) and sub-module switches. Shared (`?tab=shared`): shared apps and shared content to subscribe to. Integrations (`?tab=integrations`): connected services with Test. See [integrations.md](./integrations.md) |
+| Explore module (`explore/<module>`) | One module: switch, needs, sub-modules, limits use, tool group, newest notifications |
+| Points | Members by points. Member drawer (`?member=`) with history, Edit, Award. Award by email, username or Discord ID. Check-in CSV upload. Events with delete. Polls every 15 seconds |
+| Store | Products (add, edit, delete) and orders (status, message, delete). Cancel or delete refunds points |
+| Calendar | Notion and Google settings, sync schedule, sync now, last error, upcoming events |
 | LeetCode | The daily post settings: channel, role to ping and time, and the last daily posts with a link to each message (from `deliveries`). The slash commands are in [leetcode](modules/leetcode.md) |
-| Godfather | Pods that members connect to with the Godfather CLI, with their live status from their hosting provider: create, start, stop, restart, terminate, who can connect, sessions, files and pod settings. `godfather` module |
-| Alerts | Core. Destinations: the org's Discord webhooks, with add, edit, turn on or off, send test and delete; each shows its event count and the result of its last message. Routes: each event and feed, and the destinations it goes to, or Activity only. See [alerts.md](./alerts.md) |
-| Job alerts, Hackathons | The feeds of one kind (`github_jobs`, `hackathons`) of the Feeds module: create, pause, run now, delete, and the history of each feed: its last 50 runs with counts and errors, and its last 50 items. `job-alerts?new=<submodule>/<feed>` and `hackathons?new=<submodule>/<feed>` open the new feed form with a feed of a sub-module. `feeds` module. See [feeds](modules/feeds.md) |
-| Hosting | The org's bots, agents, sites and services on its hosting providers, grouped by kind, with the provider of each: RunPod or This server. Register app has a Provider select. A This server app shows its container, cap and ports in place of a pod. Templates creates an app from a template in `apps/`, then opens the deploy form. Register a manifest or repo, see the pod and deployments, deploy a tag with a dry-run preview, roll back, restart, stop or start, read the logs of a This server app, delete. `hosting` layer |
-| Knowledge | Sources filtered by domain: upload documents one at a time or in a batch, add, edit, pause and run crawls, delete sources, change the passage size and search settings, and test a search. Shared sub-modules are on the Knowledge module page of Explore. `knowledge` module |
-| Uptime | Monitors with state, uptime over 24 hours and 7 days, last latency and the last 30 checks. Add, edit, pause, check now and delete. `uptime` module |
-| Tokens | Machine tokens: create in a dialog and revoke. The MCP card shows how an agent connects: the public URL of the MCP server (or `/mcp` on port 8001 when there is none), the header `Authorization: Bearer plat_...`, and whether clients can connect with OAuth. A token's scopes set the tools the agent can call |
-| Activity | Six tabs. Timeline, the first: one list, newest first, of events, errors, changes, job and knowledge runs, posts (feed items, LeetCode posts, alert messages) and CI runs, with a kind filter and a module filter. The open problems show above it. The browser merges the newest rows of the lists below, so the timeline needs no route of its own; each row links to its detail tab or to the Discord message or CI run. Notifications: problems that need an officer (failed feed runs, failed deploys, knowledge sources that could not be fetched) and each webhook event of the org (errors, failed jobs, pods, deploys, store orders, new members), with no webhook needed. Errors: the org's errors from the error log, with the request or job, logger line, host, release and the stack trace, where Platform frames show apart from library frames. Changes: the org's audit log with pages. Knowledge runs: the last crawls and uploads with their errors. CI runs: the latest GitHub Actions runs for the repos the org lists. In Notifications and Errors, select rows to resolve, reopen or delete them together. Only events can be deleted; a problem goes away when its cause is fixed. The bell in the top bar shows the open count and the newest notifications. `/notifications` opens Activity |
+| Godfather | Member pods with live status: create, start, stop, restart, terminate, access, sessions, files, settings |
+| Alerts | Destinations (Discord webhooks, test, last result) and routes per event. See [alerts.md](./alerts.md) |
+| Job alerts, Hackathons | Feeds of one kind: create, pause, run now, delete, last 50 runs and items. `?new=<submodule>/<feed>` opens the form. See [feeds](modules/feeds.md) |
+| Hosting | Apps by kind on RunPod or This server. Register, templates from `apps/`, deploy with dry run, roll back, restart, logs, delete |
+| Knowledge | Sources by domain: upload, crawl, pause, delete, search settings, test search |
+| Uptime | Monitors: state, 24h and 7d uptime, last 30 checks. Add, edit, pause, check now |
+| Tokens | Machine tokens (create, revoke) and the MCP card: server URL, `Authorization: Bearer plat_...`, OAuth status |
+| Activity | Tabs: Timeline (everything, newest first, with filters), Notifications, Errors (with stack traces), Changes (audit log), Knowledge runs, CI runs. Bulk resolve, reopen or delete. The top bar bell shows the open count |
 | Settings | General, branding, org secrets, and the org's limits with what it uses |
 
 The dashboard uses these officer routes in `modules/dashboard/`:
@@ -72,26 +97,28 @@ The other pages use the routes of their modules: `/api/points`, `/api/storefront
 
 For private repos, connect GitHub on the Integrations tab of Explore with a read-only token that can read Actions.
 
-The Settings page has these sections: General (description), Branding, Secrets and Limits (read-only, grouped by who pays; see [Limits](./limits.md)). The calendar and LeetCode settings are on the Calendar and LeetCode pages. The old links `settings#calendar`, `settings#leetcode` and `settings#modules` open the Calendar, LeetCode and Explore pages. The officer role shows there read-only.
+Settings has General, Branding, Secrets and Limits ([Limits](./limits.md)). Old `settings#calendar`, `#leetcode` and `#modules` links redirect.
 
-Each org sets its logo, accent color and website on the Settings page. The sidebar links to the website. The accent color sets the `--accent` CSS variable. Only primary buttons and the org initial use it. `--accent-fg` is black or white, for contrast. With no branding, the dashboard is gray and shows the first letter of the org name.
+- Org branding (Settings): logo, website, accent color. `--accent` colors only primary buttons and the org initial.
+- Type and colors match `site/`: Geist, Geist Mono, fumadocs-ui grays (`dashboard/src/index.css`).
+- Light and dark follow the system. Transitions are 150 to 200 ms, off with reduced motion.
 
-The dashboard uses the same type and colors as `site/`: Geist, Geist Mono and the gray tokens of the fumadocs-ui theme. The tokens are in `dashboard/src/index.css`. Light and dark follow the system; the switch at the bottom of the sidebar sets one. Transitions last 150 to 200 ms. If the system asks for reduced motion, the dashboard does not animate.
+- Sign-in pages use `AuthFrame`. Docs links go to `VITE_SITE_URL` (default https://platform.ais-asu.com).
+- A resolved problem reopens when its message changes. Resolved ids live in `dashboard.resolved`. Events keep 30 days, newest 200.
 
-The sign-in page, the sign-in return and the org list use `AuthFrame`. It shows the Platform mark, the help links (Docs, GitHub, What is this?) and the org marks. The Docs and What is this? links, and the docs link of each page, go to https://platform.ais-asu.com. Set `VITE_SITE_URL` to use another deployment of `site/`.
-
-A resolved notification stays hidden while its problem has the same message. When the message changes, it is open again. A resolved event stays resolved. The resolved ids are in the org config key `dashboard.resolved`. The org keeps its events for 30 days, at most the newest 200, in the `notifications` table.
-
-The org marks (`OrgMarks` in `src/components/built-by.tsx`) show the orgs that build Platform as a row of round logos, one over the next. They show on the sign-in pages. The landing page of `site/` shows the same marks and, under the built-by line, the GitHub avatars of the repo's contributors (`site/components/contributors.tsx`, refreshed once a day). To add an org:
+`OrgMarks` (`src/components/built-by.tsx`) shows the builder orgs' logos on sign-in pages and the `site/` landing. The landing also shows contributor avatars (`site/components/contributors.tsx`). To add an org:
 
 1. Put a square SVG logo with a transparent background in `dashboard/public/orgs/` and in `site/public/orgs/`.
 2. Add one entry to `BUILT_BY` in `dashboard/src/lib/links.ts` and to `orgs` in `site/lib/orgs.ts`: the name, the short name, the website, the logo path and the fill of the disk. The fill is fixed, so the logo looks the same on light and dark pages.
 
 To check that long lists stay fast, run `npm run perf` in `dashboard/`. It answers the API from `largeFixtures()` in `scripts/fixtures.ts` (2,000 knowledge sources, 1,500 members, 600 orders, 1,000 audit log entries) and prints the time of each step and its long tasks.
 
-The landing page shows dashboard screenshots from `site/public/screenshots/`. After a UI change, run `npm run screenshots` in `dashboard/`. The script builds the dashboard, serves it with `vite preview` and answers each API call from `scripts/fixtures.ts`, a fictional org. It needs a Chromium for Playwright: run `npx playwright install chromium` once, or set `PLAYWRIGHT_CHROMIUM` to a Chromium binary.
+After a UI change, refresh the landing assets from `dashboard/`. Both use the fictional org in `scripts/fixtures.ts` and need Playwright Chromium (or `PLAYWRIGHT_CHROMIUM`).
 
-The hero of the landing page plays a demo video from `site/public/demo/`: `platform-demo.mp4`, `platform-demo.webm` and `poster.webp`. After a UI change, run `npm run demo-video` in `dashboard/`. The script builds the dashboard and uses the same fixtures. It clicks and types through each page with Playwright and takes a screenshot each time the page changes. Then it draws each frame (the window, the camera zoom, the pointer and the captions) and encodes the files with ffmpeg. It needs the same Chromium and `ffmpeg` with libx264, libvpx-vp9 and libwebp. A run takes about 15 minutes. To change the story or the captions, edit `story()` in `scripts/demo-video.ts`. `DEMO_FPS` sets the frame rate, and `DEMO_CRF` and `DEMO_VP9_CRF` set the quality of the MP4 and WebM files.
+| Command | Writes | Notes |
+| --- | --- | --- |
+| `npm run screenshots` | `site/public/screenshots/` | |
+| `npm run demo-video` | `site/public/demo/` (mp4, webm, poster) | needs ffmpeg with x264, vp9, webp. About 15 minutes. Story in `story()` of `scripts/demo-video.ts` |
 
 Officers sign in at `/api/auth/login?client=dashboard`. After Discord, the API sends them to `DASHBOARD_URL/auth/` with a one-time code.
 
@@ -111,11 +138,19 @@ To deploy the dashboard:
 2. Set `VITE_API_URL` to the API URL.
 3. Set `DASHBOARD_URL` on the API to the dashboard URL. The API adds it to CORS and uses it for the sign-in return.
 
-The `dashboard` image reads `VITE_API_URL` and `VITE_SITE_URL` from the container env, not at build time, so one image runs on each server. When the container starts, `deploy/frontend-config.mjs` writes them to `dist/config.js`. `index.html` loads that file before the bundle, and `src/lib/runtime-config.ts` reads it. `serve` sends it with `Cache-Control: no-store` (`deploy/dashboard-serve.json`), so a browser does not keep old values. If a setting is not in that file, the app uses the value from the build. `public/config.js` is empty, so `npm run dev` and a static site use the build values. If `VITE_API_URL` is empty, the container stops. After you change a setting in `.env`, recreate the container.
+One `dashboard` image runs on every server. `VITE_API_URL` and `VITE_SITE_URL` are read at container start:
+
+```mermaid
+flowchart LR
+  E[".env"] --> S["deploy/frontend-config.mjs"] --> C["dist/config.js<br/>no-store"] --> R["runtime-config.ts"]
+```
+
+- Missing keys fall back to build values (`npm run dev` uses those).
+- Empty `VITE_API_URL` stops the container. Recreate the container after changing `.env`.
 
 ### Code layout
 
-`dashboard/src/pages/registry.tsx` lists every org page: its path, sidebar label, description, docs page, icon, sidebar section, optional module and page component. `src/app.tsx` makes the routes from this list, and `src/components/shell.tsx` makes the sidebar from it. A small page is one file in `src/pages/`. A large page is a folder, such as `src/pages/knowledge/`: `index.tsx` exports the page, and each other file holds one part. `shared.tsx` in a page folder holds the parts that two or more files of that page use.
+`dashboard/src/pages/registry.tsx` lists every org page (path, label, description, docs, icon, section, module, component). `src/app.tsx` builds routes and `src/components/shell.tsx` builds the sidebar from it. A small page is one file. A large page is a folder with `index.tsx` and a `shared.tsx`.
 
 These files hold the parts that two or more pages use. Use them on a new page. Do not style a one-off control.
 

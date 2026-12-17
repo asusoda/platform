@@ -1,6 +1,13 @@
 # hosting
 
-Deploys an org's own apps to pods on a hosting provider: register an app's manifest, deploy a new image tag from the app's CI, and roll back. A deploy ends when the app's health path answers, or fails after 15 minutes. Uptime checks the apps after that. Each app keeps its `provider`, and calls go through `core/hosting/`: RunPod, where each org pays with its own key, or This server (`server`), capped containers on the deployment's server through the runner in `deploy/runner/`. `hosting/` is the apps layer: it sits next to `modules/`, not in it, because it runs the org's own apps, not Platform features. Its switch is `hosting`. The tables, the job name and the limit keys keep their `runpod` names.
+Deploys an org's own apps: register a manifest, deploy tags from CI, roll back. A deploy is healthy when its health path answers, or fails after 15 minutes.
+
+| Provider | Runs on | Pays |
+| --- | --- | --- |
+| RunPod | the org's pods | the org's key |
+| This server (`server`) | capped containers via `deploy/runner/` | the deployment |
+
+`hosting/` is a layer next to `modules/` (switch `hosting`). Tables, job and limit keys keep their old `runpod` names.
 
 ## Files
 

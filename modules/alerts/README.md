@@ -1,6 +1,6 @@
 # alerts
 
-Sends the org's events, such as a failed job or a site that is down, to its destinations. A destination is a Discord webhook with a name and the events it gets: its routes. Feeds post to a destination too. Alerts is a Core module, so it is always on. Activity saves each event as a notification, also when no destination gets it.
+Sends org events (a failed job, a site down) to Discord webhook destinations. Core, always on. Activity keeps every event as a notification even with no destination.
 
 ## Files
 

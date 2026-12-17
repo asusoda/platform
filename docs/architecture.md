@@ -66,7 +66,18 @@ Views get a database session from `officer_route`, `machine_route` or `member_vi
 
 A module is a folder in `modules/` with only the files it needs: `service.py` for the logic, `api.py` for the routes, `models.py`, `jobs.py` and `tools.py`. The REST routes, jobs, tools and the bot call the same `service.py` functions. [Writing a module](./writing-a-module.md) gives the rules and the places to register a module.
 
-Orgs turn the optional modules on and off. The list is `OPTIONAL_MODULES` in `modules/organizations/service.py`, and [modules/README.md](../modules/README.md) describes each one. The Core modules, `mcp` among them, are always on. When a module is off for an org, its routes return 404 for the org (`module=` on `officer_route`, `machine_route` or the `Mount`), its tools are not listed, and its jobs skip the org. With `integrations` off, the org has no tools of connected services. If `bot.games` is off for each org of an officer, the `/api/bot` routes return 404 for that officer. The switches are in `Organization.config["modules"]`. A module with no entry is on, so an org made before the switch existed keeps the module. A new org gets an entry for each optional module and sub-module: on for the modules in `NEW_ORG_MODULES` in `modules/manifest.py`, off for the others. `NEW_ORG_MODULES` is empty, so a new org starts with Core only. Officers add and remove modules on the dashboard Explore page, or with `flask --app main org modules <prefix> --on <key> --off <key>`.
+Orgs switch optional modules (`OPTIONAL_MODULES` in `modules/organizations/service.py`, described in [modules/README.md](../modules/README.md)). Core modules, `mcp` included, are always on.
+
+```mermaid
+flowchart LR
+  S["config['modules'][key] off"] --> R["routes 404"]
+  S --> T["tools hidden"]
+  S --> J["jobs skip the org"]
+```
+
+- Switches live in `Organization.config["modules"]`. No entry means on (old orgs keep their modules).
+- New orgs start with Core only (`NEW_ORG_MODULES` is empty).
+- Switch on Explore, or `flask --app main org modules <prefix> --on <key> --off <key>`.
 
 ### Modules, shared content, apps and integrations
 
@@ -111,7 +122,7 @@ The dashboard sidebar has one section for each category except Core. The subscri
 
 ### Sub-modules
 
-A sub-module is a part of a module with its own switch, in `modules/<module>/submodules/<name>/`. Its switch key is `<module>.<name>`, such as `points.store`. A sub-module is on only while its module is on, and a sub-module with no entry in `config["modules"]` is off. For one release, `knowledge.web` is also on while `knowledge` is off and `integrations` is on (`LEGACY_PARENTS` in `modules/organizations/service.py`), because the web search tool was part of `integrations`.
+A sub-module lives in `modules/<module>/submodules/<name>/` with switch key `<module>.<name>` (such as `points.store`). It runs only while its module is on. No entry means off. `LEGACY_PARENTS` keeps `knowledge.web` on under `integrations` for one release.
 
 A shared sub-module (`shared=True`) has content that the deployment makes once, in the `submodules` table, and a row in `submodule_subscriptions` for each org that has it on. `set_modules` in `modules/organizations/service.py` adds or deletes that row in the same commit as the switch, checks the `submodules.subscriptions` limit, and then runs the sub-module's `on_enable`. See [Shared sub-modules](./modules/knowledge.md#shared-sub-modules).
 
@@ -167,7 +178,14 @@ The superadmins (`SYS_ADMIN`) see the server's health and each org's use in the 
 
 ## Jobs
 
-A module declares a job in its `jobs.py` with `@job(name, cron=..., retry=...)` from `core/jobs.py`. Code starts a job with `jobs.defer(name, **kwargs)`, which adds a row to the Procrastinate queue in Postgres. The worker (`worker_main.py`) runs the job, tries it again if it fails, and runs the periodic jobs. The API, the bot and the MCP server only queue jobs. Each module README lists its jobs. `flask --app main jobs list` lists all of them.
+```mermaid
+flowchart LR
+  A["api, bot, mcp"] -->|"jobs.defer(name)"| Q[("Procrastinate queue<br/>Postgres")]
+  C["@job(cron=...)"] --> Q
+  Q --> W["worker_main.py<br/>runs, retries"]
+```
+
+Declare with `@job(name, cron=..., retry=...)` in a module's `jobs.py`. `flask --app main jobs list` lists them all.
 
 ```mermaid
 flowchart LR
@@ -195,7 +213,10 @@ Apps and agents read and change Platform data through tools. A module declares a
 - Over MCP (streamable HTTP) from `mcp_main.py`, at `<ACCOUNTS_BASE_URL>/mcp`, such as `https://api.thesoda.io/mcp`. The reverse proxy forwards it to port 8001, which binds only `127.0.0.1` on the server.
 - Over HTTP from the API: `GET /api/tools` lists the tools, and `POST /api/tools/<name>` calls one with the arguments as the JSON body.
 
-Both need a machine token: `Authorization: Bearer plat_...`. An MCP client can also get a token with OAuth at `<ACCOUNTS_BASE_URL>/mcp` ([authentication](./authentication.md#oauth-for-mcp-clients)). The `mcp` module is Core, so it is always on. A caller sees only the tools that its token scopes allow and whose module its org has turned on. An OAuth token also sees the module tools that need another scope, and asks for it with step-up ([authentication](./authentication.md#step-up)). The MCP card on the Connections page of the dashboard shows the server, the header and whether OAuth is on. For other tokens, an unknown tool and a refused tool both return 404, so a token cannot find tools it may not use. A tool always acts on the caller's org. It has no org argument.
+- Both need `Authorization: Bearer plat_...`, or OAuth at `<ACCOUNTS_BASE_URL>/mcp` ([authentication](./authentication.md#oauth-for-mcp-clients)).
+- A caller sees only tools its scopes allow and its org has on. OAuth tokens also see tools that need [step-up](./authentication.md#step-up).
+- Unknown and refused tools both return 404.
+- A tool always acts on the caller's org. No org argument.
 
 ### Layers
 
@@ -273,11 +294,20 @@ flowchart TD
 | `notion.create_page` (confirm) | `notion:write` | integrations |
 | `knowledge.web_search` | `web:read` | knowledge.web |
 
-A tool marked confirm changes or deletes something that is hard to undo. It runs only when the call has `confirm=true`. Without it, nothing changes and the result has `confirm_required`, the arguments, and for `hosting.deploy` and `hosting.rollback` the dry run. An agent shows that to a person, then calls again with `confirm=true`. Over MCP, read tools have `readOnlyHint` and confirm tools have `destructiveHint`.
+### Confirm
+
+```mermaid
+flowchart LR
+  C["call without confirm"] --> D["confirm_required + args<br/>(dry run for deploy, rollback)"]
+  D --> P["agent shows a person"]
+  P --> R["call again with confirm=true"]
+```
+
+Over MCP, reads carry `readOnlyHint` and confirm tools carry `destructiveHint`.
 
 ### Guardrails and tool groups
 
-`GUARDRAILS` in `core/tools.py` has one row for each tool: whether it writes, whether it needs confirm, and its rate class. `@tool` refuses a name with no row. A pass-through tool of a connected service takes the server's `readOnlyHint`: a read is a plain read, and a write needs confirm and is `costly`. `readOnlyHint`, `destructiveHint` and `read_only` in `GET /api/tools` come from the row, not from the scope name.
+`GUARDRAILS` in `core/tools.py` has one row per tool (writes, confirm, rate class). `@tool` refuses a name with no row. Pass-through tools follow the remote `readOnlyHint`: writes need confirm and count as `costly`.
 
 | Rate class | Limit | For |
 | --- | --- | --- |
@@ -286,7 +316,7 @@ A tool marked confirm changes or deletes something that is hard to undo. It runs
 | `costly` | `tools.costly_per_minute` | jobs, deploys and pods, and writes of a connected service |
 | `send` | `tools.send_per_minute` | messages that leave Platform: `google.gmail_send`, `alerts.test` |
 
-An org can let its tokens reach only some tool groups. A group is the part of a tool name before the first dot, such as `points` or `github`. Officers set the list with `PUT /api/dashboard/<org>/tool-groups` (`{"groups": [...]}`, or `null` for every group); `GET` gives it with each group's layer. No list means every group. A list is closed: a group that a new module adds is off until an officer adds it. `batch`, `guide` and the modules gateway are always allowed, and each tool they run is checked. A token reaches a tool only when its scopes allow it and its org allows the group.
+An org can limit its tokens to some tool groups (the name before the first dot, like `points` or `github`) with `PUT /api/dashboard/<org>/tool-groups`. `null` means all. A set list is closed, so new groups start off. `batch`, `guide` and the modules gateway are always allowed, and each tool they run is still checked.
 
 ```mermaid
 flowchart TD
@@ -302,11 +332,14 @@ flowchart TD
   RUN --> AU[audit row]
 ```
 
-No tool returns a secret value or a webhook URL. `access.create_token` returns the new token once. It gives only the scopes and limits of the calling token, and the new token expires no later than the calling token. A write tool that takes `ids` changes up to 100 rows in one commit; if one id is missing, nothing changes. To send many calls in one request, use `batch` with `{"calls": [{"tool", "arguments"}], "stop_on_error"}`. Its result has one entry for each call: `tool`, `ok`, `result` or `error`, and `status`.
+- No tool returns a secret or a webhook URL.
+- `access.create_token` shows the token once, never wider or longer-lived than the caller.
+- A write with `ids` changes up to 100 rows in one commit, all or nothing.
+- `batch` takes `{"calls": [{"tool", "arguments"}], "stop_on_error"}` and returns one result per call.
 
 The flows that need a browser have no tool: the OAuth sign-in to an integration, the ASU sign-in, file upload and download on a pod, and the Godfather CLI sign-in. Superadmin routes and member routes have no tool.
 
-Each call, allowed or refused, is a row in `audit_log` with `action=tool <name>`, `source=mcp` or `api`, and the token as the actor. A call that waits for confirm has `details.confirm=pending`. The MCP server keeps no session state, and OAuth keeps its state in the database, so you can run more than one. Start it with `docker compose --profile mcp up -d mcp`.
+Every call, allowed or refused, is an `audit_log` row (`action=tool <name>`, token as actor). The MCP server is stateless, so you can run several. Start it with `docker compose --profile mcp up -d mcp`.
 
 ## Outside services
 

@@ -1,6 +1,6 @@
 # mcp
 
-Serves the tools of other modules to apps and agents with a machine token: over MCP streamable HTTP at `/mcp`, and over HTTP at `/api/tools`. The module is Core and always on. A caller sees only the tools that its token scopes and its org's module switches allow. The list holds the base tools, `search`, `batch`, `guide`, the tools of connected services and the modules gateway; module tools sit behind `modules.*` ([layers](../../docs/architecture.md#layers)). An OAuth token also sees the module tools that need a scope it does not have, and a call to one gets 403 `insufficient_scope` (step-up). The Connections page of the dashboard shows how to connect.
+Serves every module's tools to apps and agents with a machine token, over MCP at `/mcp` and HTTP at `/api/tools`. Core, always on. A caller sees only what its scopes and org switches allow. Module tools sit behind `modules.*` ([layers](../../docs/architecture.md#layers)). OAuth tokens get step-up (403 `insufficient_scope`).
 
 ## Files
 

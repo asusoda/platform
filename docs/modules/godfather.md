@@ -1,6 +1,16 @@
 # Godfather
 
-Godfather is a module: GPU and CPU pods on an org's own hosting provider account that members connect to over SSH with a Godfather CLI. Apps are a different layer: the org's own deployments on the Hosting page. A pod is not an app. RunPod is the only provider that Godfather can use: its pods need SSH. The reference CLI is `godfather` (`pip install godfather-cli`). Officers create pods and select who can use them. A member gets a certificate for their own SSH key that works on one pod for 12 hours.
+Godfather gives members SSH access to GPU and CPU pods on the org's RunPod account. A pod is not an app (apps are on Hosting).
+
+```mermaid
+flowchart LR
+  O["officer"] -->|"create pod, pick members"| P["Platform"]
+  M["member"] -->|"godfather connect"| P
+  P -->|"12 h SSH cert for one pod"| M
+  M -->|"ssh"| POD["RunPod pod<br/>godfather-base image"]
+```
+
+CLI: `pip install godfather-cli`. RunPod is the only provider (pods need SSH).
 
 ## Setup
 
@@ -21,9 +31,11 @@ The pod image must do this setup. It reads `GODFATHER_SSH_PUBLIC_KEY`, `GODFATHE
 
 ### Image check
 
-Platform creates a pod only from godfather-base, or an image built `FROM` it, at `GODFATHER_MIN_IMAGE_VERSION` or later. It reads the label `com.ais-asu.godfather.base-version` from the registry with an anonymous token, so the image must be public. A create or a settings save with another image answers 422 and creates nothing. Platform sends RunPod the image by digest (`repo@sha256:...`), because a tag such as `latest` moves and RunPod does not report the digest a pod runs. The pod keeps `image_digest` and `image_version`.
+- Pods run godfather-base (or `FROM` it) at `GODFATHER_MIN_IMAGE_VERSION` or later. Anything else is 422.
+- Platform reads the `com.ais-asu.godfather.base-version` label anonymously, so the image must be public.
+- RunPod gets the image by digest, since tags move. The pod stores `image_digest` and `image_version`.
 
-A pod with no `image_version`, or one below the minimum, shows "Old image" on the Godfather page. Nobody can connect to it (409) until an officer recreates it. Recreate (`{"action": "recreate"}`) creates a new pod from the current default image with the same name, hardware, sharing, owner and sessions, then deletes the old pod and its disk. Env values are not stored, so the new pod has none; the answer lists the names in `env_not_copied`. Pod admin starts off.
+An "Old image" pod refuses connections (409) until recreated. `{"action": "recreate"}` makes a new pod with the same name, hardware, sharing, owner and sessions, then deletes the old pod and disk. Env values are not copied (`env_not_copied` lists them). Pod admin starts off.
 
 ## Officer routes
 
@@ -44,7 +56,7 @@ All routes are under `/api/compute/<org>` and need an officer of the org. The pr
 
 A pod in `GET /pods` has `image`, `image_version`, `image_current`, `admin_enabled`, `admin_enabled_by`, `owner`, `can_change_admin` (the caller may change pod admin) and `member_setup` (`null` when off).
 
-All fields of the create body are optional. `provider` names the hosting provider, default `runpod`. An unknown name answers 400. Platform sends the other fields to the RunPod v2 API. A GPU pod gets a volume when `volume_in_gb` is 10 or more. A CPU pod has no volume, and `vcpu_count` is a power of two. When RunPod refuses the request, the route answers 400 with RunPod's reason. When RunPod fails, it answers 424.
+All create fields are optional and go to the RunPod v2 API. A GPU pod gets a volume at `volume_in_gb` >= 10. A CPU pod has no volume and a power-of-two `vcpu_count`. RunPod refusing: 400 with its reason. RunPod failing: 424.
 
 ```json
 {
@@ -98,7 +110,14 @@ Member setup puts the same files in each member's folder, for example a workshop
 - `repo`: a public https git URL, at most 300 characters. It is cloned into the member's folder, unless a folder of that name exists.
 - `script`: shell, at most 20,000 characters. It runs with `bash` as the member, in the member's folder, after the clone.
 
-Before each member connection, Platform writes `repo` and `script` to `/workspace/.godfather/member-setup` on the pod over SFTP (mode 700, root only). If the write fails, Platform logs it and the connection goes on. On the pod, `godfather-login` runs the setup once for each member and each version of the files. A changed setup runs again for each member on their next connection. Each step stops after 300 seconds. The output goes to `~/godfather-setup.log` in the member's home. Member setup needs godfather-base 2.4.0 or later; on an older image, create and `PUT` answer 422. Recreate keeps it.
+```mermaid
+flowchart LR
+  C["member connects"] --> W["Platform SFTPs repo + script<br/>/workspace/.godfather/member-setup"]
+  W --> L["godfather-login runs it once<br/>per member per version"]
+  L --> LOG["~/godfather-setup.log"]
+```
+
+Each step has 300 seconds. A failed write is logged and the connection continues. Needs godfather-base 2.4.0+.
 
 ## Member page
 
@@ -117,7 +136,11 @@ These routes need a Discord session, or the CLI token as `Authorization: Bearer 
 
 A member certificate has the principal `gf-<pod_id>` and forces `/usr/local/bin/godfather-login <username>`, which puts the member in their own account and folder. It is valid from 5 minutes ago to 12 hours from now. Officers get a member certificate too, on any pod of the org.
 
-Root is a choice. An officer gets a root certificate only with `"admin": true` (`godfather connect --admin`) on a pod whose owner turned on pod admin. A member who asks gets 403, and so does an officer on a pod without pod admin. A root certificate has no forced command, allows agent forwarding, ends in `:admin` in its key id, and is valid for 1 hour. Each one sends the `pod.root_access` event, so it shows on Activity. Turning pod admin off stops new root certificates; issued ones expire within the hour.
+Root is opt-in. Only an officer, with `godfather connect --admin`, on a pod whose owner turned pod admin on. Everyone else gets 403.
+
+- A root cert lasts 1 hour, allows agent forwarding, and its key id ends in `:admin`.
+- Each one emits `pod.root_access` (shows on Activity).
+- Turning pod admin off stops new root certs.
 
 Both kinds allow port forwarding, which VS Code Remote-SSH needs. Remote forwards stay off on the pod. The audit log records each connect, and the `compute_connections` table keeps it for the pod's member list.
 
@@ -132,7 +155,7 @@ Officers see who can connect to a pod, who connected and who is connected now. O
 
 Names come from the org's Discord server, for at most 50 members in each request. Other names are null. `connect` writes one `compute_connections` row for each certificate. A new row deletes the org's rows older than 90 days. Terminate deletes the pod's rows.
 
-The connected route opens SSH to the pod as root with the `backend` key, with a 5 second limit. It runs `ps` and finds the `su - godfather_<username>` process of each member session and the `/etc/godfather/admin.bashrc` shell of each officer session, which has `GODFATHER_USER` in its environment. It maps a username to the member who last got a certificate with it for the pod. The answer is always 200. The state is `unknown`, with a reason, when the pod is stopped, SSH fails, or the pod has no `/usr/local/bin/godfather-login`. A root SSH login that does not go through `godfather-login` is not shown.
+The connected route SSHes in as root (`backend` key, 5 seconds) and reads `ps` for member (`su - godfather_<username>`) and officer (`admin.bashrc`, `GODFATHER_USER`) sessions. It always answers 200, with `unknown` and a reason when the pod is stopped or SSH fails. Root logins that skip `godfather-login` are not shown.
 
 ## CLI sign-in
 
@@ -170,13 +193,19 @@ sequenceDiagram
   Pod->>Pod: godfather-login username
 ```
 
-The token is a machine token of kind `cli` with the scope `godfather:connect`, for the member's Discord id and the org. It is valid for 90 days. A new sign-in revokes the member's previous CLI token. The audit log records each token. Codes live in `compute_cli_codes` as SHA-256 hashes, and each new code deletes the expired ones.
+The token is a `cli` machine token with `godfather:connect`, valid 90 days. A new sign-in revokes the old one. Codes are stored hashed in `compute_cli_codes`.
 
 The CLI sign-in needs `ACCOUNTS_BASE_URL`, `CLIENT_ID` and `CLIENT_SECRET` on the server, and `<ACCOUNTS_BASE_URL>/api/compute/cli/callback` as a redirect of the Discord app.
 
 ## Sessions
 
-A session is a time when a pod must run, such as a workshop. The `godfather.schedule` job runs every 5 minutes. It starts a pod 10 minutes before a session starts, and stops it when the session ends, unless a different session on the pod is still open. A pod that was already running when its session started is also stopped after it. The job does not touch pods with no sessions. A stopped pod costs only its disk, so one pod can serve a series of workshops.
+```mermaid
+flowchart LR
+  T["godfather.schedule<br/>every 5 min"] -->|"10 min before"| S["start pod"]
+  T -->|"session ends, none open"| X["stop pod"]
+```
+
+A session is a time a pod must run, like a workshop. Pods with no sessions are left alone. A stopped pod costs only disk.
 
 | Route | Does |
 | --- | --- |
@@ -205,7 +234,7 @@ Officers manage pods on the dashboard Godfather page, `/<org>/godfather`. From i
 
 ## Adding a hosting provider
 
-A hosting provider is the cloud that Godfather pods and apps run on. `core/hosting/__init__.py` has the interface and the registry. The providers are RunPod (`core/hosting/runpod.py`) and This server (`core/hosting/server.py`). Godfather and hosting share the one `runpod` integration, the org secret `runpod_api_key`. Godfather refuses a provider whose `godfather` is false. `GET /api/dashboard/<org>/hosting/providers` lists the providers with `configured` for the org, and the dashboard shows them in its Provider selects.
+Providers live in `core/hosting/` (interface in `__init__.py`, `runpod.py`, `server.py`). Godfather and Hosting share the `runpod` integration (`runpod_api_key`). Godfather refuses a provider whose `godfather` flag is false.
 
 1. Write a client with the `HostingClient` calls: `list_pods`, `get_pod`, `create_pod`, `update_pod`, `start_pod`, `stop_pod` and `delete_pod`. Raise a `HostingError` subclass with the provider's HTTP status when a call fails. A missing pod gives `None` from `get_pod`.
 2. Write a provider class with `name`, `title` and `integration`, and the methods `configured`, `client`, `status`, `machine`, `ssh_address` and `proxy_url`. `status` returns `RUNNING` for a running pod and `GONE` for `None`.

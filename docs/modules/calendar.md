@@ -55,8 +55,14 @@ A time with no offset is in the time zone of the Notion date, else in `TIMEZONE`
 
 ## Schedule
 
-The `calendar.sync_due` job runs every 15 minutes. It syncs each active org with the `calendar` module on, `calendar_sync_enabled`, a `notion_database_id`, and Notion and Google keys (the org's or the deployment's), whose schedule fired after its last try. The schedule is the org's `sync_cron`, else `CALENDAR_SYNC_CRON`, else `0 6 * * *` (daily at 06:00), in `TIMEZONE`. The Calendar page sets it: daily, every 6 hours, a cron of the officer's own, or off. `POST /api/calendar/<org_prefix>/sync` and `POST /api/calendar/sync-all` sync at once.
+```mermaid
+flowchart LR
+  J["calendar.sync_due<br/>every 15 min"] --> Q{"module on, sync enabled,<br/>Notion db, keys, cron due?"}
+  Q -->|yes| S["Notion to Google"]
+```
+
+Cron: org `sync_cron`, else `CALENDAR_SYNC_CRON`, else `0 6 * * *` in `TIMEZONE`. Sync now: `POST /api/calendar/<org_prefix>/sync` or `/sync-all`.
 
 ## Events
 
-`GET /api/calendar/<org_prefix>/events` is open. It returns the org's events from Notion and keeps them in a cache for 5 minutes. If the org has a `google_calendar_id`, each event that a sync copied to Google has `jump_url`, the event's Google Calendar link. The lookup reads Google only from one day before the earliest event. If Google cannot be read, the events have no `jump_url`. The `calendar.events` tool returns the same events to agents with `calendar:read`. `calendar.settings` (scope `calendar:read`) and `calendar.update_settings`, `calendar.sync` and `calendar.setup` (scope `calendar:manage`) do what the Calendar page does.
+`GET /api/calendar/<org_prefix>/events` is public, cached 5 minutes. Synced events carry a Google `jump_url` when Google is readable. Tools: `calendar.events`, `calendar.settings` (`calendar:read`), `calendar.update_settings`, `calendar.sync`, `calendar.setup` (`calendar:manage`).

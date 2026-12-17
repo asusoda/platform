@@ -1,6 +1,6 @@
 # knowledge.asu
 
-The Arizona State University sub-module of knowledge. It is shared: the ASU pages are crawled once for every org, and an org that turns `knowledge.asu` on searches them. It also answers live queries against ASU pages and APIs. With the [ASU sign-in](../asu_signin/README.md), agents also search clubs and events on Sun Devil Central. Other pages that need an ASU sign-in (MyASU, Canvas) are not included.
+Shared ASU content: pages crawled once for every org that turns `knowledge.asu` on, plus live queries against ASU pages and APIs. With the [ASU sign-in](../asu_signin/README.md) it also covers Sun Devil Central clubs and events. MyASU and Canvas are not included.
 
 ## Files
 
@@ -14,7 +14,7 @@ The Arizona State University sub-module of knowledge. It is shared: the ASU page
 
 ## Pages
 
-Turning `knowledge.asu` on (or a subscription, which is the same) adds each page as a shared crawled source with a key that starts with `asu/`. Some pages have their own extractor (library hours, read from the LibCal JSON feed behind lib.asu.edu/hours; events, courses, dining, scholarships, news, shuttles, jobs, sports). An extractor keeps each record on one line, so a chunk never splits a name from its hours or date. The `extractor` column of the source names it (`asu.<key>`).
+Each page becomes a shared source keyed `asu/...`. Pages with their own extractor (`asu.<key>`): library hours (LibCal JSON), events, courses, dining, scholarships, news, shuttles, jobs, sports. An extractor writes one record per line so a chunk never splits a name from its hours.
 
 ## Live queries
 
@@ -36,7 +36,10 @@ Run them with `POST /api/submodules/asu/query` or the `knowledge.query` tool wit
 | dining | campus (required) |
 | web | query (required), time_range. Needs a SearXNG server |
 
-courses and course_catalog read the JSON API behind the ASU class search, so they need no renderer. Pages that render with JavaScript (events, study rooms) need Firecrawl or the browser. search fills the parameters from a plain question: a course code, a term, today, tomorrow or a weekday, and a campus place by its short name (MU, SDFC). The ASU Library catalog is not a source, because its robots.txt disallows search. The `web` query needs SearXNG; its code is in [knowledge.web](../web/README.md). See [docs/modules/knowledge.md](../../../../docs/modules/knowledge.md#shared-sub-modules).
+- `courses` and `course_catalog` use the class search JSON API, no renderer.
+- JavaScript pages (events, study rooms) need Firecrawl or the browser.
+- `search` fills parameters from plain words: course code, term, today or a weekday, campus short names (MU, SDFC).
+- The library catalog is excluded (robots.txt). `web` needs SearXNG ([knowledge.web](../web/README.md)).
 
 ## Surface
 

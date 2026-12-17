@@ -18,11 +18,10 @@ This page tells you how to deploy Platform, back up its database, roll it back, 
 | `searxng` | SearXNG, the deployment default for web search, on `soda-network` only | `search` |
 | `browser` | The shared browser, a Playwright server on `browser-network` only | `browser` |
 
-The `api` and `mcp` ports bind only `127.0.0.1`, so a client reaches them only through the reverse proxy and its TLS. Nginx Proxy Manager forwards the API host to `127.0.0.1:8000` and its `/mcp` location to `127.0.0.1:8001`.
-
-The API mounts `./data` (JWT keys, database dumps and the host agent's file), `./.env` and `./google-secret.json`. `docker-compose.yml` sets `DATABASE_URL` of `api`, `bot`, `worker` and `mcp` to `postgresql://platform:<POSTGRES_PASSWORD>@postgres:5432/platform`. The `DATABASE_URL` in `.env` is for the commands on the host, such as `alembic`, and names `127.0.0.1:5432`.
-
-No service has `depends_on: postgres`. podman-compose 1.0.6 recreates the dependencies of each service that it recreates, so a deploy would restart the database. `make deploy` starts `postgres` before the other services instead.
+- `api` and `mcp` bind `127.0.0.1` only. Nginx Proxy Manager forwards the API host to `:8000` and `/mcp` to `:8001`.
+- The API mounts `./data` (JWT keys, dumps, `host.json`), `./.env`, `./google-secret.json`.
+- Containers use `DATABASE_URL=postgresql://platform:...@postgres:5432/platform`. The `.env` value (`127.0.0.1:5432`) is for host commands like `alembic`.
+- No service has `depends_on: postgres` (see [Deploy](#deploy)).
 
 Caution: make sure that `google-secret.json` is on the host, also if it is empty. If it is not there, the API container does not start.
 
@@ -44,11 +43,21 @@ Each container has a memory and a CPU cap, so one process cannot take the whole 
 | `searxng` | 512m | 0.5 | `SEARXNG_MEM_LIMIT`, `SEARXNG_CPUS` |
 | `browser` | 1g | 1 | `BROWSER_MEM_LIMIT`, `BROWSER_CPUS` |
 
-A container that goes over its memory cap is stopped and starts again (`restart: always`). After a reboot, `podman-restart.service` starts only the containers with the `always` policy. A new value applies when the container is made again, for example at the next deploy. The Server page of the superadmin space shows the memory use and cap of the API container, and with the [host agent](#host-agent) of every container. These caps are for each service, not each org: [Limits](./limits.md) caps what each org uses.
+- Over the cap, a container restarts (`restart: always`). After a reboot only `always` containers start.
+- A new cap applies when the container is recreated (next deploy).
+- These caps are per service. [Limits](./limits.md) caps each org.
 
 ## Host agent
 
-The host agent lists each container and host process on the server for the Services page of the superadmin space (`/admin/services`). It runs on the host as root, because only root sees every container. It only reads: `podman ps`, `podman stats`, the proxy hosts of Nginx Proxy Manager (opened read-only), the listening ports, and the cgroups of host processes. Every 30 seconds it writes `data/host.json`, which the API reads as `/app/data/host.json`. It writes a new temporary file with a random name and renames it to `data/host.json`. Thus it never writes through a symlink that a container puts in `data/`. When `data/host.json` is a directory, it logs that and skips the write. On start it deletes `data/.host-*.json` files older than 10 minutes, which a killed run leaves. The API has no access to the podman socket.
+```mermaid
+flowchart LR
+  H["host agent (root, read-only)<br/>podman ps/stats, NPM hosts, ports, cgroups"] -->|"every 30s, temp file + rename"| J["data/host.json"]
+  J --> A["API: /admin/services"]
+```
+
+- Root only because only root sees every container. It never writes, apart from `host.json`.
+- Rename-into-place means a container's symlink in `data/` is never followed.
+- The API has no podman socket access.
 
 1. Copy the unit: `cp deploy/host-agent/platform-host-agent.service /etc/systemd/system/`.
 2. Add one `--port` to `ExecStart` for each host process that no proxy host forwards to.
@@ -58,7 +67,15 @@ A container started by `docker-compose.yml` is Platform's. A container with the 
 
 ## This server runner
 
-The runner lets orgs deploy apps to this server (provider `server` on the Hosting page). It runs on the host as root, because podman runs the server's containers as root. The API reaches it over the Unix socket `data/runner.sock`, which only uid 1000 (Platform's containers) can open. The socket is made with mode 0660 by its umask, and its group is set with `lchown`, so a symlink that a container puts at that path is never followed. The runner checks each request against `/etc/platform-runner.json` and refuses the rest, so the API cannot start a container that the policy does not allow.
+The runner lets orgs deploy apps to this server (provider `server` on Hosting).
+
+```mermaid
+flowchart LR
+  A["API (uid 1000)"] -->|"data/runner.sock, 0660"| R["runner (root)"]
+  R -->|"checks /etc/platform-runner.json"| P["podman"]
+```
+
+The runner refuses anything the policy does not allow, so the API cannot start an arbitrary container.
 
 | Policy key | Means |
 | --- | --- |
@@ -83,22 +100,31 @@ The runner lets orgs deploy apps to this server (provider `server` on the Hostin
 
 The unit has `KillMode=process`, so a restart of the runner, for example after a policy change, does not stop the app containers.
 
-Agents reach the runner through the `server.*` tools (`modules/superadmin/tools.py`): `server.status`, `server.services`, `server.logs` and `server.commands` with `server:read`; `server.control`, `server.run` and `server.shell` with `server:manage` and `confirm=true`. A tool runs only for a token that a superadmin made. `server.run` takes a command name from `commands`, never a command line. `server.shell` takes a command line, but only when the policy's `shell` is on, and runs it as the shell user. The audit log keeps each shell command line, and the runner's journal logs it with the token that sent it.
+Agents use the `server.*` tools (`modules/superadmin/tools.py`), only with a superadmin's token:
 
-The Hosting page then lists This server as a provider. An app container is named `app-<org>--<app>` and has the labels `platform.managed=1`, `platform.org` and `platform.app`, so the [host agent](#host-agent) gives it to its org. The runner starts, stops, removes and reads the logs of a container only when its `platform.org` and `platform.app` labels match the org and app of the request. A host port that a container of another org publishes, running or stopped, is refused.
+| Tool | Scope |
+| --- | --- |
+| `server.status`, `.services`, `.logs`, `.commands` | `server:read` |
+| `server.control`, `.run` (named commands only), `.shell` (only if policy `shell` is on) | `server:manage`, `confirm=true` |
+
+Shell lines go to the audit log and the runner journal.
+
+- App containers are `app-<org>--<app>` with labels `platform.managed=1`, `platform.org`, `platform.app`.
+- The runner acts on a container only when its labels match the request's org and app.
+- A host port another org publishes is refused.
 
 An org prefix or app name with two dashes in a row (`--`) cannot have apps on this server. Platform refuses such a prefix or app name for a new org or app.
 
 ### Container names of an earlier runner
 
-An earlier runner named a container `app-<org>-<app>` and a network `platform-<org>` or `platform-<org>-<group>`. Two orgs could get the same name, such as org `acm` with app `w-site` and org `acm-w` with app `site`. The current runner moves each app at its next deploy:
+An earlier runner used `app-<org>-<app>` and `platform-<org>` networks, which could collide (`acm` + `w-site` vs `acm-w` + `site`). The current runner moves each app to `app-<org>--<app>` on its next deploy:
 
-1. It finds the app's container by the new name first, then by the old name. It uses a container only if its labels name the org and app of the request.
-2. It removes the old container before it starts the new one, so the host ports and volumes are free.
-3. It starts `app-<org>--<app>` on `app-<org>` or `app-<org>--<group>`. Platform keeps the new name as the app's pod id.
-4. While other parts of the group are still on the old network, the new container joins that network too. When every part is on the new network, the runner removes the old network. It does not change an old network that has a container of another org or group.
+- It finds the container by new name, then old name, and only uses it if the labels match.
+- It removes the old container first, then starts the new one on `app-<org>` (or `app-<org>--<group>`).
+- It removes the old network once every part of the group has moved.
+- A new name held by another org fails with 409. Check labels with `podman inspect` and remove the orphan.
 
-If the new name is in use by a container of another org, the deploy fails with 409. Look at the container's labels with `podman inspect`, and remove the container that has no app. Shared apps keep the name `shared-<app>` and move to the network `shared-apps`.
+Shared apps keep `shared-<app>` on network `shared-apps`.
 
 To update the runner, deploy Platform first, then restart the runner: `systemctl restart platform-runner`. The app containers keep running.
 
@@ -125,9 +151,10 @@ Caution: a database needs two more steps, or it does not start or its data can b
 | The SSH port (`VPS_SSH_PORT`) and each `Port` in the sshd config | Every address |
 | 80 and 443 | Cloudflare only (`deploy/ansible/group_vars/all/cloudflare.yml`) |
 
-ufw drops all other incoming connections, also to 81 (the Nginx Proxy Manager admin page). Connections from the host do not change. Connections from containers do not change, with one exception: ufw drops a connection from a container to a host process that is not in a container. Nginx Proxy Manager runs on the host network, so it still reaches `127.0.0.1:8000`, `127.0.0.1:8001` and `10.88.0.1:5001`. Containers on a podman network still get DNS from aardvark-dns. A container also still reaches a published port on `10.88.0.1`, because podman sends that connection to the app container.
-
-Podman sends traffic for a published host port to the container (DNAT) before ufw's input rules see it. ufw alone does not close 5001, which `docker-compose.yml` publishes on every address. The playbook writes `/etc/ufw/before.init`, which ufw runs when it starts and stops. It drops new connections to the ports in `firewall_published_ports_blocked` (default `5001/tcp`) that come in on a public interface. An org's `public_ports` in the runner policy stay open, because the playbook does not add them.
+- ufw drops every other inbound connection, including 81 (NPM admin).
+- Host traffic is unchanged. Containers cannot reach non-container host processes, except NPM (host network) still reaches `127.0.0.1:8000`, `:8001` and `10.88.0.1:5001`.
+- Podman DNATs published ports before ufw sees them, so ufw alone does not close 5001. `/etc/ufw/before.init` drops public traffic to `firewall_published_ports_blocked` (default `5001/tcp`).
+- Org `public_ports` stay open.
 
 The playbook does these steps:
 
@@ -166,7 +193,8 @@ VPS_HOST=<server> VPS_USERNAME=root VPS_SSH_PORT=22 uv run --only-group deploy a
 
 The Dockerfiles, the compose file and CI pull base images (Python, Node, pgvector) from `mirror.gcr.io`, Google's copy of Docker Hub. It has no pull limit for anonymous users, so CI does not stop with `429 Too Many Requests`. Platform's own images go to GHCR.
 
-`Dockerfile.api` uses `uv sync --locked --no-dev`. If `uv.lock` does not agree with `pyproject.toml`, the build fails. Commit the two files together. The images hold no server settings. The `dashboard` container reads `VITE_API_URL` and `VITE_SITE_URL` from its env when it starts, so a change to them needs only a new container. See [Frontends](frontends.md).
+- `Dockerfile.api` runs `uv sync --locked --no-dev`. Commit `uv.lock` with `pyproject.toml` or the build fails.
+- Images hold no server settings. The dashboard reads its URLs at start ([Frontends](frontends.md)).
 
 ## Deploy
 
@@ -181,11 +209,9 @@ make deploy DEPLOY_FROM="$DEPLOY_FROM" DEPLOY_SHA="$DEPLOY_SHA"
 make health
 ```
 
-`cd.yml` deploys the commit that passed Check. The server stays on that commit when `main` has moved ahead. `cd.yml` updates the checkout before `make backup`, so the server uses the `Makefile` of that commit. The server stores the commit in `.deploy/deployed-sha` after `make deploy` finishes. That directory is not mounted into the API container.
+`cd.yml` deploys the exact commit that passed Check, even if `main` moved on. It checks out first, so `make backup` uses that commit's `Makefile`. The deployed SHA goes to `.deploy/deployed-sha`.
 
-`cd.yml` reads that file only when the text is a 40-character sha. It does not read `data/deployed-sha`. When `make deploy` or `make health` fails, `cd.yml` writes the previous commit back and runs `make rollback`.
-
-This diagram shows the deploy.
+When `make deploy` or `make health` fails, `cd.yml` writes the previous commit back and runs `make rollback`.
 
 ```mermaid
 flowchart TD
@@ -203,15 +229,26 @@ flowchart TD
 
 `make deploy` does these steps:
 
-1. Check out `DEPLOY_SHA` when it is set. Get `origin/$(BRANCH)` when `DEPLOY_SHA` is empty. `BRANCH` defaults to `main`. Compare the new commit with the SHA in `.deploy/deployed-sha`. If the file is absent, the text is not a 40-character sha, or that commit is not in this checkout, use `DEPLOY_FROM`. If `DEPLOY_FROM` is empty, use the `HEAD` from before the fetch.
-2. Select the changed images. A change in `dashboard/` or `Dockerfile.dashboard` selects `dashboard`. A change in `site/`, `docs/` or `Dockerfile.site` selects `site`. A change in a compose file or the `Makefile` selects all three. A change in `.github/`, `deploy/ansible/` or another `.md` file selects nothing. All other changes select `api`.
-3. Tag the current images as `:previous`.
-4. Pull each changed image from GHCR as `$(IMAGE_REPO)-<service>:<commit>` and tag it with the local `:latest` name, for example `soda-internal-api:latest`. `IMAGE_REPO` defaults to `ghcr.io/asusoda/platform`. If a pull fails, build that image on the server. With `IMAGE_SOURCE=build`, build all of them on the server. The old containers keep running during this step.
-5. Start `postgres` with `up -d --no-deps` when it does not run, and wait up to 90 seconds for `pg_isready`. Run `make backup`. If the backup fails, the deploy stops and the old containers keep running.
-6. Run `uv run alembic upgrade head` on the host. If it fails, the deploy stops and the old containers keep running.
-7. If the `soda-web` container of the removed `web` service exists, remove it. Remove the `soda-web` images if they exist. If this deploy changed `api` or `dashboard`, recreate `api`, `bot`, `dashboard` and `worker` together with `up -d --force-recreate`, and `mcp` too when its container exists. podman-compose 1.0.6 recreates a container only when the compose config hash changes, and a pulled image does not change the hash. Docker Compose gets `--remove-orphans`, so a container of a removed service does not keep a port. podman-compose 1.0.6 does not get that flag, because its `--remove-orphans` removes every project container this command did not name, including `soda-site`. Then wait up to 60 seconds for each container to be healthy. When the app answers on its host port, the deploy runs `podman healthcheck run`, so the container does not wait for the next health check. Check that each container runs the new image. They are recreated together because `dashboard`, `bot`, `mcp` and `worker` require the `api` container. podman-compose 1.0.6 recreates a service's dependencies with it. It cannot replace `api` while other containers require it.
-8. If this deploy changed `site`, and `soda-site:latest` or the `soda-site` container exists, recreate `site` alone with `up -d --no-deps --force-recreate`. If this deploy did not change `site` and `soda-site:latest` exists, start `soda-site` with `up -d --no-deps`. `site` does not require `api`, so the other containers keep running.
-9. If an image did not change and its container exists, that container must run the `:latest` tag. Copy the current SHA to `.deploy/rollback-sha` when it differs from the new commit. Write the new commit to `.deploy/deployed-sha`. Each write replaces the file in one step.
+1. Pick the old commit: `.deploy/deployed-sha`, else `DEPLOY_FROM`, else the `HEAD` before fetch.
+2. Pick changed images from the diff:
+
+| Changed | Rebuilds |
+| --- | --- |
+| `dashboard/`, `Dockerfile.dashboard` | `dashboard` |
+| `site/`, `docs/`, `Dockerfile.site` | `site` |
+| compose files, `Makefile` | all three |
+| `.github/`, `deploy/ansible/`, other `.md` | nothing |
+| anything else | `api` |
+
+3. Tag current images `:previous`.
+4. Pull `$(IMAGE_REPO)-<service>:<commit>` from GHCR and tag it `:latest`. A failed pull builds on the server (`IMAGE_SOURCE=build` builds all). Old containers keep running.
+5. Start `postgres` if needed, wait for `pg_isready`, run `make backup`. A failed backup stops the deploy.
+6. `uv run alembic upgrade head`. A failure stops the deploy.
+7. If `api` or `dashboard` changed, recreate `api`, `bot`, `dashboard`, `worker` (and `mcp`) together with `--force-recreate`, then wait up to 60 seconds for health and check each runs the new image.
+8. If `site` changed, recreate it alone. It does not depend on `api`.
+9. Write `.deploy/rollback-sha` and `.deploy/deployed-sha` atomically.
+
+Why it works this way: podman-compose 1.0.6 recreates a container only when the config hash changes (a pulled image does not), recreates a service's dependencies with it, and its `--remove-orphans` would remove `soda-site`. So no service `depends_on: postgres`, and `api` and its dependents move together.
 
 Caution: set `VITE_API_URL` in `.env` before you deploy. If it is empty, the `dashboard` container stops and the deploy fails.
 
@@ -248,7 +285,15 @@ LeetCode: the API now posts the daily question as a job and keeps the "posted to
 
 ## Roll back
 
-`make rollback` restores an image only when this deploy tagged it. If `.deploy/rollback-api` is present, it tags `soda-internal-api:previous` as `latest` and recreates `api`, `bot`, `dashboard` and `worker`, and `mcp` when its container exists. It does not touch `postgres`: the old image runs on the same database. If `.deploy/rollback-site` is present, it tags `soda-site:previous` as `latest` and recreates `soda-site`. If `.deploy/rollback-sha` is present, `make rollback` writes that SHA back to `.deploy/deployed-sha`. The next deploy then builds the changes from that commit. `make deploy` removes the rollback files at the start of the next deploy.
+`make rollback` only restores what this deploy tagged:
+
+| File | Action |
+| --- | --- |
+| `.deploy/rollback-api` | `soda-internal-api:previous` becomes `latest`, recreate `api`, `bot`, `dashboard`, `worker`, `mcp`. Postgres untouched |
+| `.deploy/rollback-site` | `soda-site:previous` becomes `latest`, recreate `soda-site` |
+| `.deploy/rollback-sha` | written back to `.deploy/deployed-sha` |
+
+It does not undo migrations. The next `make deploy` clears these files.
 
 Caution: the rollback does not change the dashboard image or the database. If the failed deploy ran a migration, run `uv run alembic downgrade -1`, or restore the dump that `make backup` wrote. See [Back up the database](#back-up-the-database).
 
@@ -372,10 +417,17 @@ DISABLED_ROUTES=/api/bot/
 - `GET /health` returns `status`, `commit` and `started_at`. `commit` comes from the `GIT_COMMIT_HASH` build argument, so it shows the image, not the files on disk.
 - `make logs` shows the last 50 lines. `make logs-follow` follows them.
 - With `LOG_FORMAT=json` (set in compose), each line is a JSON object with `ts`, `level`, `logger`, `msg` and the request fields (`route`, `status`, `org`, `reason`). `LOG_FORMAT=text` gives colored lines.
-- If `SENTRY_DSN` is set, the API, bot, job worker and MCP server send errors to Sentry, with a `service` tag (`api`, `bot`, `worker`, `mcp`) and the commit as the release. They also send log lines at `SENTRY_LOGS_LEVEL` (default `WARNING`) and above, and traces for `SENTRY_TRACES_SAMPLE_RATE` of requests (default `0.1`). `SENTRY_PROFILES_SAMPLE_RATE` (default `0`) turns on profiles. `SENTRY_ENVIRONMENT` (default `production`) names the environment.
-- Platform keeps its own error log, with no outside service. Each process (`api`, `bot`, `worker`, `mcp`) records every log line at ERROR or above in the `error_groups` table, with the stack trace, the org and the route. Each group also keeps the context of its last event: the request method and path (no query string), the job name, the logger and line, the host, process, thread, release (`GIT_COMMIT_HASH`) and Python version. The dashboard sends browser errors and API calls that got no answer or a status of 500 or more. Repeats of one error add to one group.
-- Officers see their org's errors on Activity, Errors, and resolve or delete them there, one at a time or as a selection. A resolved error opens again when it happens again. A deleted error that happens again starts a new group. The superadmin page shows the errors of every org and the errors with no org, such as a failed job.
-- Discord alerts: an officer adds a destination with the Errors event on the Alerts page. See [Alerts](./alerts.md). `ERROR_WEBHOOK_URL` in `.env` gets every new error of every org and of the server. Each new or returning error posts one message: at most 30 an hour for each org (limit `alerts.messages`), and at most 30 an hour to `ERROR_WEBHOOK_URL`. Each org message is logged in `deliveries`.
-- Sentry is optional. Set `SENTRY_DSN` only if you want Sentry in addition to the error log.
+```mermaid
+flowchart LR
+  P["api, bot, worker, mcp, dashboard"] -->|"ERROR and up"| EG[("error_groups")]
+  EG --> A["Activity, Errors"]
+  EG --> D["Discord alerts<br/>30/hour per org"]
+  P -.->|"if SENTRY_DSN"| S["Sentry (optional)"]
+```
+
+- The error log needs no outside service. Repeats group together with the last event's context (route, job, host, release).
+- A resolved error reopens when it happens again. The superadmin sees errors of every org and errors with no org.
+- Discord: add a destination with the Errors event ([Alerts](./alerts.md)). `ERROR_WEBHOOK_URL` gets every new error of every org.
+- Sentry settings: `SENTRY_DSN`, `SENTRY_LOGS_LEVEL` (`WARNING`), `SENTRY_TRACES_SAMPLE_RATE` (`0.1`), `SENTRY_PROFILES_SAMPLE_RATE` (`0`), `SENTRY_ENVIRONMENT` (`production`).
 
 Caution: do not delete `data/jwt_private.pem` or `data/jwt_public.pem`. If you delete them, every officer must sign in again.

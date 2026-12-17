@@ -16,11 +16,9 @@ This page tells you how callers sign in and how a route decides who may call it.
 
 1. The browser opens `GET /api/auth/login`. The API stores a random `state` in the session and sends the browser to Discord.
 2. Discord sends the browser to `REDIRECT_URI` (`/api/auth/callback`) with a code.
-3. The API checks the `state`. If it does not match the one in the session, the API sends the browser back with `?error=Login expired, please try again`, also while `ACCESS_ENFORCE` is false, and logs `oauth_state_mismatch`. Then it gets the Discord user, and finds the orgs where the user has the officer role. It reads the roles over Discord's REST API with `BOT_TOKEN`. If Discord does not answer for the guild of one org, the API leaves out that org and logs a warning. If Discord answers for no guild, the sign-in fails.
-4. If the user is an officer of one or more orgs, the API makes a token pair. It sends the browser to `<CLIENT_URL>/auth/?code=...` with a one-time code that is valid for 60 seconds. If the user is not an officer, the URL has `error=Unauthorized Access`.
+3. The API checks `state` (a mismatch always fails with `oauth_state_mismatch`). It reads the user's officer roles with `BOT_TOKEN`. A guild that does not answer is skipped. No guild answering fails the sign-in.
+4. An officer gets a one-time code (60 seconds) at `<CLIENT_URL>/auth/?code=...`. A non-officer gets `error=Unauthorized Access`.
 5. The client sends the code to `POST /api/auth/exchange` and gets `access_token` and `refresh_token`.
-
-This diagram shows the same steps.
 
 ```mermaid
 sequenceDiagram
@@ -39,9 +37,9 @@ sequenceDiagram
   A-->>B: access_token and refresh_token
 ```
 
-With `?client=dashboard`, step 4 uses `DASHBOARD_URL` in place of `CLIENT_URL`. If `BOT_TOKEN` is not set or Discord answers for no guild, the callback returns 503.
-
-The API keeps the one-time codes in process memory. Thus the API runs one gunicorn worker.
+- `?client=dashboard` uses `DASHBOARD_URL` instead of `CLIENT_URL`.
+- No `BOT_TOKEN`, or no guild answers: 503.
+- One-time codes live in process memory, so the API runs one gunicorn worker.
 
 ## Platform tokens
 
@@ -63,14 +61,21 @@ A bad or expired token in the session cookie always gets 401.
 
 ## Machine tokens
 
-The Connections page of the dashboard lists two kinds of callers. **Agents** are MCP clients that signed in with OAuth, such as Claude or Cursor; they get a token of kind `oauth` (see [OAuth for MCP clients](#oauth-for-mcp-clients)). **Services** run with no one signed in, such as bots, CI jobs, scripts and the Sparky engine; an officer makes their token by hand. The page makes tokens of kind `app`. The API still takes `agent` and `cli`.
+The Connections page lists two kinds of callers:
 
-An officer makes a machine token with `POST /api/organizations/<id>/tokens` (`name`, `kind` of `app`, `agent` or `cli`, `scopes`, optional `expires_days`, optional `limits`). `limits` narrows the tools of a connected service, such as `{"github": {"repos": ["my-org/*"], "tools": ["github.*issue*"]}}` ([integrations](./integrations.md#tools-for-agents)). The response shows the token once. The database keeps its SHA-256 hash and its first characters. `DELETE .../tokens/<id>` revokes it. A machine token with `tokens:manage` can do the same with the `tokens.*` tools. A token that it makes gets only its scopes and its limits. If the calling token expires, the new token expires at the same time or earlier. If it is revoked, the new token and the tokens that it made stop working too (up to 5 levels).
+| Kind | Who | Token |
+| --- | --- | --- |
+| Agents | MCP clients that signed in with OAuth (Claude, Cursor) | kind `oauth`, see [OAuth for MCP clients](#oauth-for-mcp-clients) |
+| Services | bots, CI, scripts, the Sparky engine | kind `app`, made by an officer (`agent` and `cli` still work) |
+
+- Make one with `POST /api/organizations/<id>/tokens` (`name`, `kind`, `scopes`, optional `expires_days`, `limits`). Revoke with `DELETE .../tokens/<id>`.
+- `limits` narrows a connected service, such as `{"github": {"repos": ["my-org/*"], "tools": ["github.*issue*"]}}` ([integrations](./integrations.md#tools-for-agents)).
+- The token shows once. The database keeps its SHA-256 hash and prefix.
+- A token with `tokens:manage` can make child tokens with at most its own scopes, limits and expiry. Revoking a parent revokes its children (up to 5 levels).
 
 - A machine token belongs to one org. A route for a different org refuses it with 403.
 - A module declares its scopes with `scopes.declare(name, description, integration=None, uses=())` from `modules/auth/scopes.py`. `integration` names the service whose own tools the scope gives. `uses` names the services that the scope calls with the org's keys, such as `knowledge:read` and `embeddings`.
-- `GET .../tokens` lists all scopes and, under `uses`, the services each scope calls. Under `integrations` it lists every integration: whether the org connected it, its own scopes, the tools each scope gives (`tools`), whether the tools come from the service's MCP server (`remote`), the Platform scopes that call it (`through`), the modules that use it (`used_by`), and its limits. The Connections page shows each integration's scopes with their tools, and marks a Platform scope that calls a service with the service icon.
-- `GET .../tokens` also puts the scopes that no integration owns in `groups`, lists the admin scopes under `admin`, and sends the `presets`: read only, read and write (no admin scopes) and all. The Connections page shows the groups with a box that chooses each scope of a group, and a button for each preset. A preset does not choose the scopes of an integration that the org did not connect.
+- `GET .../tokens` returns everything the Connections page needs: scopes, `integrations` (connected, scopes, tools, `remote`, `through`, `used_by`, limits), `groups`, `admin` and `presets` (read only, read and write, all).
 - Officer routes do not accept a machine token. It is not a JWT, so they return 401.
 - `GET /api/auth/machine/whoami` returns the org, name, kind and scopes of a token.
 
@@ -89,9 +94,10 @@ flowchart TD
 
 ## OAuth for MCP clients
 
-The MCP server is also an OAuth 2.1 authorization server, so an MCP client can connect with no token to paste. The client identifies itself with a Client ID Metadata Document, or registers itself (dynamic client registration, RFC 7591). An officer signs in with Discord and approves an org, scopes and integration limits. The client then gets a machine token of kind `oauth`. The code is in `modules/mcp/`: the `oauth*.py` files, `client_auth.py` and `edges.py`. `oauth.py` lists what each file holds. The `mcp` SDK serves the protocol routes. The rules follow the MCP spec of 2026-07-28.
+The MCP server is an OAuth 2.1 authorization server, so MCP clients connect without pasting a token. An officer signs in with Discord and approves an org, scopes and limits. The client gets a machine token of kind `oauth`. Code: `modules/mcp/` (`oauth*.py`, `client_auth.py`, `edges.py`). Follows the MCP spec of 2026-07-28.
 
-The public URL of the MCP server is `<ACCOUNTS_BASE_URL>/mcp`, such as `https://api.thesoda.io/mcp`. `MCP_PUBLIC_URL` replaces it when the MCP server has its own host, such as `https://<pod id>-8001.proxy.runpod.net/mcp`. OAuth is on when this URL uses HTTPS, or HTTP on `localhost`. If the URL is missing or not valid, the MCP server logs a warning, has no OAuth routes and works as before. The Connections page shows the URL and whether OAuth is on.
+- Public URL: `<ACCOUNTS_BASE_URL>/mcp`, or `MCP_PUBLIC_URL` when the MCP server has its own host.
+- OAuth is on when that URL is HTTPS, or HTTP on `localhost`. Otherwise it logs a warning and serves tokens only.
 
 To turn it on:
 
@@ -99,9 +105,7 @@ To turn it on:
 2. Add `<public URL>/oauth/callback`, such as `https://api.thesoda.io/mcp/oauth/callback`, to the redirects of the Discord app (`CLIENT_ID`).
 3. Set `SECRETS_KEY` if clients with a client secret must register. Public clients with PKCE do not need it.
 
-The deploy on a push to `main` runs the migration and recreates the `mcp` container. When OAuth is on, `/mcp` returns 401 with `WWW-Authenticate: Bearer resource_metadata="...", scope="org:read"` for a request with no valid token. A client reads that URL to find the sign-in, and asks for the scopes in `scope` first.
-
-Every OAuth route is under the public URL, so the proxy needs only the one location. The two discovery documents are outside it, under `/.well-known/` on the host, with the path of the public URL after the document name: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/mcp`. Clients look for them there. The API serves them, and the MCP server serves them too, for a host that has only the MCP server.
+With OAuth on, `/mcp` without a valid token returns 401 with `WWW-Authenticate: Bearer resource_metadata="...", scope="org:read"`. The client follows that to sign in.
 
 | Route | Served by | Does |
 | --- | --- | --- |
@@ -116,9 +120,9 @@ Every OAuth route is under the public URL, so the proxy needs only the one locat
 
 ### Client ID Metadata Documents
 
-A client can use the HTTPS URL of a JSON document about itself as its `client_id`, such as `https://app.example.com/oauth/client.json` (draft-ietf-oauth-client-id-metadata-document). The MCP spec prefers it to `/mcp/register`, which it marks deprecated. The authorization server metadata has `client_id_metadata_document_supported: true`, so the client does not call `/mcp/register`. When a request has such a `client_id`, the MCP server fetches the document, checks it and keeps it in `oauth_clients`.
+A client can use the HTTPS URL of a JSON document about itself as its `client_id` (the MCP spec prefers this to `/mcp/register`). The server fetches, checks and caches it in `oauth_clients`.
 
-The `client_id` URL must use `https` and have a path. It must not have a fragment, a user name or password, or `.` and `..` segments. It can have 2048 characters at most.
+- The URL is `https` with a path, no fragment, no credentials, no `.`/`..`, at most 2048 characters.
 
 The fetch:
 
@@ -126,17 +130,20 @@ The fetch:
 - The server does not follow redirects. Any status other than 200 is an error.
 - The server reads 5 KB at most and waits 5 seconds at most.
 
-The document must be a JSON object with `client_id` equal to the URL, `client_name` and `redirect_uris`. It must not have `client_secret`. `token_endpoint_auth_method` must be `none`, absent, or `private_key_jwt` (see [Client keys](#client-keys)). The redirect URIs follow the same rules as for a registered client. `grant_types` must include `authorization_code`, and `response_types` must include `code`.
+The document:
 
-The server keeps a valid document for its `Cache-Control: max-age`, at most 24 hours, and 1 hour when the header has no `max-age`. `no-store` and `no-cache` make it fetch the document at each request. The server does not keep a failed fetch or a document that is not valid: the request fails with `Client ID ... not found`, and the next request fetches again.
+- Has `client_id` equal to the URL, `client_name`, `redirect_uris`, no `client_secret`.
+- `token_endpoint_auth_method` is `none`, absent, or `private_key_jwt` ([Client keys](#client-keys)).
+- `grant_types` includes `authorization_code`, `response_types` includes `code`.
+- Cached for `max-age` (cap 24 hours, default 1 hour). Failed fetches are not cached.
 
-The consent page shows the host of the `client_id` URL as the client, such as `app.example.com`. For a client from `/mcp/register`, it says that Platform cannot check the name. For a redirect URI on `localhost`, `127.0.0.1` or `[::1]`, it shows a warning: any program on the computer can use that address and give the name of another client.
+The consent page names the client by the document's host. A registered client is marked as unverified, and a localhost redirect gets a warning.
 
 ### Client keys
 
-A document client can authenticate with a key pair instead of no secret: `private_key_jwt` (RFC 7523). Its document has `token_endpoint_auth_method: private_key_jwt` and its public keys, as `jwks` (a JWK set) or `jwks_uri` (an https URL of one), not both. A key in the document must not have private members, such as `d`. `token_endpoint_auth_signing_alg` can fix the algorithm. The code is in `modules/mcp/client_auth.py`.
+A document client can sign in with a key pair: `private_key_jwt` (RFC 7523). The document holds public keys as `jwks` or `jwks_uri` (not both, no private members). Code: `modules/mcp/client_auth.py`.
 
-At `/mcp/token` and `/mcp/revoke`, the client sends `client_id`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion`, a JWT that it signs with its private key. The server checks:
+At `/mcp/token` and `/mcp/revoke` the client sends a signed `client_assertion`. The server checks:
 
 - The algorithm is one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 and EdDSA. A shared secret algorithm, such as HS256, is refused.
 - The signature matches a key of the client: the key with the `kid` of the JWT, of the key type of the algorithm.
@@ -144,13 +151,27 @@ At `/mcp/token` and `/mcp/revoke`, the client sends `client_id`, `client_asserti
 - `exp` is in the future and at most 5 minutes away, with 30 seconds of leeway.
 - The `jti` was not used before. The `oauth_assertions` table keeps the hash of each `jti` until the assertion expires, for every process.
 
-The server fetches a `jwks_uri` with the same rules as a document, but reads 20 KB at most. It keeps the keys in the process for the time of the cache headers. If a JWT has a `kid` that is not in the kept keys, it fetches them again, at most once a minute, so a client can change its keys. A failed check gets 401 `invalid_client`.
-
-A client from `/mcp/register` cannot use `private_key_jwt`: the SDK refuses that method at registration.
+- `jwks_uri` is fetched like a document (20 KB cap). An unknown `kid` refetches, at most once a minute.
+- A failed check gets 401 `invalid_client`.
+- Registered clients cannot use `private_key_jwt`.
 
 ### The flow
 
-These steps show the flow.
+```mermaid
+sequenceDiagram
+  participant C as MCP client
+  participant M as MCP server
+  participant D as Discord
+  participant O as Officer
+  C->>M: /mcp/authorize (PKCE S256)
+  M->>D: /mcp/oauth/login, state in cookie
+  D->>M: /mcp/oauth/callback
+  M->>O: consent page: org, scopes, limits
+  O->>M: approve
+  M-->>C: code (5 min) + iss
+  C->>M: /mcp/token with verifier
+  M-->>C: plat_ (1 h) + platr_ (30 d)
+```
 
 1. The client sends the browser to `/mcp/authorize`. The server stores the request and sends the browser to `/mcp/oauth/login`.
 2. `/mcp/oauth/login` puts a sign-in key in a cookie and sends the browser to Discord with the key as the `state`.
@@ -161,12 +182,12 @@ These steps show the flow.
 
 ### Rules
 
-- The access token is a machine token of kind `oauth`, with the org, scopes and limits that the officer chose and the officer's Discord id as `created_by`. It is on the Connections page. Revoke it there to disconnect the client: its refresh token also stops working.
-- The consent page shows the scopes in the same groups as the Connections page: the groups of `GROUPS` in `modules/auth/scopes.py`, then one group for each integration. Each scope has a tag: read, write or admin. A new scope needs a group in `GROUPS`, or a test fails.
-- A preset of the consent page chooses a set of scopes: the scopes that the client asked for, the read scopes, all but the admin scopes (`ADMIN` in `modules/auth/scopes.py`), all or none. The officer can then change single scopes. The presets and the All and None buttons of each group use a script. The CSP lets only that script run, by its hash. The script tag has `data-cfasync="false"`: Cloudflare Rocket Loader otherwise changes the script and runs it from a loader that the CSP blocks. With no script, the presets and the buttons stay hidden and the check boxes still work.
-- The limits are the same as the limits of a token from the Connections page, such as `repos` and `tools` for GitHub. The consent page has a field for each one. An empty field gives no limit.
-- A refresh gives a new access token and a new refresh token, and the old ones stop working. The machine token keeps its id, so the Connections page shows one row for each connection. A refresh can ask for fewer scopes with `scope`. The new access token gets only those scopes, and the Connections page shows them. The connection keeps the scopes that the officer approved, so a later refresh can ask for them again. A refresh without `scope` gets all of them. A refresh that asks for a scope the officer did not approve gets `invalid_scope`.
-- Each refresh checks that the officer who approved the connection still has the officer role in the org. If not, the server revokes the token and the refresh fails. If Discord does not answer, the refresh works when the last check is less than 24 hours old. An access token lasts 1 hour, so a connection stops within an hour after the officer loses the role. If Discord does not answer at that refresh, it can continue for up to 24 hours more.
+- The access token is a machine token of kind `oauth` with the approving officer as `created_by`. Revoke it on the Connections page to disconnect the client.
+- Consent groups scopes like the Connections page (`GROUPS` in `modules/auth/scopes.py`). A new scope without a group fails a test.
+- Presets: what the client asked for, read, all but admin, all, none. The preset script runs under a CSP hash with `data-cfasync="false"` (Cloudflare Rocket Loader breaks it otherwise).
+- Limits match Connections-page limits. Empty means no limit.
+- A refresh rotates both tokens and keeps the token id. It can ask for fewer scopes, never more than approved (`invalid_scope`).
+- Each refresh re-checks the officer role. If Discord is down, a check under 24 hours old still counts.
 - An officer cannot make a token of kind `oauth` with `POST .../tokens`.
 - The officer check always applies, also when `ACCESS_ENFORCE=false`.
 - If a request has `resource` (RFC 8707), it must be the public URL or a path above it on the same origin, such as `https://api.thesoda.io`. A `resource` of another server gets `error=invalid_target`.
@@ -179,31 +200,45 @@ These steps show the flow.
 
 ### Origin check
 
-A request to `/mcp` with an `Origin` header that is not allowed gets 403, against DNS rebinding (the Streamable HTTP transport of the MCP spec). The allowed origins are the origin of the public URL, such as `https://api.thesoda.io`, and any port on `localhost`, `127.0.0.1` and `[::1]`, for local tools such as MCP Inspector. A request with no `Origin`, as from a desktop app, a CLI or a server, passes. The check is on also when OAuth is off.
+`/mcp` refuses a disallowed `Origin` with 403 (DNS rebinding). Allowed: the public URL's origin and any localhost port. No `Origin` passes. Always on.
 
 ### Step-up
 
-A new connection asks for `org:read` (the scope hint). An OAuth token also sees, in `tools/list`, the module tools of its org that need a scope it does not have. Their description says which scope. When the client calls one, `/mcp` returns 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>", resource_metadata="..."`. A `batch` call gets all the missing scopes in one answer. The client then signs in again and asks for its scopes and the new one. The consent page selects them, and the officer decides. Each refused call is in the audit log with `details.step_up`.
+```mermaid
+flowchart LR
+  C["OAuth client calls a tool<br/>outside its scopes"] --> R["403 insufficient_scope<br/>scope=#lt;needed#gt;"]
+  R --> S["client signs in again"]
+  S --> O["officer approves the new scope"]
+```
 
-Other machine tokens get no step-up: they see only the tools of their scopes, and a tool outside them gets the same answer as an unknown tool. The tools of connected services (integrations) also get no step-up.
-
-Each sign-in makes a new connection. The connection that the client had before stays on the Connections page until its refresh token expires or an officer revokes it.
+- New connections start with `org:read`. OAuth tokens see out-of-scope module tools with the scope they need.
+- Refusals are audited with `details.step_up`.
+- Other machine tokens and integration tools get no step-up. An out-of-scope tool looks unknown.
+- Each sign-in is a new connection. The old one stays until it expires or is revoked.
 
 ### Client secrets
 
-A client with a secret can send it in the HTTP Basic header or as `client_secret` in the form, whatever method it registered. RFC 7591 makes `client_secret_basic` the default, but the SDK records `client_secret_post` for a client that names no method. A client that follows the RFC would otherwise get 401 at `/mcp/token`. With Basic, `client_id` can be in the header only (RFC 6749 2.3.1); the server then puts it in the form for the SDK. If the header and the form name different clients, the request gets 401. A request that uses more than one client authentication method (a Basic header, `client_secret` in the form, a `client_assertion`) also gets 401 (RFC 6749 2.3).
+- A secret works in the Basic header or as `client_secret`, whatever method was registered. (The SDK records `client_secret_post` by default, which breaks RFC clients otherwise.)
+- Header and form naming different clients: 401.
+- More than one auth method in one request: 401.
 
 ### Refused requests
 
-A client often shows only a general error, such as "Failed to register dynamic client" or "OAuth provider rejected the token exchange", when the server refuses it. So the MCP server logs each refusal of `/mcp/register`, `/mcp/token` and `/mcp/revoke` as a warning: `client registration refused ...`, `token request refused ...` or `token revocation refused ...`, with `ip=... status=... answer=... request=...`. For `/mcp/token` and `/mcp/revoke`, `request` has `grant_type`, `client_id`, `redirect_uri`, `scope`, `resource` and the kind of `authorization` header, and only the names of the other fields: never a code, verifier, token, secret or assertion. `answer` is the error that the client got. For a registration, `request` has the client name, redirect URIs, `token_endpoint_auth_method`, grant and response types, `application_type`, `scope`, `client_uri` and `software_id`, and the names of the other fields. It never has the values of secrets or keys. Each URL in the line is cut to scheme, host, port and path, because a user, password, query or fragment can hold a credential. The warnings also reach Sentry. Read them with `podman logs soda-mcp 2>&1 | grep "refused"`.
+Clients show vague errors, so the server logs every refusal of `/register`, `/token` and `/revoke` as a warning (also sent to Sentry):
+
+```
+token request refused ip=... status=... answer=... request=...
+```
+
+- `request` holds safe fields only. Codes, verifiers, tokens, secrets and assertions are never logged. URLs are cut to scheme, host, port and path.
+- Read them: `podman logs soda-mcp 2>&1 | grep "refused"`.
 
 ### Rate limits
 
-Each client IP has a limit on the OAuth routes. Over the limit, the route returns 429 with `Retry-After`. Each process of the MCP server counts on its own. The limits are `RATE_LIMITS` in `modules/mcp/oauth_rate_limit.py`.
+Per client IP, per process. Over the limit: 429 with `Retry-After`. Values: `RATE_LIMITS` in `modules/mcp/oauth_rate_limit.py`.
 
-The client IP comes from `X-Forwarded-For` when the request comes from a trusted address. `mcp_main.py` trusts `127.0.0.1`, `::1` and the default gateway. In a container, the gateway is the host, where the reverse proxy runs. The log line `X-Forwarded-For trusted from ...` at the start shows the list. If the proxy connects from another address, set `FORWARDED_ALLOW_IPS` to it. Each request line of `podman logs soda-mcp` starts with the client IP, so you can check it.
-
-Caution: do not set `FORWARDED_ALLOW_IPS=*`. uvicorn then uses the first address of `X-Forwarded-For`, which the client sets, and a client can get past the limit. The MCP server does not start with `*` in the list.
+- The IP comes from `X-Forwarded-For` only from trusted addresses (`127.0.0.1`, `::1`, the default gateway). Set `FORWARDED_ALLOW_IPS` if the proxy is elsewhere.
+- Never `FORWARDED_ALLOW_IPS=*`. Clients could spoof their IP. The server refuses to start with it.
 
 | Path under the public URL | Requests of one IP |
 | --- | --- |
@@ -225,26 +260,26 @@ The decorators are in `modules/auth/decorators.py`. `officer_route`, `machine_ro
 | `member_required` | A Discord session (`session["discord_id"]`) of a member of the org's server |
 | `machine_scope_required(scope)` | A machine token with the scope. It sets `g.machine_caller` |
 
-`error_handler` from `core/http/responses.py` turns a `ServiceError` into `{"error": message}` with its status. Any other error goes to the app handler: a JSON 500 with an `error_id`. The decorators run the view outside their own checks, so a crash in the view is a 500, not an auth refusal.
+`error_handler` (`core/http/responses.py`) turns a `ServiceError` into `{"error": message}`. Anything else is a JSON 500 with an `error_id`. A crash in the view is a 500, not an auth refusal.
 
 ## Access checks
 
-`modules/auth/access.py` decides whether a caller may act on the org in the URL. A caller may act on an org if they have its officer role in Discord, or if they are the superadmin. The result for a Discord id stays in a cache for 60 seconds.
+`modules/auth/access.py` lets a caller act on an org if they hold its officer role in Discord, or are the superadmin. Cached 60 seconds per Discord id.
 
-The checks have two modes:
+| `ACCESS_ENFORCE` | Result |
+| --- | --- |
+| `false` (default) | request passes, logs `access decision=would_deny reason=...` |
+| `true` | 403 (503 for `bot_unavailable`), logs `decision=deny` |
 
-- `ACCESS_ENFORCE=false` (default): the request goes through. The API logs one line for each request that it would refuse: `access decision=would_deny reason=... route=... org=... credential=...`.
-- `ACCESS_ENFORCE=true`: the API refuses the same requests with 403 (503 for `bot_unavailable`) and logs `decision=deny`.
+Always enforced, whatever the setting: superadmin routes, the OAuth `state` check, and `member_login` without a matching Clerk token. Public member lists always hide emails and student ids from non-officers.
 
-Superadmin routes do not follow the setting: they always refuse a caller who is not in `SYS_ADMIN` (`not_superadmin`, 403), because they add and remove orgs and set their limits. The OAuth `state` check of `/api/auth/callback` and `member_login` do not follow it either. The callback always refuses a wrong state. `member_login` always refuses an email without a matching Clerk token (`member_login_unverified`, 403), because it reads and changes the member's record.
+Reasons: `not_org_officer`, `not_officer`, `not_superadmin`, `no_discord_id`, `no_platform_credential`, `bot_unavailable`, `oauth_state_mismatch`, `member_login_unverified`, `checkout_price_mismatch` (409).
 
-The reasons are `not_org_officer`, `not_officer`, `not_superadmin`, `no_discord_id`, `no_platform_credential`, `bot_unavailable`, `oauth_state_mismatch`, `member_login_unverified`, and `checkout_price_mismatch` (409). Public member lists remove emails and student ids for callers that are not officers of the org, also while `ACCESS_ENFORCE` is false. They do not refuse the request.
-
-Turn on enforcement when the log shows no `would_deny` lines from real callers.
+Turn enforcement on once the log shows no `would_deny` from real callers.
 
 ## Members
 
 - Clerk: `modules/auth/clerk.py` checks the token against `CLERK_SECRET_KEY` and `CLERK_AUTHORIZED_PARTIES` and gets the primary email. The email is the identity: the API finds the member by `users.email`.
 - `POST /api/points/<org>/member_login` needs a Clerk token with the same email as the body. Without one it returns 403 and changes nothing, also while `ACCESS_ENFORCE` is false. It logs `member_login_unverified`.
-- Store sign-in: `GET /api/auth/store_login?org=<prefix>` sends the member to Discord with the `identify` scope. The callback at `REDIRECT_URI` writes `session["discord_id"]`, which `member_required` reads, and sends the browser to `<CLIENT_URL>/store/<prefix>`. With `?page=godfather` it returns to `/godfather/<prefix>` instead; another `page` value returns to the store. With `?client=dashboard`, it uses `DASHBOARD_URL`. If the `state` does not match, the callback refuses the sign-in in report mode too, and adds `?error=` to the store URL.
+- Store sign-in: `GET /api/auth/store_login?org=<prefix>` signs in with Discord (`identify`), sets `session["discord_id"]`, and returns to `<CLIENT_URL>/store/<prefix>` (`?page=godfather` returns to `/godfather/<prefix>`). A bad `state` always fails.
 - `GET /api/points/<org>/member_profile` finds the member by the Discord session, else by the session of `member_login`. With a Discord session, it checks membership of the org's server as `member_required` does.
