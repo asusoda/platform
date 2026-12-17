@@ -52,16 +52,14 @@ Everything runs on Postgres 16 with pgvector. Modules live in `modules/`, each w
 
 ## Benchmarks
 
-How long people wait as more of them use one server at once. Each simulated person sends a request about every 10 s
-(90% reads, 10% writes). Load test on synthetic data, 5 orgs and 5,000 users, on 16 cores of an AMD EPYC 7713.
+Single server (gunicorn, 1 worker × 8 threads), 90% reads / 10% writes, 10 s mean think time, median of 3 runs. Synthetic data (5 orgs, 5,000 users), 16 cores of an AMD EPYC 7713.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/benchmarks/scaling-dark.svg">
-  <img alt="p95 response time against people browsing at once, log scales: 35 ms for 50 people, under 100 ms up to 200, 487 ms for 700, then 5.3 s for 800 and 9.6 s for 1,600" src="site/public/benchmarks/scaling-light.svg">
+  <img alt="p95 latency vs. concurrent users, log scales: 35 ms at 50 users, 487 ms at 700, 9.6 s at 1,600" src="site/public/benchmarks/scaling-light.svg">
 </picture>
 
-One server handles about 70 requests a second. Past 700 people it is full, and requests wait in line. No request
-failed at any load.
+p95 stays under 500 ms up to 700 concurrent users; throughput saturates near 70 req/s.
 
 [benchmarks/](benchmarks/RESULTS.md)
 

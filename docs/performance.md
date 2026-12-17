@@ -8,19 +8,11 @@ Each point or bar is the median of 3 runs after a warm-up, and each whisker goes
 
 ## Load
 
-![p95 response time against people browsing at once, log scales: 35 ms for 50 people, under 100 ms up to 200, 487 ms for 700, then 5.3 s for 800 and 9.6 s for 1,600](../site/public/benchmarks/scaling-light.svg)
+![p95 latency vs. concurrent users, log scales: 35 ms at 50 users, 487 ms at 700, 9.6 s at 1,600](../site/public/benchmarks/scaling-light.svg)
 
-How long people wait as more of them use one server at once. Each simulated person waits a random 5 to 15 s between
-requests, so each makes about one request every 10 s, as someone clicking through the dashboard would. 90% of requests
-are reads (the user list and the public leaderboard) and 10% are writes (assigning points). Synthetic data, 5 orgs and
-5,000 users. The server runs as in production: 1 gunicorn worker with 8 threads. The p95 is the time that 95% of
-requests stay under.
+Single server (gunicorn, 1 worker × 8 threads), 90% reads / 10% writes, 10 s mean think time, median of 3 runs. Synthetic data, 5 orgs and 5,000 users.
 
-- Up to 200 people at once, 95% of requests finish in under 100 ms.
-- Up to 700 people, they finish in under 500 ms.
-- One server handles about 70 requests a second. Past 700 people it is full, and requests wait in line: 5.3 s at 800
-  people, 9.6 s at 1,600.
-- No request failed at any load.
+p95 stays under 500 ms up to 700 concurrent users; throughput saturates near 70 req/s.
 
 ## Migration downtime
 
