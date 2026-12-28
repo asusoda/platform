@@ -16,11 +16,11 @@ DEFAULT_DAYS = 30
 MAX_DAYS = 90
 
 
-def _day(value: datetime.datetime | None) -> str | None:
+def _to_day(value: datetime.datetime | None) -> str | None:
     return value.date().isoformat() if value else None
 
 
-def _series(
+def _build_series(
     key: str, title: str, unit: str, dates: list[str], rows: Iterable[tuple[datetime.datetime | None, float, bool]]
 ) -> dict:
     """Sums values per day. A row is (time, value, failed); failed rows also count in the day's failed total."""
@@ -29,7 +29,7 @@ def _series(
     values = dict.fromkeys(dates, 0.0)
     failed = dict.fromkeys(dates, 0.0)
     for when, value, bad in rows:
-        day = _day(when)
+        day = _to_day(when)
         if day not in values:
             continue
         values[day] += value
@@ -63,14 +63,14 @@ def trends(db, org: Organization, days: int = DEFAULT_DAYS) -> dict:
         .all()
     )
     series = [
-        _series(
+        _build_series(
             "actions",
             "Officer and app actions",
             "actions",
             dates,
             ((when, 1, False) for when, source, _, _ in audit_rows if source != "job"),
         ),
-        _series(
+        _build_series(
             "jobs",
             "Job runs",
             "runs",
@@ -88,17 +88,19 @@ def trends(db, org: Organization, days: int = DEFAULT_DAYS) -> dict:
             Points.organization_id == org_id, Points.timestamp >= since, Points.points > 0
         )
         series.append(
-            _series("points", "Points given", "points", dates, ((when, points or 0, False) for when, points in rows))
+            _build_series(
+                "points", "Points given", "points", dates, ((when, points or 0, False) for when, points in rows)
+            )
         )
     if on("points.store"):
         rows = db.query(Order.created_at).filter(Order.organization_id == org_id, Order.created_at >= since)
-        series.append(_series("orders", "Store orders", "orders", dates, ((when, 1, False) for (when,) in rows)))
+        series.append(_build_series("orders", "Store orders", "orders", dates, ((when, 1, False) for (when,) in rows)))
     # Knowledge is always on, so its chart shows only when the window has data.
     rows = db.query(KnowledgeRun.started_at, KnowledgeRun.error).filter(
         KnowledgeRun.organization_id == org_id, KnowledgeRun.started_at >= since
     )
     series.append(
-        _series("knowledge", "Knowledge runs", "runs", dates, ((when, 1, bool(error)) for when, error in rows))
+        _build_series("knowledge", "Knowledge runs", "runs", dates, ((when, 1, bool(error)) for when, error in rows))
     )
     if on("feeds"):
         rows = (
@@ -107,7 +109,7 @@ def trends(db, org: Organization, days: int = DEFAULT_DAYS) -> dict:
             .filter(Feed.organization_id == org_id, FeedRun.started_at >= since)
         )
         series.append(
-            _series(
+            _build_series(
                 "feed_posts", "Webhook posts", "posts", dates, ((when, posted or 0, False) for when, posted, _ in rows)
             )
         )

@@ -52,7 +52,7 @@ class Unauthorized(Exception):
     pass
 
 
-def _token(ctx) -> str | None:
+def _request_token(ctx) -> str | None:
     request = getattr(ctx, "request", None)
     header = request.headers.get("authorization", "") if request is not None else ""
     return header[7:].strip() if header.lower().startswith("bearer ") else None
@@ -81,28 +81,28 @@ def _call(token: str | None, name: str, arguments: dict | None) -> types.CallToo
     with db_connect.SessionLocal() as db:
         caller = machine_tokens.verify(db, token)
         if caller is None:
-            return _error("A valid machine token is required")
+            return _error_result("A valid machine token is required")
         try:
             result = runtime.call(db, caller, name, arguments, source="mcp")
         except ToolError as error:
-            return _error(error.message)
+            return _error_result(error.message)
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(result, default=str))],
             structured_content=result if isinstance(result, dict) else {"result": result},
         )
 
 
-def _error(message: str) -> types.CallToolResult:
+def _error_result(message: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=message)], is_error=True)
 
 
 async def on_list_tools(ctx, params) -> types.ListToolsResult:
-    tools = await to_thread.run_sync(_list, _token(ctx))
+    tools = await to_thread.run_sync(_list, _request_token(ctx))
     return types.ListToolsResult(tools=tools)
 
 
 async def on_call_tool(ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
-    return await to_thread.run_sync(_call, _token(ctx), params.name, params.arguments)
+    return await to_thread.run_sync(_call, _request_token(ctx), params.name, params.arguments)
 
 
 def build_server() -> Server:

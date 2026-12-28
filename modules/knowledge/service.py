@@ -140,7 +140,7 @@ def set_publisher(db, org_id: int, on: object) -> list[dict]:
     return publishers(db)
 
 
-def _vector(value: Any, field: str) -> list[float]:
+def parse_vector(value: Any, field: str) -> list[float]:
     if not isinstance(value, list) or len(value) != DIMENSIONS:
         raise KnowledgeError(f"{field} must be a list of {DIMENSIONS} numbers")
     try:
@@ -152,17 +152,17 @@ def _vector(value: Any, field: str) -> list[float]:
     return vector
 
 
-def _optional_text(value: Any, field: str, limit: int) -> str | None:
-    return None if value is None else _text(value, field, limit)
+def parse_optional_text(value: Any, field: str, limit: int) -> str | None:
+    return None if value is None else parse_text(value, field, limit)
 
 
-def _text(value: Any, field: str, limit: int) -> str:
+def parse_text(value: Any, field: str, limit: int) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise KnowledgeError(f"{field} must be a non-empty string of at most {limit} characters")
     return value.strip()
 
 
-def _source_dict(source: KnowledgeSource, version: KnowledgeVersion | None = None) -> dict:
+def source_to_dict(source: KnowledgeSource, version: KnowledgeVersion | None = None) -> dict:
     return {
         "id": source.id,
         "key": source.key,
@@ -212,8 +212,8 @@ def _validate_chunks(chunks: Any) -> list[dict]:
                 "ordinal": ordinal,
                 "level": level,
                 "parent_ordinal": parent,
-                "content": _text(chunk.get("content"), f"chunks[{index}].content", MAX_CHUNK_CHARS),
-                "embedding": None if embedding is None else _vector(embedding, f"chunks[{index}].embedding"),
+                "content": parse_text(chunk.get("content"), f"chunks[{index}].content", MAX_CHUNK_CHARS),
+                "embedding": None if embedding is None else parse_vector(embedding, f"chunks[{index}].embedding"),
             }
         )
     for index, row in enumerate(rows):
@@ -229,7 +229,7 @@ def _validate_chunks(chunks: Any) -> list[dict]:
 
 # a fingerprint of the content. same fingerprint = nothing changed = we can skip the embedding, which is the slow
 # part (and often costs money).
-def _content_hash(rows: list[dict]) -> str:
+def _hash_rows(rows: list[dict]) -> str:
     digest = hashlib.sha256()
     for row in sorted(rows, key=lambda found: found["ordinal"]):
         digest.update(f"{row['ordinal']}:{row['level']}:{row['parent_ordinal']}:".encode())
@@ -250,9 +250,9 @@ def put_source(db, org_id: int, org_prefix: str, key: str, data: dict, embedder:
     """Create or replace a source from untrusted input. Commits. Returns the source and whether it changed."""
     if not isinstance(key, str) or not KEY_PATTERN.match(key):
         raise KnowledgeError("key must be 1 to 255 letters, digits or ._:/- and start with a letter or digit")
-    category = _text(data.get("category"), "category", 100)
-    title = _optional_text(data.get("title"), "title", 500)
-    url = _optional_text(data.get("url"), "url", 2000)
+    category = parse_text(data.get("category"), "category", 100)
+    title = parse_optional_text(data.get("title"), "title", 500)
+    url = parse_optional_text(data.get("url"), "url", 2000)
     public = data.get("public", False)
     if not isinstance(public, bool):
         raise KnowledgeError("public must be true or false")
@@ -261,7 +261,7 @@ def put_source(db, org_id: int, org_prefix: str, key: str, data: dict, embedder:
     rows = _validate_chunks(data.get("chunks"))
     content_hash = data.get("content_hash")
     if content_hash is None:
-        content_hash = _content_hash(rows)
+        content_hash = _hash_rows(rows)
     elif not isinstance(content_hash, str) or not 0 < len(content_hash) <= 64:
         raise KnowledgeError("content_hash must be a string of at most 64 characters")
 
@@ -279,17 +279,17 @@ def put_source(db, org_id: int, org_prefix: str, key: str, data: dict, embedder:
             {"category": category, "public": public}, synchronize_session=False
         )
         db.commit()
-        return {"source": _source_dict(source, current), "changed": False}
+        return {"source": source_to_dict(source, current), "changed": False}
 
     check_passages(db, source, len(rows))
     model = None
     if rows[0]["embedding"] is not None:
-        model = _text(data.get("embedding_model"), "embedding_model", 200)
+        model = parse_text(data.get("embedding_model"), "embedding_model", 200)
     else:
         model = _embed(rows, embedder)
     version = _write_version(db, source, rows, content_hash, model)
     db.commit()
-    return {"source": _source_dict(source, version), "changed": True}
+    return {"source": source_to_dict(source, version), "changed": True}
 
 
 def _embed(rows: list[dict], embedder: Embedder | None) -> str | None:
@@ -301,7 +301,7 @@ def _embed(rows: list[dict], embedder: Embedder | None) -> str | None:
     except EmbeddingError as error:
         raise KnowledgeError(str(error), 502) from error
     for row, vector in zip(rows, vectors, strict=True):
-        row["embedding"] = _vector(vector, "embedding from the embedding service")
+        row["embedding"] = parse_vector(vector, "embedding from the embedding service")
     return embedder.model
 
 
@@ -352,7 +352,7 @@ def _find(db, org_id: int, key: str) -> KnowledgeSource:
 
 def get_source(db, org_id: int, key: str) -> dict:
     source = _find(db, org_id, key)
-    return _source_dict(source, db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first())
+    return source_to_dict(source, db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first())
 
 
 def list_sources(db, org_id: int, category: str | None = None) -> list[dict]:
@@ -362,7 +362,7 @@ def list_sources(db, org_id: int, category: str | None = None) -> list[dict]:
     query = query.filter(KnowledgeSource.organization_id == org_id)
     if category:
         query = query.filter(KnowledgeSource.category == category)
-    return [_source_dict(source, vector) for source, vector in query.order_by(KnowledgeSource.key).all()]
+    return [source_to_dict(source, vector) for source, vector in query.order_by(KnowledgeSource.key).all()]
 
 
 def delete_source(db, org_id: int, key: str) -> None:
@@ -375,7 +375,7 @@ def delete_source(db, org_id: int, key: str) -> None:
 # Reading a source in full
 
 
-def _readable(db, org_id: int, key: str, chunk_id: str | None) -> KnowledgeSource:
+def _find_readable(db, org_id: int, key: str, chunk_id: str | None) -> KnowledgeSource:
     """The source the org may read: the one that holds chunk_id, else its own source, else one of a submodule it
     subscribes to, else the oldest public one."""
     subscribed = select(SubmoduleSubscription.submodule_id).where(SubmoduleSubscription.organization_id == org_id)
@@ -417,7 +417,7 @@ def _readable(db, org_id: int, key: str, chunk_id: str | None) -> KnowledgeSourc
 
 # search can hit a summary too, and a summary has no text of its own on the page. so walk down from it, level by
 # level, until we reach the real text under it.
-def _focus(db, version_id: Any, chunk_id: str | None) -> list[str]:
+def _focus_ids(db, version_id: Any, chunk_id: str | None) -> list[str]:
     """The ids of the page text rows that chunk_id covers: itself, or the rows below a summary."""
     if not chunk_id:
         return []
@@ -469,10 +469,10 @@ def read_source(db, org_id: int, key: str, *, chunk_id: Any = None, offset: Any 
         raise KnowledgeError("chunk must be a chunk id")
     if offset is not None and (not isinstance(offset, int) or isinstance(offset, bool) or offset < 0):
         raise KnowledgeError("offset must be a non-negative integer")
-    source = _readable(db, org_id, key, chunk_id)
+    source = _find_readable(db, org_id, key, chunk_id)
     version = db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first()
     own = source.organization_id == org_id
-    body = _source_dict(source, version) | {"own": own, "text_chars": version.text_chars if version else None}
+    body = source_to_dict(source, version) | {"own": own, "text_chars": version.text_chars if version else None}
     if not own:
         body["crawl"] = None
     empty = {"source": body, "passages": [], "focus": [], "offset": 0, "next_offset": None, "total": 0}
@@ -487,7 +487,7 @@ def read_source(db, org_id: int, key: str, *, chunk_id: Any = None, offset: Any 
     )
     ids = [str(row[0]) for row in rows]
     sizes = [int(row[1] or 0) for row in rows]
-    focus = _focus(db, version.id, chunk_id)
+    focus = _focus_ids(db, version.id, chunk_id)
 
     # how far can we go from here? until we hit 500 passages or 200k characters, but always at least one, otherwise
     # a single giant chunk would keep us stuck forever.

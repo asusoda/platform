@@ -38,14 +38,14 @@ def allowed_users(value: object) -> list[str]:
     return sorted(set(users))
 
 
-def _int(data: dict, key: str, default: int, low: int, high: int) -> int:
+def _parse_int(data: dict, key: str, default: int, low: int, high: int) -> int:
     value = data.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
         raise GodfatherError(f"{key} must be a whole number from {low} to {high}")
     return value
 
 
-def _text(data: dict, key: str, default: str, limit: int = 200) -> str:
+def _parse_text(data: dict, key: str, default: str, limit: int = 200) -> str:
     value = data.get(key, default)
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise GodfatherError(f"{key} must be text of at most {limit} characters")
@@ -85,7 +85,7 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
     image is the default when the request names none.
     """
     cpu = bool(data.get("use_cpu_only", False))
-    cloud = _text(data, "cloud_type", "COMMUNITY")
+    cloud = _parse_text(data, "cloud_type", "COMMUNITY")
     if cloud not in CLOUD_TYPES:
         raise GodfatherError("cloud_type must be COMMUNITY or SECURE")
     env = data.get("env", {})
@@ -95,17 +95,17 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
         raise GodfatherError("env must map names to text")
     if any(name.startswith(POD_ENV_PREFIX) for name in env):
         raise GodfatherError(f"env names starting with {POD_ENV_PREFIX} are reserved")
-    volume = 0 if cpu else _int(data, "volume_in_gb", 0, 0, 2000)
+    volume = 0 if cpu else _parse_int(data, "volume_in_gb", 0, 0, 2000)
     if 0 < volume < MIN_VOLUME_GB:
         raise GodfatherError(f"volume_in_gb must be 0 or from {MIN_VOLUME_GB} to 2000")
     settings = {
-        "name": _text(data, "name", f"pod-{random.token_hex(4)}", 100),
-        "image_name": _text(data, "image_name", image),
+        "name": _parse_text(data, "name", f"pod-{random.token_hex(4)}", 100),
+        "image_name": _parse_text(data, "image_name", image),
         "cloud_type": cloud,
         "use_cpu_only": cpu,
         "volume_in_gb": volume,
-        "container_disk_in_gb": _int(data, "container_disk_in_gb", 20, 1, 500),
-        "volume_mount_path": _text(data, "volume_mount_path", "/workspace"),
+        "container_disk_in_gb": _parse_int(data, "container_disk_in_gb", 20, 1, 500),
+        "volume_mount_path": _parse_text(data, "volume_mount_path", "/workspace"),
         "env_names": sorted(env),
     }
     setup = member_setup(data.get("member_setup"))
@@ -125,8 +125,8 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
         },
     }
     if cpu:
-        settings["cpu_flavor"] = _text(data, "cpu_flavor", DEFAULT_CPU_FLAVOR, 50)
-        vcpus = _int(data, "vcpu_count", 2, 2, 64)
+        settings["cpu_flavor"] = _parse_text(data, "cpu_flavor", DEFAULT_CPU_FLAVOR, 50)
+        vcpus = _parse_int(data, "vcpu_count", 2, 2, 64)
         # the bit trick for "is it a power of two": 8 is 1000, 7 is 0111, and them together is 0. for 6 its 110 &
         # 101 = 100, not 0.
         if vcpus & (vcpus - 1):
@@ -134,7 +134,7 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
         settings["vcpu_count"] = vcpus
         body["cpu"] = {"id": settings["cpu_flavor"], "vcpuCount": vcpus}
     else:
-        settings["gpu_type_id"] = _text(data, "gpu_type_id", DEFAULT_GPU, 100)
+        settings["gpu_type_id"] = _parse_text(data, "gpu_type_id", DEFAULT_GPU, 100)
         body["gpu"] = {"id": settings["gpu_type_id"], "count": 1}
         if settings["volume_in_gb"]:
             body["mounts"] = {"persistent": {"size": settings["volume_in_gb"], "path": settings["volume_mount_path"]}}

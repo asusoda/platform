@@ -168,7 +168,7 @@ def put_app(
             raise AppError("The app has a pod on its provider. Delete the app to move it to another provider", 409)
         app.provider = target
     if pod_id is not None:
-        _take_pod(db, org_id, app, pod_id)
+        _adopt_pod(db, org_id, app, pod_id)
     app.repo = repo
     app.manifest_path = path
     app.manifest = json.dumps(manifest, sort_keys=True)
@@ -198,7 +198,7 @@ def _check_manifest(db, org_id: int | None, name: str, manifest: Any, target: st
         check_server(db, org_id, name, manifest, new=moves_here)
 
 
-def _take_pod(db, org_id: int | None, app: App, pod_id: Any) -> None:
+def _adopt_pod(db, org_id: int | None, app: App, pod_id: Any) -> None:
     """Give app the RunPod pod pod_id that an officer names, after the org's RunPod key finds it."""
     if not isinstance(pod_id, str) or not POD_ID_PATTERN.match(pod_id):
         raise AppError("pod_id must be a RunPod pod id")
@@ -266,7 +266,7 @@ def pod(db, org_id: int | None, name: str) -> dict | None:
         raise AppError(error.message, 502) from error
 
 
-def _deployed(db, org_id: int | None, name: str) -> tuple[App, hosting.HostingClient]:
+def _find_deployed(db, org_id: int | None, name: str) -> tuple[App, hosting.HostingClient]:
     app = base.find(db, org_id, name)
     if not app.pod_id:
         raise AppError("The app is not deployed yet", 409)
@@ -277,7 +277,7 @@ def app_action(db, org_id: int | None, name: str, action: Any) -> dict:
     """Start, stop or restart the app's pod or container. Returns the pod as its provider shows it."""
     if action not in ACTIONS:
         raise AppError(f"action must be one of {', '.join(ACTIONS)}")
-    app, client = _deployed(db, org_id, name)
+    app, client = _find_deployed(db, org_id, name)
     pod_id = str(app.pod_id)
     run = {"start": client.start_pod, "stop": client.stop_pod, "restart": client.restart_pod}[action]
     try:
@@ -293,7 +293,7 @@ def app_logs(db, org_id: int | None, name: str, lines: Any = 200) -> dict:
     """The last lines of the app's output. This server only; RunPod shows logs in its own console."""
     if not isinstance(lines, int) or isinstance(lines, bool):
         lines = 200
-    app, client = _deployed(db, org_id, name)
+    app, client = _find_deployed(db, org_id, name)
     # not every provider can give us logs. so ask if it has the method instead of checking its name.
     read = getattr(client, "logs", None)
     if read is None:

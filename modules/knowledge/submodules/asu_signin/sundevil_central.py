@@ -46,7 +46,7 @@ def _clean(node: Tag | None) -> str:
     return _SPACE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
 
 
-def _clip(text: str, limit: int = _ABOUT_CHARS) -> str:
+def _cut_text(text: str, limit: int = _ABOUT_CHARS) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "..."
 
 
@@ -59,7 +59,7 @@ def _count(soup: BeautifulSoup, pattern: str) -> str:
 def extract_clubs(fetched: Fetched) -> str:
     """One entry per club: name, campus and categories, link, website, contact, mission."""
     soup = BeautifulSoup(fetched.body, "lxml")
-    entries = [entry for entry in (_club(item) for item in soup.select("li.list-group-item")) if entry]
+    entries = [entry for entry in (_parse_club(item) for item in soup.select("li.list-group-item")) if entry]
     total = _count(soup, r"Groups\s*\((\d+)\)")
     if not entries and total:
         return f"No groups match this search on Sun Devil Central ({total} groups in total)."
@@ -73,7 +73,7 @@ def extract_clubs(fetched: Fetched) -> str:
     return "\n\n".join(part for part in (head + note, *(text for _name, text in shown)) if part)
 
 
-def _club(item: Tag) -> tuple[str, str] | None:
+def _parse_club(item: Tag) -> tuple[str, str] | None:
     """One club as its name and its text, or None for a row that is not a club."""
     box = item.select_one("input[id^=cb_club_]")
     title = item.select_one("h2 a")
@@ -89,8 +89,8 @@ def _club(item: Tag) -> tuple[str, str] | None:
     if contact:
         parts.append(f"contact {_clean(contact)}")
     line = " | ".join(part for part in parts if part)
-    mission = _about(item.select_one(f"#club_{club_id}"), "Mission")
-    benefits = _about(item.select_one(f"#club_whatwedo_{club_id}"), "Membership Benefits")
+    mission = _parse_about(item.select_one(f"#club_{club_id}"), "Mission")
+    benefits = _parse_about(item.select_one(f"#club_whatwedo_{club_id}"), "Membership Benefits")
     return name, "\n".join(part for part in (line, mission, benefits) if part)
 
 
@@ -115,9 +115,9 @@ def _rank(entries: list[tuple[str, str]], search: str) -> tuple[list[tuple[str, 
     return kept, f" ({cut} partial-word matches left out)" if cut else ""
 
 
-def _about(node: Tag | None, label: str) -> str:
+def _parse_about(node: Tag | None, label: str) -> str:
     text = _clean(node).removeprefix(label).strip()
-    return f"{label}: {_clip(text)}" if text else ""
+    return f"{label}: {_cut_text(text)}" if text else ""
 
 
 def extract_events(fetched: Fetched) -> str:

@@ -28,13 +28,11 @@ def server_name(guild: discord.Guild) -> str:
     """The name of the organization on this Discord server, or the server's own name."""
     from modules.organizations.service import name_for_guild
 
-    db = db_connect.SessionLocal()
     try:
-        return name_for_guild(db, guild.id) or guild.name
+        with db_connect.SessionLocal() as db:
+            return name_for_guild(db, guild.id) or guild.name
     except SQLAlchemyError:
         return guild.name
-    finally:
-        db.close()
 
 
 def _id(item: Any) -> str | None:
@@ -309,78 +307,43 @@ class GameSession:
     async def restore(cls, guild: discord.Guild, org_id: int, game_data: dict, helper: dict) -> "GameSession":
         """The session that an active_game row holds. A channel, role, message or member that is gone is dropped."""
         session = cls(org_id=org_id, guild=guild, game=JeopardyGame.from_json(game_data))
-        session.date, session.time = helper.get("date"), helper.get("time")
-        # somebody could have deleted a channel while we were away. dont give up because of that, keep what is still
-        # there and write down what is missing.
-        dropped: list[str] = []
-
-        def channel(key: str):
-            found = _lookup(guild.get_channel, helper.get(key))
-            if helper.get(key) and found is None:
-                dropped.append(f"{key}={helper.get(key)}")
-            return found
-
-        def each(getter, key: str) -> list:
-            found = []
-            for item_id in helper.get(key) or []:
-                item = _lookup(getter, item_id)
-                if item is None:
-                    dropped.append(f"{key}={item_id}")
-                else:
-                    found.append(item)
-            return found
-
-        async def message(source, key: str, message_id: str | None = None):
-            message_id = message_id or helper.get(key)
-            if not message_id:
-                return None
-            if source is not None:
-                try:
-                    return await source.fetch_message(int(message_id))
-                except discord.HTTPException:
-                    pass
-            dropped.append(f"{key}={message_id}")
-            return None
-
-        session.category = channel("category")
-        session.stage = channel("stage")
-        session.announcement_channel = channel("announcement_channel")
-        session.scoreboard_channel = channel("scoreboard_channel")
-        session.roles = each(guild.get_role, "roles")
-        session.voice_channels = each(guild.get_channel, "voice_channels")
-        players = {str(member.id): member for member in each(guild.get_member, "players")}
-        session.game.players = list(players.values())
-        for team in session.game.teams:
-            team.members = [
-                players[member_id]
-                for member_id in (helper.get("teams") or {}).get(team.name, [])
-                if member_id in players
-            ]
-        if session.game.is_started:
-            session.game.attach_roles(session.roles)
-        announcements = session.announcement_channel
-        session.signup = await message(announcements, "signup_message")
-        session.scoreboard = await message(session.scoreboard_channel, "scoreboard_message")
-        session.gameboard = await message(announcements, "gameboard_message")
+        saved = SavedObjects(guild, helper)
+        session.date = helper.get("date")
+        session.time = helper.get("time")
+        session.category = saved.channel("category")
+        session.stage = saved.channel("stage")
+        session.announcement_channel = saved.channel("announcement_channel")
+        session.scoreboard_channel = saved.channel("scoreboard_channel")
+        session.roles = saved.find_all(guild.get_role, "roles")
+        session.voice_channels = saved.find_all(guild.get_channel, "voice_channels")
+        session._restore_players(saved)
+        session.signup = await saved.message(session.announcement_channel, "signup_message")
+        session.scoreboard = await saved.message(session.scoreboard_channel, "scoreboard_message")
+        session.gameboard = await saved.message(session.announcement_channel, "gameboard_message")
         for uuid, post in (helper.get("question_posts") or {}).items():
-            found = await message(announcements, "question_post", post.get("message"))
-            answered = []
-            for role_id in post.get("roles_answered") or []:
-                # None is a player who buzzed in with no team role
-                role = _lookup(guild.get_role, role_id)
-                if role_id is not None and role is None:
-                    dropped.append(f"roles_answered={role_id}")
-                else:
-                    answered.append(role)
-            session.question_post[uuid] = {"message": found, "roles_answered": answered}
-        if dropped:
+            session.question_post[uuid] = {
+                "message": await saved.message(session.announcement_channel, "question_post", post.get("message")),
+                "roles_answered": saved.answered_roles(post.get("roles_answered") or []),
+            }
+        if saved.missing:
             logger.warning(
                 "game restore dropped missing Discord objects org_id=%s guild_id=%s %s",
                 org_id,
                 guild.id,
-                " ".join(dropped),
+                " ".join(saved.missing),
             )
         return session
+
+    def _restore_players(self, saved: "SavedObjects") -> None:
+        """Put the players that are still in the server back in the game and in their teams."""
+        players = {str(member.id): member for member in saved.find_all(self.guild.get_member, "players")}
+        self.game.players = list(players.values())
+        saved_teams = saved.helper.get("teams") or {}
+        for team in self.game.teams:
+            member_ids = saved_teams.get(team.name, [])
+            team.members = [players[member_id] for member_id in member_ids if member_id in players]
+        if self.game.is_started:
+            self.game.attach_roles(self.roles)
 
     # the button is still visible in discord, but after a restart nobody is behind it anymore. so give it a new one.
     async def reattach_views(self) -> None:
@@ -396,6 +359,51 @@ class GameSession:
                 logger.warning("question view not restored org_id=%s question=%s", self.org_id, uuid, exc_info=True)
 
 
-def _lookup(getter, item_id: str | None):
-    """getter(int(item_id)), or None when item_id is empty."""
-    return getter(int(item_id)) if item_id else None
+# somebody could have deleted a channel while we were away. dont give up because of that, keep what is still there and
+# write down what is missing.
+class SavedObjects:
+    """Finds the Discord objects of a saved game by the ids in helper. missing has each one that is gone."""
+
+    def __init__(self, guild: discord.Guild, helper: dict):
+        self.guild = guild
+        self.helper = helper
+        self.missing: list[str] = []
+
+    def channel(self, key: str):
+        channel_id = self.helper.get(key)
+        if not channel_id:
+            return None
+        return self._find(self.guild.get_channel, key, channel_id)
+
+    def find_all(self, getter, key: str) -> list:
+        """The object of each id in helper[key], found with getter. One that is gone is left out."""
+        found = [self._find(getter, key, item_id) for item_id in self.helper.get(key) or []]
+        return [item for item in found if item is not None]
+
+    def answered_roles(self, role_ids: list) -> list:
+        """The team roles that buzzed in. None in the list is a player who buzzed in with no team role."""
+        roles = []
+        for role_id in role_ids:
+            role = self._find(self.guild.get_role, "roles_answered", role_id) if role_id is not None else None
+            if role is not None or role_id is None:
+                roles.append(role)
+        return roles
+
+    async def message(self, channel, key: str, message_id: str | None = None):
+        """The message with message_id, else with the id in helper[key], read from the channel."""
+        message_id = message_id or self.helper.get(key)
+        if not message_id:
+            return None
+        if channel is not None:
+            try:
+                return await channel.fetch_message(int(message_id))
+            except discord.HTTPException:
+                pass
+        self.missing.append(f"{key}={message_id}")
+        return None
+
+    def _find(self, getter, key: str, item_id: str | None):
+        item = getter(int(item_id)) if item_id else None
+        if item is None:
+            self.missing.append(f"{key}={item_id}")
+        return item

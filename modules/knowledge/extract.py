@@ -91,7 +91,7 @@ def chunk_text(text: str, *, max_chars: int = 1200, overlap_chars: int = 200) ->
             continue
         if current:
             chunks.append(current)
-            tail = _tail(current, overlap_chars)
+            tail = _last_lines(current, overlap_chars)
             current = f"{tail}\n{piece}".strip() if tail else piece
             if len(current) > max_chars:
                 chunks.append(current[:max_chars])
@@ -125,7 +125,7 @@ def _split_long(paragraph: str, max_chars: int) -> list[str]:
 
 
 # whole lines only, starting from the bottom.
-def _tail(chunk: str, overlap_chars: int) -> str:
+def _last_lines(chunk: str, overlap_chars: int) -> str:
     """The newest whole lines of chunk that fit in overlap_chars."""
     if overlap_chars <= 0:
         return ""

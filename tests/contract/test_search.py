@@ -169,5 +169,5 @@ def test_a_bad_source_or_query_is_refused(client, writer, live):
 
 def test_old_pages_carry_a_note():
     now = datetime.datetime(2026, 11, 5)
-    assert find._old("2026-10-01T00:00:00", now) and not find._old("2026-11-01T00:00:00", now)
-    assert not find._old(None, now)
+    assert find._is_stale("2026-10-01T00:00:00", now) and not find._is_stale("2026-11-01T00:00:00", now)
+    assert not find._is_stale(None, now)

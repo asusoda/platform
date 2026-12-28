@@ -13,7 +13,7 @@ from core import limits
 from core.log import get_logger
 from modules.knowledge.embedder import Embedder, EmbeddingError
 from modules.knowledge.models import KnowledgeChunk, KnowledgeSource, KnowledgeVersion
-from modules.knowledge.service import JOBS_LIMIT, KnowledgeError, _vector
+from modules.knowledge.service import JOBS_LIMIT, KnowledgeError, parse_vector
 
 logger = get_logger("knowledge.reembed")
 
@@ -64,7 +64,7 @@ def run(db, org_id: int, embedder: Embedder | None) -> dict:
         try:
             vectors = embedder.embed([item.content for item in chunks]) if chunks else []
             for chunk, vector in zip(chunks, vectors, strict=True):
-                chunk.embedding = _vector(vector, "embedding from the embedding service")
+                chunk.embedding = parse_vector(vector, "embedding from the embedding service")
             # commit after every source. so if it dies at 80%, the 80% stay, and the next run only sees whats left.
             version.embedding_model = embedder.model
             db.commit()

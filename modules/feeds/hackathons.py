@@ -49,7 +49,7 @@ def fetch(config: dict, get: Fetch, now: datetime.datetime) -> list[Item]:
         key = name_key(event["name"])
         if key and key not in unique and start <= event["start"] <= end:
             unique[key] = event
-    return [_item(key, event) for key, event in unique.items()]
+    return [_event_to_item(key, event) for key, event in unique.items()]
 
 
 def name_key(name: str) -> str:
@@ -57,14 +57,14 @@ def name_key(name: str) -> str:
     return " ".join(name.lower().split())[:255]
 
 
-def _naive(value: str) -> datetime.datetime:
+def _parse_time(value: str) -> datetime.datetime:
     parsed = date_parser.parse(value)
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(datetime.UTC).replace(tzinfo=None)
     return parsed
 
 
-def _json(get: Fetch, url: str):
+def _read_json(get: Fetch, url: str):
     try:
         return json.loads(get(url))
     except json.JSONDecodeError as listing:
@@ -73,9 +73,9 @@ def _json(get: Fetch, url: str):
 
 def read_hackclub(get: Fetch, now: datetime.datetime) -> list[dict]:
     events = []
-    for event in _json(get, "https://hackathons.hackclub.com/api/events/upcoming"):
+    for event in _read_json(get, "https://hackathons.hackclub.com/api/events/upcoming"):
         try:
-            start, end = _naive(event["start"]), _naive(event["end"])
+            start, end = _parse_time(event["start"]), _parse_time(event["end"])
         except (KeyError, ValueError, OverflowError):
             continue
         if event.get("virtual"):
@@ -85,26 +85,28 @@ def read_hackclub(get: Fetch, now: datetime.datetime) -> list[dict]:
         else:
             kind = "In person" if event.get("city") else "Online"
         place = ", ".join(str(event[name]) for name in ("city", "state", "country") if event.get(name)) or "Online"
-        events.append(_event(event.get("name"), start, end, place, kind, event.get("website"), "hackclub"))
+        events.append(_build_event(event.get("name"), start, end, place, kind, event.get("website"), "hackclub"))
     return events
 
 
 def read_euro_hackathons(get: Fetch, now: datetime.datetime) -> list[dict]:
-    data = _json(get, "https://euro-hackathons.com/api/hackathons?status=upcoming")
+    data = _read_json(get, "https://euro-hackathons.com/api/hackathons?status=upcoming")
     events = []
     for event in data if isinstance(data, list) else data.get("hackathons", []):
         start_text = event.get("startDate") or event.get("start_date") or event.get("date")
         end_text = event.get("endDate") or event.get("end_date")
         try:
-            start = _naive(start_text)
-            end = _naive(end_text) if end_text else start + datetime.timedelta(days=2)
+            start = _parse_time(start_text)
+            end = _parse_time(end_text) if end_text else start + datetime.timedelta(days=2)
         except (TypeError, ValueError, OverflowError):
             continue
         mode = str(event.get("mode") or event.get("type") or "").lower()
         kind = "Online" if ("online" in mode or "virtual" in mode) else "Hybrid" if "hybrid" in mode else "In person"
         place = event.get("location") or event.get("city") or "Europe"
         link = event.get("website") or event.get("url") or event.get("link")
-        events.append(_event(event.get("name") or event.get("title"), start, end, place, kind, link, "euro_hackathons"))
+        events.append(
+            _build_event(event.get("name") or event.get("title"), start, end, place, kind, link, "euro_hackathons")
+        )
     return events
 
 
@@ -115,21 +117,21 @@ def read_hackalist(get: Fetch, now: datetime.datetime) -> list[dict]:
         month_index = first.month - 1 + offset
         year, month = first.year + month_index // 12, month_index % 12 + 1
         try:
-            data = _json(get, f"https://www.hackalist.org/api/1.0/{year}/{month:02d}.json")
+            data = _read_json(get, f"https://www.hackalist.org/api/1.0/{year}/{month:02d}.json")
         except SourceError:
             continue
         for month_events in data.values() if isinstance(data, dict) else []:
             for event in month_events if isinstance(month_events, list) else []:
                 event_year = event.get("year", year)
                 try:
-                    start = _naive(f"{event.get('startDate', '')} {event_year}")
-                    end = _naive(f"{event.get('endDate', '')} {event_year}")
+                    start = _parse_time(f"{event.get('startDate', '')} {event_year}")
+                    end = _parse_time(f"{event.get('endDate', '')} {event_year}")
                 except (ValueError, OverflowError):
                     continue
                 city = event.get("city")
                 kind = "In person" if city else "Online"
                 events.append(
-                    _event(event.get("title"), start, end, city or "Online", kind, event.get("url"), "hackalist")
+                    _build_event(event.get("title"), start, end, city or "Online", kind, event.get("url"), "hackalist")
                 )
     return events
 
@@ -137,7 +139,7 @@ def read_hackalist(get: Fetch, now: datetime.datetime) -> list[dict]:
 READERS = {"hackclub": read_hackclub, "euro_hackathons": read_euro_hackathons, "hackalist": read_hackalist}
 
 
-def _event(name, start, end, place, kind, url, source) -> dict:
+def _build_event(name, start, end, place, kind, url, source) -> dict:
     link = str(url or "")
     return {
         "name": str(name or "").strip(),
@@ -150,7 +152,7 @@ def _event(name, start, end, place, kind, url, source) -> dict:
     }
 
 
-def _item(key: str, event: dict) -> Item:
+def _event_to_item(key: str, event: dict) -> Item:
     start, end = event["start"].strftime("%b %d, %Y"), event["end"].strftime("%b %d, %Y")
     return Item(
         key=key,

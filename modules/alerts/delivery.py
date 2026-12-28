@@ -79,7 +79,7 @@ def _embed_size(embed: dict) -> int:
 
 # discord refuses the whole message if one part is too long. a message thats cut is better than no message, so cut
 # the text first, and if its still too much drop fields from the end.
-def _discord(message: events.Message) -> dict:
+def _to_discord(message: events.Message) -> dict:
     """The Discord body. Empty keys are left out and each part fits Discord's embed limits."""
     embed: dict = {"title": message.title[:EMBED_TITLE] or "-", "color": message.color}
     if message.text:
@@ -119,7 +119,7 @@ KINDS: dict[str, Kind] = {
         label="Discord",
         pattern=re.compile(r"^https://(?:discord|discordapp)\.com/api/webhooks/\d+/[\w-]+$"),
         example="https://discord.com/api/webhooks/...",
-        format=_discord,
+        format=_to_discord,
         hint=_discord_hint,
     ),
 }
@@ -141,7 +141,7 @@ def _retry_after(response: requests.Response) -> float:
     return min(max(seconds, 0.0), MAX_RETRY_SECONDS)
 
 
-def _reason(response: requests.Response) -> str:
+def _error_reason(response: requests.Response) -> str:
     """The service's own short reason, such as Discord's "Invalid Form Body", or an empty string."""
     try:
         reason = response.json().get("message")
@@ -171,11 +171,11 @@ def post(kind: str, url: str, message: events.Message) -> str | None:
     if response.status_code == 429:
         return f"{destination.label} rate limited the message twice (status 429)"
     if not 200 <= response.status_code < 300:
-        return f"{destination.label} refused the message with status {response.status_code}{_reason(response)}"
+        return f"{destination.label} refused the message with status {response.status_code}{_error_reason(response)}"
     return None
 
 
-def _log(org_id: int | None, destination_id: int | None, source: str, ref: str, error: str | None) -> None:
+def _log_result(org_id: int | None, destination_id: int | None, source: str, ref: str, error: str | None) -> None:
     if error:
         logger.warning(
             "alert delivery failed org=%s destination=%s source=%s ref=%s error=%s",
@@ -189,7 +189,9 @@ def _log(org_id: int | None, destination_id: int | None, source: str, ref: str, 
         logger.info("alert sent org=%s destination=%s source=%s ref=%s", org_id, destination_id, source, ref)
 
 
-def _row(org_id: int, destination_id: int | None, source: str, ref: str, title: str, error: str | None) -> Delivery:
+def _build_row(
+    org_id: int, destination_id: int | None, source: str, ref: str, title: str, error: str | None
+) -> Delivery:
     return Delivery(
         organization_id=org_id,
         destination_id=destination_id,
@@ -218,9 +220,9 @@ def _record(db, target: Target, source: str, ref: str, title: str, error: str | 
             row.last_sent_at = utcnow()
             row.last_error = error[:500] if error else None
     if target.organization_id is not None:
-        db.add(_row(target.organization_id, target.destination_id, source, ref, title, error))
+        db.add(_build_row(target.organization_id, target.destination_id, source, ref, title, error))
     db.commit()
-    _log(target.organization_id, target.destination_id, source, ref, error)
+    _log_result(target.organization_id, target.destination_id, source, ref, error)
 
 
 def log_post(
@@ -234,11 +236,11 @@ def log_post(
     error: str | None = None,
 ) -> None:
     """Log a message that another sender posted, such as the bot. Commits."""
-    row = _row(org_id, None, source, ref, title, error)
+    row = _build_row(org_id, None, source, ref, title, error)
     row.channel_id, row.message_id = channel_id, message_id
     db.add(row)
     db.commit()
-    _log(org_id, None, source, ref, error)
+    _log_result(org_id, None, source, ref, error)
 
 
 _server_lock = threading.Lock()
@@ -246,7 +248,7 @@ _server_lock = threading.Lock()
 
 # if the server is really broken, it makes thousands of errors. nobody reads thousands of messages. 30 an hour is
 # enough to know something is wrong.
-def _server_allowed() -> bool:
+def _may_send_server() -> bool:
     """At most SERVER_PER_HOUR messages an hour to ERROR_WEBHOOK_URL. Kept in memory: only the worker sends them."""
     now = time.monotonic()
     with _server_lock:
@@ -261,11 +263,11 @@ def _send_server(event: str, message: events.Message) -> None:
     url = os.environ.get("ERROR_WEBHOOK_URL")
     if not url:
         return
-    if not _server_allowed():
+    if not _may_send_server():
         logger.info("ERROR_WEBHOOK_URL over its hourly limit event=%s", event)
         return
     error = post("discord", url, message)
-    _log(None, None, "server", event, error)
+    _log_result(None, None, "server", event, error)
 
 
 # the module that sends an event doesnt know who listens. it only says "this happened", and here we look up who

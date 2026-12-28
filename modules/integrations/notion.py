@@ -50,7 +50,7 @@ def connected(db, org_id: int) -> bool:
     return registry.org_values(db, org_id, "notion") is not None
 
 
-def _reason(response: requests.Response) -> str:
+def _error_reason(response: requests.Response) -> str:
     try:
         return str(response.json().get("message") or "")[:300]
     except (ValueError, AttributeError):
@@ -72,13 +72,13 @@ def call(db, org, method: str, path: str, body: dict | None = None, params: dict
     if response.status_code == 404:
         raise ToolError("Notion found nothing there, or it is not shared with the integration", 404)
     if response.status_code in (401, 403):
-        raise ToolError(f"Notion refused: {_reason(response)}", 403)
+        raise ToolError(f"Notion refused: {_error_reason(response)}", 403)
     if response.status_code >= 400:
-        raise ToolError(f"Notion answered {response.status_code}: {_reason(response)}", 422)
+        raise ToolError(f"Notion answered {response.status_code}: {_error_reason(response)}", 422)
     return response.json()
 
 
-def _rich(items: Any) -> str:
+def _rich_text_to_str(items: Any) -> str:
     return "".join(str(item.get("plain_text") or "") for item in items or [] if isinstance(item, dict))
 
 
@@ -88,7 +88,7 @@ def value(prop: dict) -> Any:
     kind = prop.get("type")
     data = prop.get(kind) if isinstance(kind, str) else None
     if kind in ("title", "rich_text"):
-        return _rich(data)
+        return _rich_text_to_str(data)
     if kind in ("select", "status"):
         return data.get("name") if isinstance(data, dict) else None
     if kind == "multi_select":
@@ -104,33 +104,33 @@ def value(prop: dict) -> Any:
     return data
 
 
-def _title(item: dict) -> str:
+def _item_title(item: dict) -> str:
     if item.get("object") == "database":
-        return _rich(item.get("title"))
+        return _rich_text_to_str(item.get("title"))
     for prop in (item.get("properties") or {}).values():
         if isinstance(prop, dict) and prop.get("type") == "title":
-            return _rich(prop.get("title"))
+            return _rich_text_to_str(prop.get("title"))
     return ""
 
 
-def _summary(item: dict) -> dict:
+def _item_to_dict(item: dict) -> dict:
     return {
         "id": item.get("id"),
         "type": item.get("object"),
-        "title": _title(item),
+        "title": _item_title(item),
         "url": item.get("url"),
         "last_edited": item.get("last_edited_time"),
     }
 
 
-def _line(block: dict) -> str | None:
+def _block_to_line(block: dict) -> str | None:
     kind = str(block.get("type"))
     found = block.get(kind)
     data: dict = found if isinstance(found, dict) else {}
     if kind == "to_do":
-        return f"[{'x' if data.get('checked') else ' '}] {_rich(data.get('rich_text'))}"
+        return f"[{'x' if data.get('checked') else ' '}] {_rich_text_to_str(data.get('rich_text'))}"
     if kind == "code":
-        return f"```\n{_rich(data.get('rich_text'))}\n```"
+        return f"```\n{_rich_text_to_str(data.get('rich_text'))}\n```"
     if kind == "child_page":
         return f"[page] {data.get('title')} ({block.get('id')})"
     if kind == "child_database":
@@ -138,23 +138,23 @@ def _line(block: dict) -> str | None:
     if kind == "divider":
         return "---"
     if "rich_text" in data:
-        return PREFIX.get(kind, "") + _rich(data.get("rich_text"))
+        return PREFIX.get(kind, "") + _rich_text_to_str(data.get("rich_text"))
     return None
 
 
 # a page is a tree of blocks and you have to ask for every level separately. so stop at 2 levels and 500 lines, or
 # one big wiki page turns into hundreds of requests.
-def _blocks(db, org, block_id: str, depth: int, lines: list[str]) -> None:
+def _read_blocks(db, org, block_id: str, depth: int, lines: list[str]) -> None:
     cursor = None
     while len(lines) < MAX_BLOCKS:
         params = {"page_size": 100, **({"start_cursor": cursor} if cursor else {})}
         found = call(db, org, "GET", f"/blocks/{quote(block_id, safe='')}/children", params=params)
         for block in found.get("results") or []:
-            line = _line(block)
+            line = _block_to_line(block)
             if line is not None:
                 lines.append("  " * depth + line)
             if block.get("has_children") and depth + 1 < MAX_DEPTH and block.get("type") not in ("child_page",):
-                _blocks(db, org, str(block.get("id")), depth + 1, lines)
+                _read_blocks(db, org, str(block.get("id")), depth + 1, lines)
             if len(lines) >= MAX_BLOCKS:
                 return
         cursor = found.get("next_cursor")
@@ -181,7 +181,7 @@ def notion_search(db, org, caller, query: str = "", type: str | None = None, max
     if type:
         body["filter"] = {"property": "object", "value": type}
     found = call(db, org, "POST", "/search", body)
-    return {"results": [_summary(item) for item in found.get("results") or []]}
+    return {"results": [_item_to_dict(item) for item in found.get("results") or []]}
 
 
 @tool(
@@ -195,10 +195,10 @@ def notion_search(db, org, caller, query: str = "", type: str | None = None, max
 def notion_read_page(db, org, caller, page_id: str):
     page = call(db, org, "GET", f"/pages/{quote(page_id, safe='')}")
     lines: list[str] = []
-    _blocks(db, org, page_id, 0, lines)
+    _read_blocks(db, org, page_id, 0, lines)
     text = "\n".join(lines)
     return {
-        **_summary(page),
+        **_item_to_dict(page),
         "properties": {name: value(prop) for name, prop in (page.get("properties") or {}).items()},
         "text": text[:MAX_TEXT_CHARS],
         "truncated": len(text) > MAX_TEXT_CHARS or len(lines) >= MAX_BLOCKS,
@@ -244,7 +244,7 @@ def notion_query_database(
     }
 
 
-def _paragraphs(content: str) -> list[dict]:
+def _text_to_blocks(content: str) -> list[dict]:
     blocks = []
     for part in [paragraph.strip() for paragraph in content.split("\n\n") if paragraph.strip()]:
         for start in range(0, len(part), MAX_PARAGRAPH_CHARS):
@@ -302,5 +302,5 @@ def notion_create_page(
     else:
         body = {"parent": {"page_id": parent_id}, "properties": {"title": {"title": title_value}}}
     if content:
-        body["children"] = _paragraphs(content)
-    return _summary(call(db, org, "POST", "/pages", body))
+        body["children"] = _text_to_blocks(content)
+    return _item_to_dict(call(db, org, "POST", "/pages", body))

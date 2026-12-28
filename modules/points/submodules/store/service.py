@@ -429,7 +429,7 @@ def remove_order(db, order: Order, org_id) -> None:
     db.delete(order)
 
 
-def _all(db, model, ids: list[int], org_id, label: str, for_update: bool = False) -> list:
+def _lock_all(db, model, ids: list[int], org_id, label: str, for_update: bool = False) -> list:
     query = db.query(model).filter(model.id.in_(ids), model.organization_id == org_id)
     rows = (query.with_for_update() if for_update else query).all()
     missing = sorted(set(ids) - {row.id for row in rows})
@@ -463,7 +463,7 @@ def save_product(db, org_id, data: dict, product_id: int | None = None) -> dict:
 
 def delete_products(db, org_id, ids: list[int]) -> dict:
     """Delete products by id in one commit. If one id is missing or has orders, nothing changes."""
-    rows = _all(db, Product, ids, org_id, "products")
+    rows = _lock_all(db, Product, ids, org_id, "products")
     _check_no_orders(db, [row.id for row in rows])
     for row in rows:
         db.delete(row)
@@ -480,7 +480,7 @@ def order_list(db, org_id, status: str | None = None) -> list[dict]:
 
 def update_orders(db, org_id, ids: list[int], data: dict) -> list[dict]:
     """Set the status or message of orders in one commit. If one id is missing, nothing changes."""
-    rows = _all(db, Order, ids, org_id, "orders", for_update=True)
+    rows = _lock_all(db, Order, ids, org_id, "orders", for_update=True)
     for row in rows:
         change_order(db, row, data)
     db.commit()
@@ -490,7 +490,7 @@ def update_orders(db, org_id, ids: list[int], data: dict) -> list[dict]:
 
 def delete_orders(db, org_id, ids: list[int]) -> dict:
     """Delete orders in one commit. Stock and points go back as remove_order does."""
-    for row in _all(db, Order, ids, org_id, "orders", for_update=True):
+    for row in _lock_all(db, Order, ids, org_id, "orders", for_update=True):
         remove_order(db, row, org_id)
     db.commit()
     return {"deleted": sorted(ids)}
@@ -695,7 +695,7 @@ def placed_json(placed: Order, message: str, points_key: str) -> dict:
     }
 
 
-def _member_items(found: Order) -> list[dict]:
+def _items_to_dicts(found: Order) -> list[dict]:
     return [
         {
             "id": item.id,
@@ -725,7 +725,7 @@ def member_orders(db, org_id, user_id) -> list[dict]:
             "message": order.message,
             "created_at": order.created_at.isoformat(),
             "updated_at": _iso(order.updated_at),
-            "items": _member_items(order),
+            "items": _items_to_dicts(order),
             "points_held": held[order.id],
         }
         for order in rows
@@ -748,7 +748,7 @@ def member_order(db, org_id, discord_id, order_id) -> dict:
         "status": found.status,
         "created_at": found.created_at.isoformat(),
         "updated_at": _iso(found.updated_at),
-        "items": _member_items(found),
+        "items": _items_to_dicts(found),
     }
 
 

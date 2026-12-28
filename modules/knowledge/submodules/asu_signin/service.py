@@ -80,12 +80,12 @@ _expiry = threading.Lock()
 
 # why a thread? because the person has to pick up the phone and approve duo. that can take a minute, and no request
 # should hang that long. so start it, return right away, and let the dashboard ask how its going.
-def _thread(target: Callable, *args) -> None:
+def _run_in_thread(target: Callable, *args) -> None:
     threading.Thread(target=target, args=args, name="asu-signin", daemon=True).start()
 
 
 # Starts a sign-in attempt. Tests replace it to run the attempt in the test thread.
-spawn: Callable[..., object] = _thread
+spawn: Callable[..., object] = _run_in_thread
 
 
 def _now() -> str:
@@ -99,7 +99,7 @@ def blocked() -> str | None:
     return browsers.missing()
 
 
-def _saved(db, org_id: int) -> dict | None:
+def _load_session(db, org_id: int) -> dict | None:
     raw = secrets.get_secret(db, org_id, SECRET)
     if not raw:
         return None
@@ -141,12 +141,12 @@ def require_subscribed(db, org_id: int) -> None:
 def usable(db, org_id: int) -> bool:
     """Whether the API has the browser, the org has the ASU sign-in on and saved an ASU session. The session can be
     expired."""
-    return browsers.missing() is None and subscribed(db, org_id) and _saved(db, org_id) is not None
+    return browsers.missing() is None and subscribed(db, org_id) and _load_session(db, org_id) is not None
 
 
 def status(db, org_id: int) -> dict:
     """The org's ASU sign-in: whether it is signed in, who signed in and when, and the latest attempt."""
-    saved = _saved(db, org_id) or {}
+    saved = _load_session(db, org_id) or {}
     with _lock:
         attempt = _attempts.get(org_id)
         current = asdict(attempt) if attempt else None
@@ -192,7 +192,7 @@ def _update(org_id: int, **changes) -> None:
 
 # the error text comes from a browser that just typed your password somewhere. so before we show or log anything,
 # cut it out.
-def _scrub(text: str, *values: str) -> str:
+def _hide_values(text: str, *values: str) -> str:
     for value in values:
         if value:
             text = text.replace(value, "***")
@@ -204,9 +204,9 @@ def _run(org_id: int, netid: str, password: str, actor: str | None) -> None:
 
     def report(message: str, code: str | None) -> None:
         if code:
-            _update(org_id, state="duo_code", code=code, message=_scrub(message, netid, password))
+            _update(org_id, state="duo_code", code=code, message=_hide_values(message, netid, password))
         else:
-            _update(org_id, message=_scrub(message, netid, password))
+            _update(org_id, message=_hide_values(message, netid, password))
 
     try:
         state = browser().sign_in(netid, password, report)
@@ -217,7 +217,7 @@ def _run(org_id: int, netid: str, password: str, actor: str | None) -> None:
         _fail(org_id, "ASU did not accept the NetID or the password")
         return
     except (SignInFailed, AsuError) as error:
-        _fail(org_id, _scrub(str(error), netid, password))
+        _fail(org_id, _hide_values(str(error), netid, password))
         return
     # only the type of the error goes in the log, not its message. we dont know whats inside.
     except Exception as error:
@@ -248,7 +248,7 @@ def sign_out(db, org_id: int) -> dict:
 def _expire(db, org_id: int, org_prefix: str) -> None:
     """Marks the saved session expired and sends asu.session_expired, one time for each expiry."""
     with _expiry:
-        saved = _saved(db, org_id)
+        saved = _load_session(db, org_id)
         if saved is None or saved.get("expired_at"):
             return
         saved["expired_at"] = _now()
@@ -268,7 +268,7 @@ def _expire(db, org_id: int, org_prefix: str) -> None:
 def read(db, org_id: int, org_prefix: str, url: str) -> Fetched:
     """The page at url, loaded with the org's ASU session. Raises SessionExpired when the session has expired."""
     require_subscribed(db, org_id)
-    saved = _saved(db, org_id)
+    saved = _load_session(db, org_id)
     if saved is None:
         raise AsuError(NOT_SIGNED_IN, 409)
     if saved.get("expired_at"):

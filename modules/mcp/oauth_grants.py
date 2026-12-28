@@ -28,7 +28,7 @@ RECHECK_GRACE = datetime.timedelta(hours=24)
 logger = get_logger(__name__)
 
 
-def _token(access: str, refresh: str, scopes: list[str]) -> dict:
+def _token_response(access: str, refresh: str, scopes: list[str]) -> dict:
     return {
         "access_token": access,
         "expires_in": ACCESS_SECONDS,
@@ -70,7 +70,7 @@ def exchange_code(db, client_id: str, code: str) -> dict:
     )
     touch(db, client_id)
     db.commit()
-    return _token(access, refresh, strings(token_row.scopes))
+    return _token_response(access, refresh, strings(token_row.scopes))
 
 
 def _granted_scopes(grant: OAuthGrant, token: MachineToken) -> list[str]:
@@ -118,7 +118,7 @@ def exchange_refresh(db, client_id: str, refresh: str, scopes: list[str]) -> dic
     now = utcnow()
     # three answers: yes -> go on. no -> revoke everything right now. dont know (discord is down) -> ok if the last
     # yes is less than 24 hours old.
-    checked = _still_officer(db, token)
+    checked = _is_still_officer(db, token)
     if checked is False:
         machine_tokens.revoke(db, token.organization_id, token.id)
         audit.record(
@@ -157,10 +157,10 @@ def exchange_refresh(db, client_id: str, refresh: str, scopes: list[str]) -> dic
     access = machine_tokens.rotate(db, token, ACCESS_SECONDS, scopes or granted)
     touch(db, client_id)
     db.commit()
-    return _token(access, new_refresh, strings(token.scopes))
+    return _token_response(access, new_refresh, strings(token.scopes))
 
 
-def _still_officer(db, token: MachineToken) -> bool | None:
+def _is_still_officer(db, token: MachineToken) -> bool | None:
     """Whether the officer who approved the token still has the officer role in its org. None if Discord cannot tell."""
     try:
         orgs = officer_orgs(db, str(token.created_by), int(token.organization_id))

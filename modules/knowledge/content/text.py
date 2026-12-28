@@ -109,7 +109,7 @@ def flatten_tables(lines: Iterable[str]) -> list[str]:
         if not headers:
             headers = cells
             continue
-        row = _row_fields(headers, cells)
+        row = _row_to_text(headers, cells)
         if row:
             out.append(row)
     return out
@@ -121,7 +121,7 @@ def listing_lines(name: str, lines: Iterable[str], labels: Mapping[str, Sequence
     rest: list[str] = []
     for line in lines:
         pair = None if _FIELDS in line else labeled(line)
-        key = _label_key(pair[0], labels) if pair else None
+        key = _match_label(pair[0], labels) if pair else None
         if pair is None or key is None or key in found:
             rest.append(line)
             continue
@@ -130,7 +130,7 @@ def listing_lines(name: str, lines: Iterable[str], labels: Mapping[str, Sequence
     return [_FIELDS.join(part for part in parts if part), *rest]
 
 
-def _label_key(label: str, labels: Mapping[str, Sequence[str]]) -> str | None:
+def _match_label(label: str, labels: Mapping[str, Sequence[str]]) -> str | None:
     low = label.lower()
     for key, words in labels.items():
         if any(low.startswith(word) for word in words):
@@ -138,7 +138,7 @@ def _label_key(label: str, labels: Mapping[str, Sequence[str]]) -> str | None:
     return None
 
 
-def _row_fields(headers: list[str], cells: list[str]) -> str:
+def _row_to_text(headers: list[str], cells: list[str]) -> str:
     parts = [cells[0]] if cells and cells[0] else []
     parts += [f"{header} {value}".strip() for header, value in zip(headers[1:], cells[1:], strict=False) if value]
     return _FIELDS.join(parts)

@@ -31,13 +31,13 @@ from modules.knowledge.service import (
     KnowledgeError,
     _embed,
     _find,
-    _optional_text,
-    _source_dict,
-    _text,
     _write_version,
     can_publish,
     check_passages,
     new_source,
+    parse_optional_text,
+    parse_text,
+    source_to_dict,
 )
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
@@ -55,11 +55,11 @@ def schedule(db, org_id: int, org_prefix: str, key: str, data: dict) -> dict:
     """Create or update a crawled source from untrusted input. Commits."""
     if not isinstance(key, str) or not KEY_PATTERN.match(key):
         raise KnowledgeError("key must be 1 to 255 letters, digits or ._:/- and start with a letter or digit")
-    url = _text(data.get("url"), "url", 2000) or ""
+    url = parse_text(data.get("url"), "url", 2000) or ""
     if not url.startswith(("https://", "http://")):
         raise KnowledgeError("url must start with http:// or https://")
-    category = _text(data.get("category"), "category", 100)
-    title = _optional_text(data.get("title"), "title", 500)
+    category = parse_text(data.get("category"), "category", 100)
+    title = parse_optional_text(data.get("title"), "title", 500)
     every = data.get("fetch_every_hours", 24)
     if not isinstance(every, int) or isinstance(every, bool) or not 1 <= every <= MAX_EVERY_HOURS:
         raise KnowledgeError(f"fetch_every_hours must be an integer from 1 to {MAX_EVERY_HOURS}")
@@ -79,7 +79,7 @@ def schedule(db, org_id: int, org_prefix: str, key: str, data: dict) -> dict:
     source.fetch_every_hours = every
     source.updated_at = utcnow()
     db.commit()
-    return _source_dict(source, db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first())
+    return source_to_dict(source, db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first())
 
 
 def run(db, org_id: int, key: str, embedder: Embedder | None, force: bool = False) -> dict:
@@ -285,7 +285,7 @@ def due(
     return batch
 
 
-def _orgs_off(db) -> set[int]:
+def _skipped_orgs(db) -> set[int]:
     """The orgs whose sources are not crawled: inactive, or with knowledge off."""
     return {
         organization.id
@@ -297,7 +297,7 @@ def _orgs_off(db) -> set[int]:
 def due_owners(db, now: datetime.datetime | None = None) -> list[int | None]:
     """The orgs with a due source, and None when a shared submodule has one. knowledge.crawl_due queues one
     knowledge.crawl_org job for each."""
-    owners = {source.organization_id for source in due(db, now, limit=10**6, skip=_orgs_off(db))}
+    owners = {source.organization_id for source in due(db, now, limit=10**6, skip=_skipped_orgs(db))}
     return sorted(owners, key=lambda owner: (owner is not None, owner or 0))
 
 
@@ -314,7 +314,7 @@ def crawl_due(
     """
     pacer = fetch.HostPacer(env_int("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
     results = []
-    for source in due(db, now, limit=env_int("KNOWLEDGE_CRAWL_BATCH", 20), skip=_orgs_off(db), only=only):
+    for source in due(db, now, limit=env_int("KNOWLEDGE_CRAWL_BATCH", 20), skip=_skipped_orgs(db), only=only):
         started = runs.Timer()
         try:
             results.append(crawl(db, source, embedder_for(source.organization_id), pacer=pacer))

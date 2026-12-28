@@ -365,7 +365,7 @@ def get_or_create_user(db, discord_id, org_id, username=None):
     return user
 
 
-def _clerk_name(clerk_user, email: str) -> str:
+def _name_from_clerk(clerk_user, email: str) -> str:
     """The first and last name on the Clerk user, or the part of the email before the @."""
     raw_first = getattr(clerk_user, "first_name", None)
     raw_last = getattr(clerk_user, "last_name", None)
@@ -392,7 +392,7 @@ def get_or_create_user_from_clerk(db, org_id, clerk_user, email):
 
     user_data = {
         "email": email,
-        "name": _clerk_name(clerk_user, email),
+        "name": _name_from_clerk(clerk_user, email),
         "username": None,
         "discord_id": None,
         "student_id": None,
@@ -421,7 +421,7 @@ def bot_directory() -> DiscordDirectory:
     return DiscordDirectory(config.BOT_TOKEN)
 
 
-def _ready(directory) -> Any:
+def _require_ready(directory) -> Any:
     if directory is None or not directory.is_ready():
         raise MemberError(NO_DIRECTORY, 503)
     return directory
@@ -430,7 +430,7 @@ def _ready(directory) -> Any:
 def server_roles(directory, guild_id) -> list[dict]:
     """The server roles that a member sync can filter by. Raises MemberError when Discord cannot answer."""
     try:
-        return discord_roles(_ready(directory), guild_id)
+        return discord_roles(_require_ready(directory), guild_id)
     except DiscordUnavailable as error:
         logger.warning("role lookup failed for guild %s: %s", guild_id, error)
         raise MemberError("Discord did not answer the role list.", 503) from error
@@ -441,7 +441,7 @@ def sync_from_discord(db, org_id: int, guild_id, directory, roles: object, dry_r
     if not isinstance(roles, list) or not all(isinstance(role, str) and role.isdigit() for role in roles):
         raise MemberError("roles must be a list of role ids")
     try:
-        members = _ready(directory).list_members(guild_id)
+        members = _require_ready(directory).list_members(guild_id)
     except DiscordUnavailable as error:
         logger.warning("member list failed for org %s: %s", org_id, error)
         if "403" in str(error):
@@ -460,7 +460,7 @@ def discord_roles(directory, guild_id) -> list[dict]:
     return [{"id": role["id"], "name": role["name"], "color": role["color"]} for role in roles]
 
 
-def _chunks(values: list, size: int = SYNC_CHUNK):
+def _split_chunks(values: list, size: int = SYNC_CHUNK):
     for start in range(0, len(values), size):
         yield values[start : start + size]
 
@@ -480,12 +480,12 @@ def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = F
     ids = list(wanted)
     # round 1: who of them do we know already
     users: dict[str, User] = {}
-    for chunk in _chunks(ids):
+    for chunk in _split_chunks(ids):
         users |= {str(row.discord_id): row for row in db.query(User).filter(User.discord_id.in_(chunk)).all()}
     # round 2: of those we know, who is in this org (or was once)
     memberships: dict[int, UserOrganizationMembership] = {}
     user_ids = [int(saved.id) for saved in users.values()]
-    for chunk in _chunks(user_ids):
+    for chunk in _split_chunks(user_ids):
         rows = (
             db.query(UserOrganizationMembership)
             .filter(
@@ -503,7 +503,7 @@ def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = F
     # round 3: which usernames are gone already. usernames are unique for us, but someone could have picked theirs
     # here before we ever saw their discord.
     taken: set[str] = set()
-    for chunk in _chunks(usernames):
+    for chunk in _split_chunks(usernames):
         taken |= {str(name) for (name,) in db.query(User.username).filter(User.username.in_(chunk)).all()}
 
     counts = {"matched": len(ids), "new_users": 0, "joined": 0, "already": 0}

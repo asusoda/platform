@@ -46,13 +46,13 @@ def posts_of(feed: ET.Element, keywords: str) -> list[str]:
             continue
         link = entry.find("a:link", _NS)
         href = link.get("href", "") if link is not None else ""
-        lines.append(f"{_published(entry)} | {title} | {href} | {about}")
+        lines.append(f"{_published_date(entry)} | {title} | {href} | {about}")
         if len(lines) == _MAX_POSTS:
             break
     return lines
 
 
-def _published(entry: ET.Element) -> str:
+def _published_date(entry: ET.Element) -> str:
     raw = entry.findtext("a:published", namespaces=_NS)
     try:
         return day(datetime.datetime.fromisoformat(raw)) if raw else "undated"

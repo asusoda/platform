@@ -146,7 +146,7 @@ def _has_membership(db, user_id, org_id) -> bool:
     return query.first() is not None
 
 
-def _member(db, org_id, email: str, name: str) -> tuple[User | None, str | None]:
+def _find_or_add_member(db, org_id, email: str, name: str) -> tuple[User | None, str | None]:
     """The user with this email, made a member of the org when needed, or (None, the reason it failed)."""
     user = db.query(User).filter_by(email=email).first()
     if not user:
@@ -231,7 +231,7 @@ def process_csv_in_background(file_content, event_name, event_points, org_prefix
             elif email.lower() in seen:
                 progress.skipped += 1
             else:
-                user, problem = _member(db, organization.id, email, name)
+                user, problem = _find_or_add_member(db, organization.id, email, name)
                 if user is None:
                     progress.error(number, email, problem or "Could not add the member")
                 else:

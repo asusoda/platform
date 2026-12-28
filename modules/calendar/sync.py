@@ -43,7 +43,7 @@ def update_google_calendar(
         logger.error("calendar sync stopped calendar=%s: Google events not read", calendar_id)
         return []
     managed = [event for event in existing if _notion_page_id(event)]
-    by_page, duplicates = _first_event_of_each_page(managed, logger)
+    by_page, duplicates = _split_first_events(managed, logger)
     logger.info(
         "calendar sync calendar=%s notion_events=%s google_managed=%s duplicates=%s",
         calendar_id,
@@ -52,19 +52,13 @@ def update_google_calendar(
         len(duplicates),
     )
 
-    results = [
-        result
-        for result in (_write_event(google_calendar, event, by_page, calendar_id) for event in parsed_events)
-        if result
-    ]
+    results = []
+    for event in parsed_events:
+        result = _write_event(google_calendar, calendar_id, event, by_page.get(event.notion_page_id))
+        if result:
+            results.append(result)
 
-    synced_pages = {event.notion_page_id for event in parsed_events}
-    # in google but not in notion anymore -> somebody deleted or unpublished it. so it goes away here too.
-    orphans = {
-        managed_event["id"]
-        for managed_event in managed
-        if managed_event.get("id") and _notion_page_id(managed_event) not in synced_pages
-    } - duplicates
+    orphans = _find_orphans(managed, parsed_events) - duplicates
     if duplicates:
         google_calendar.batch_delete_events(calendar_id, sorted(duplicates), "delete_duplicates")
     if orphans:
@@ -72,7 +66,7 @@ def update_google_calendar(
     return results
 
 
-def _first_event_of_each_page(managed: list[dict], logger) -> tuple[dict[str, dict], set[str]]:
+def _split_first_events(managed: list[dict], logger) -> tuple[dict[str, dict], set[str]]:
     """The first Google event of each Notion page, and the ids of the other events of the same page."""
     by_page: dict[str, dict] = {}
     duplicates: set[str] = set()
@@ -86,38 +80,24 @@ def _first_event_of_each_page(managed: list[dict], logger) -> tuple[dict[str, di
     return by_page, duplicates
 
 
+# in google but not in notion anymore -> somebody deleted or unpublished it. so it goes away here too.
+def _find_orphans(managed: list[dict], parsed_events: list[CalendarEventDTO]) -> set[str]:
+    """The ids of the managed Google events whose Notion page is not in parsed_events."""
+    synced_pages = {event.notion_page_id for event in parsed_events}
+    return {event["id"] for event in managed if event.get("id") and _notion_page_id(event) not in synced_pages}
+
+
 def _write_event(
-    google_calendar: GoogleCalendarClient,
-    event_dto: CalendarEventDTO,
-    gcal_events_by_notion_id: dict[str, dict],
-    calendar_id: str,
+    google_calendar: GoogleCalendarClient, calendar_id: str, event: CalendarEventDTO, existing: dict | None
 ) -> dict | None:
     """Update the Google event of this Notion page, or create one. The result, or None if the write failed."""
-    notion_page_id = event_dto.notion_page_id
-    existing_gcal_event = gcal_events_by_notion_id.get(notion_page_id)
-
-    event_data = event_dto.to_gcal_format()
-
-    if existing_gcal_event:
-        gcal_event_id = existing_gcal_event["id"]
-        result = google_calendar.update_event(calendar_id, gcal_event_id, event_data, notion_page_id)
-        if result:
-            return {
-                "notion_page_id": notion_page_id,
-                "gcal_event_id": gcal_event_id,
-                "status": "updated",
-                "summary": event_dto.summary,
-            }
-    else:
-        result = google_calendar.create_event(calendar_id, event_data, notion_page_id)
-        if result:
-            jump_url, gcal_event_id = result
-            return {
-                "notion_page_id": notion_page_id,
-                "gcal_event_id": gcal_event_id,
-                "status": "created",
-                "summary": event_dto.summary,
-                "jump_url": jump_url,
-            }
-
-    return None
+    page_id = event.notion_page_id
+    result = {"notion_page_id": page_id, "summary": event.summary}
+    if existing:
+        updated = google_calendar.update_event(calendar_id, existing["id"], event.to_gcal_format(), page_id)
+        return {**result, "status": "updated", "gcal_event_id": existing["id"]} if updated else None
+    created = google_calendar.create_event(calendar_id, event.to_gcal_format(), page_id)
+    if not created:
+        return None
+    jump_url, event_id = created
+    return {**result, "status": "created", "gcal_event_id": event_id, "jump_url": jump_url}

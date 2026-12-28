@@ -326,8 +326,8 @@ def test_two_officers_set_up_games_in_their_own_servers(client, monkeypatch):
     soda_guild, ais_guild = FakeGuild(1001), FakeGuild(1002)
     bot = FakeBot(soda_guild, ais_guild)
     cog = GameCog(cast(Any, bot))
-    monkeypatch.setattr(api, "_ready_bot", lambda: bot)
-    monkeypatch.setattr(api, "_game_cog", lambda bot: cog)
+    monkeypatch.setattr(api, "_find_ready_bot", lambda: bot)
+    monkeypatch.setattr(api, "_find_game_cog", lambda bot: cog)
 
     assert client.post("/api/bot/setactivegame?name=SoDA%20Night", headers=soda).status_code == 200
     assert client.post("/api/bot/setactivegame?name=SoDA%20Night", headers=ais).status_code == 404

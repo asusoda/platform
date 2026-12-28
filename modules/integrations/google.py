@@ -93,7 +93,7 @@ def session(db, org_id: int, scope: str) -> AuthorizedSession:
     return AuthorizedSession(credentials)
 
 
-def _reason(response: requests.Response) -> str:
+def _error_reason(response: requests.Response) -> str:
     try:
         error = response.json().get("error")
     except (ValueError, AttributeError):
@@ -121,22 +121,22 @@ def call(db, org, scope: str, method: str, url: str, **kwargs: Any) -> requests.
     if response.status_code == 404:
         raise ToolError("Google found nothing there, or it is not shared with the service account", 404)
     if response.status_code in (401, 403):
-        raise ToolError(f"Google refused: {_reason(response)}", 403)
+        raise ToolError(f"Google refused: {_error_reason(response)}", 403)
     if response.status_code >= 400:
-        raise ToolError(f"Google answered {response.status_code}: {_reason(response)}", 422)
+        raise ToolError(f"Google answered {response.status_code}: {_error_reason(response)}", 422)
     return response
 
 
-def _text(value: str) -> dict:
+def _cut_text(value: str) -> dict:
     return {"text": value[:MAX_TEXT_CHARS], "truncated": len(value) > MAX_TEXT_CHARS}
 
 
-def _when(value: str) -> dict:
+def _to_calendar_time(value: str) -> dict:
     """A Calendar start or end: a date for YYYY-MM-DD, else a date and time."""
     return {"date": value} if len(value) == 10 else {"dateTime": value}
 
 
-def _event(item: dict) -> dict:
+def _event_to_dict(item: dict) -> dict:
     return {
         "id": item.get("id"),
         "summary": item.get("summary"),
@@ -204,7 +204,7 @@ def calendar_events(
         params["q"] = query
     url = f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events"
     found = call(db, org, CALENDAR, "GET", url, params=params).json()
-    return {"events": [_event(item) for item in found.get("items") or []]}
+    return {"events": [_event_to_dict(item) for item in found.get("items") or []]}
 
 
 @tool(
@@ -238,7 +238,7 @@ def calendar_create_event(
     description: str | None = None,
     location: str | None = None,
 ):
-    body: dict[str, Any] = {"summary": summary, "start": _when(start), "end": _when(end)}
+    body: dict[str, Any] = {"summary": summary, "start": _to_calendar_time(start), "end": _to_calendar_time(end)}
     if time_zone:
         body["start"]["timeZone"] = body["end"]["timeZone"] = time_zone
     if description:
@@ -246,11 +246,11 @@ def calendar_create_event(
     if location:
         body["location"] = location
     url = f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events"
-    return _event(call(db, org, CALENDAR, "POST", url, json=body).json())
+    return _event_to_dict(call(db, org, CALENDAR, "POST", url, json=body).json())
 
 
 # someone searches for: it's. that quote would end our query string early, so escape it first.
-def _drive_query(text: str) -> str:
+def _build_drive_query(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace("'", "\\'")
     return f"(name contains '{escaped}' or fullText contains '{escaped}') and trashed = false"
 
@@ -271,7 +271,7 @@ def _drive_query(text: str) -> str:
 )
 def drive_search(db, org, caller, query: str, max_results: int = 20):
     params = {
-        "q": _drive_query(query),
+        "q": _build_drive_query(query),
         "pageSize": max_results,
         "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
         "supportsAllDrives": "true",
@@ -321,7 +321,7 @@ def drive_read(db, org, caller, file_id: str):
         response = call(db, org, DRIVE_READ, "GET", url, params={"alt": "media", "supportsAllDrives": "true"})
     else:
         return {**result, "text": None, "reason": "This file type has no text to read. Open the link"}
-    return {**result, **_text(response.content.decode("utf-8", "replace"))}
+    return {**result, **_cut_text(response.content.decode("utf-8", "replace"))}
 
 
 @tool(
@@ -384,7 +384,7 @@ def sheets_append(db, org, caller, spreadsheet_id: str, range: str, rows: list[l
     return {"range": updates.get("updatedRange"), "rows": updates.get("updatedRows")}
 
 
-def _headers(payload: dict) -> dict[str, str]:
+def _mail_headers(payload: dict) -> dict[str, str]:
     wanted = {"from", "to", "cc", "subject", "date"}
     return {
         str(header.get("name")).lower(): str(header.get("value"))
@@ -395,7 +395,7 @@ def _headers(payload: dict) -> dict[str, str]:
 
 # a mail is a tree: a part can hold more parts (text, html, attachments). so walk through it with a stack and take
 # the first readable text.
-def _plain(payload: dict) -> str:
+def _mail_text(payload: dict) -> str:
     """The first text/plain part of a Gmail message, else its first text/html part with the tags kept."""
     found: dict[str, str] = {}
     stack = [payload]
@@ -437,7 +437,7 @@ def gmail_search(db, org, caller, query: str, max_results: int = 10):
             params={"format": "metadata", "metadataHeaders": ["From", "To", "Subject", "Date"]},
         ).json()
         messages.append(
-            {"id": message.get("id"), **_headers(message.get("payload") or {}), "snippet": message.get("snippet")}
+            {"id": message.get("id"), **_mail_headers(message.get("payload") or {}), "snippet": message.get("snippet")}
         )
     return {"messages": messages}
 
@@ -457,8 +457,8 @@ def gmail_read(db, org, caller, message_id: str):
     return {
         "id": message.get("id"),
         "thread_id": message.get("threadId"),
-        **_headers(payload),
-        **_text(_plain(payload)),
+        **_mail_headers(payload),
+        **_cut_text(_mail_text(payload)),
     }
 
 

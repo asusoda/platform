@@ -93,7 +93,7 @@ def _save(db, org_id: int, name: str, value: dict, actor: str | None) -> None:
         raise OAuthError(str(error)) from error
 
 
-def _service(key: str) -> Service:
+def _get_service(key: str) -> Service:
     service = SERVICES.get(key)
     if service is None:
         raise OAuthError("This integration has no OAuth sign-in", 404)
@@ -102,7 +102,7 @@ def _service(key: str) -> Service:
 
 def ready(key: str) -> str | None:
     """Why the sign-in cannot start on this server, or None when it can."""
-    service = _service(key)
+    service = _get_service(key)
     if not sign_in.base_url():
         return "Set ACCOUNTS_BASE_URL, the public URL of this API, in .env"
     if service.kind == "google" and sign_in.google_app() is None:
@@ -139,7 +139,7 @@ def _get_json(url: str) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
-def _well_known(url: str, name: str) -> dict | None:
+def _fetch_well_known(url: str, name: str) -> dict | None:
     """The metadata document name for url: first with the URL path appended, then at the root."""
     parsed = urlparse(url)
     origin = f"{parsed.scheme}://{parsed.netloc}"
@@ -154,11 +154,13 @@ def _well_known(url: str, name: str) -> dict | None:
 # mostly be config.
 def _discover(resource: str) -> dict:
     """The authorization server metadata for an MCP server."""
-    found = _well_known(resource, "oauth-protected-resource") or {}
+    found = _fetch_well_known(resource, "oauth-protected-resource") or {}
     servers = found.get("authorization_servers")
     parsed = urlparse(resource)
     issuer = servers[0] if isinstance(servers, list) and servers else f"{parsed.scheme}://{parsed.netloc}"
-    meta = _well_known(str(issuer), "oauth-authorization-server") or _well_known(str(issuer), "openid-configuration")
+    meta = _fetch_well_known(str(issuer), "oauth-authorization-server") or _fetch_well_known(
+        str(issuer), "openid-configuration"
+    )
     if not meta or not meta.get("authorization_endpoint") or not meta.get("token_endpoint"):
         raise OAuthError("The service did not say where to sign in", 502)
     return meta
@@ -188,14 +190,14 @@ def _register(meta: dict) -> dict:
 
 # pkce: we make up a random secret, and only send its hash at the start. later we show the real one. so someone who
 # steals the code on the way still cant use it, they only ever saw the hash.
-def _challenge(verifier: str) -> str:
+def _code_challenge(verifier: str) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
 def start(db, org_id: int, key: str, actor: str | None) -> str:
     """The URL where the officer signs in. Saves what the callback needs to finish."""
-    service = _service(key)
+    service = _get_service(key)
     blocked = ready(key)
     if blocked:
         raise OAuthError(blocked, 409)
@@ -207,7 +209,7 @@ def start(db, org_id: int, key: str, actor: str | None) -> str:
         "response_type": "code",
         "redirect_uri": redirect_uri(),
         "state": state,
-        "code_challenge": _challenge(verifier),
+        "code_challenge": _code_challenge(verifier),
         "code_challenge_method": "S256",
     }
     if service.kind == "google":
@@ -240,7 +242,7 @@ def start(db, org_id: int, key: str, actor: str | None) -> str:
     return f"{authorize}?{urlencode(params)}"
 
 
-def _token_request(saved: dict, form: dict) -> dict:
+def _request_token(saved: dict, form: dict) -> dict:
     form = {**form, "client_id": saved["client_id"]}
     if saved.get("client_secret"):
         form["client_secret"] = saved["client_secret"]
@@ -258,7 +260,7 @@ def _token_request(saved: dict, form: dict) -> dict:
     return body
 
 
-def _expires(body: dict) -> float | None:
+def _expiry_time(body: dict) -> float | None:
     expires_in = body.get("expires_in")
     if isinstance(expires_in, int | float) and not isinstance(expires_in, bool):
         return time.time() + float(expires_in)
@@ -280,7 +282,7 @@ def finish(db, state: str, code: str) -> tuple[int, str]:
     # (and the pending row is gone already at this point, even if we fail here. so a code can never be tried twice.)
     if time.time() - float(pending.get("created") or 0) > PENDING_SECONDS:
         raise OAuthError("This sign-in took too long. Start it again", 400)
-    body = _token_request(
+    body = _request_token(
         pending,
         {
             "grant_type": "authorization_code",
@@ -292,7 +294,7 @@ def finish(db, state: str, code: str) -> tuple[int, str]:
     saved = {
         "access_token": body["access_token"],
         "refresh_token": body.get("refresh_token"),
-        "expires_at": _expires(body),
+        "expires_at": _expiry_time(body),
         "token_url": pending["token_url"],
         "client_id": pending["client_id"],
         "client_secret": pending.get("client_secret"),
@@ -316,7 +318,7 @@ def access_token(db, org_id: int, key: str) -> str | None:
     if not saved.get("refresh_token"):
         return None
     try:
-        body = _token_request(saved, {"grant_type": "refresh_token", "refresh_token": saved["refresh_token"]})
+        body = _request_token(saved, {"grant_type": "refresh_token", "refresh_token": saved["refresh_token"]})
     except OAuthError as error:
         logger.warning("oauth refresh failed org=%s key=%s reason=%s", org_id, key, error.message)
         return None
@@ -325,14 +327,14 @@ def access_token(db, org_id: int, key: str) -> str | None:
         # some services give you a new refresh token every time, some dont. so take the new one if there is one, or
         # we lock ourselves out.
         "refresh_token": body.get("refresh_token") or saved["refresh_token"],
-        "expires_at": _expires(body),
+        "expires_at": _expiry_time(body),
     }
     _save(db, org_id, _token_name(key), saved, saved.get("connected_by"))
     return str(saved["access_token"])
 
 
 def disconnect(db, org_id: int, key: str) -> None:
-    _service(key)
+    _get_service(key)
     secrets.delete_secret(db, org_id, _token_name(key))
     secrets.delete_secret(db, org_id, _pending_name(key))
 

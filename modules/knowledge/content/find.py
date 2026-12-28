@@ -39,7 +39,7 @@ def _stale_days() -> int:
     return env_int("SEARCH_STALE_DAYS", 14)
 
 
-def _old(fetched_at: str | None, now: datetime.datetime) -> bool:
+def _is_stale(fetched_at: str | None, now: datetime.datetime) -> bool:
     if not fetched_at:
         return False
     try:
@@ -49,7 +49,7 @@ def _old(fetched_at: str | None, now: datetime.datetime) -> bool:
     return now - fetched > datetime.timedelta(days=_stale_days())
 
 
-def _stored(db, org_id: int, query: str, category: str | None) -> dict | None:
+def _search_stored(db, org_id: int, query: str, category: str | None) -> dict | None:
     """Stored passages for query, or None when the org holds none."""
     found = search.search(db, org_id, query, category=category, embedder=embedder.for_org(db, org_id))["results"]
     if not found:
@@ -65,12 +65,12 @@ def _stored(db, org_id: int, query: str, category: str | None) -> dict | None:
         for result in found
     ]
     out: dict = {"from": "stored", "results": results}
-    if any(result["url"] and _old(result["fetched_at"], now) for result in results):
+    if any(result["url"] and _is_stale(result["fetched_at"], now) for result in results):
         out["note"] = OLD
     return out
 
 
-def _live(db, org_id: int, org_prefix: str, key: str, query: str) -> dict:
+def _run_live(db, org_id: int, org_prefix: str, key: str, query: str) -> dict:
     """One live query, its parameters filled from query. Raises KnowledgeError the caller can fix."""
     content, source = SOURCES[key]
     today = datetime.datetime.now(ZoneInfo(content.timezone)).date()
@@ -88,13 +88,13 @@ def find(db, org_id: int, org_prefix: str, query: object, source: object = None)
         raise KnowledgeError("query must be text of at most 1000 characters")
     query = query.strip()
     if source in (None, ""):
-        stored = _stored(db, org_id, query, None)
+        stored = _search_stored(db, org_id, query, None)
         if stored is not None:
             return stored
         if WEB not in SOURCES:
             return {"from": "none", "note": NOTHING}
         try:
-            return _live(db, org_id, org_prefix, WEB, query)
+            return _run_live(db, org_id, org_prefix, WEB, query)
         except KnowledgeError as error:
             return {"from": "none", "note": f"{NOTHING} The web search failed: {error.message}"}
     if not isinstance(source, str) or source not in SOURCES:
@@ -103,7 +103,7 @@ def find(db, org_id: int, org_prefix: str, query: object, source: object = None)
     # some sources are never saved because they change all the time (like open seats). for those a stored answer
     # would be wrong, so always go live.
     if live.index:
-        stored = _stored(db, org_id, query, live.category)
+        stored = _search_stored(db, org_id, query, live.category)
         if stored is not None:
             return stored
-    return _live(db, org_id, org_prefix, source, query)
+    return _run_live(db, org_id, org_prefix, source, query)

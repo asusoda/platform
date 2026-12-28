@@ -38,14 +38,14 @@ def overview(db, org: Organization) -> dict:
     org_id = org.id
     now = utcnow()
     sections = {
-        "members": _members(db, org_id),
-        "points": _points(db, org_id, now),
-        "storefront": _storefront(db, org_id),
-        "godfather": _godfather(db, org_id, now),
-        "feeds": _feeds(db, org_id, now),
-        "apps": _apps(db, org_id),
-        "knowledge": _knowledge(db, org_id),
-        "tokens": _tokens(db, org_id, now),
+        "members": _member_stats(db, org_id),
+        "points": _point_stats(db, org_id, now),
+        "storefront": _store_stats(db, org_id),
+        "godfather": _godfather_stats(db, org_id, now),
+        "feeds": _feed_stats(db, org_id, now),
+        "apps": _app_stats(db, org_id),
+        "knowledge": _knowledge_stats(db, org_id),
+        "tokens": _token_stats(db, org_id, now),
     }
     entries = audit.list_entries(db, org=org.prefix, limit=200)
     return {
@@ -57,7 +57,7 @@ def overview(db, org: Organization) -> dict:
         },
         "modules": organizations.module_states(org),
         "sections": sections,
-        "problems": notices.unresolved(org, _problems(sections)),
+        "problems": notices.unresolved(org, _find_problems(sections)),
         "activity": [entry for entry in entries if entry.get("source") != "job"][:25],
         "jobs": [entry for entry in entries if entry.get("source") == "job"][:25],
         "generated_at": now.isoformat(),
@@ -68,17 +68,20 @@ def modules(db, org: Organization) -> dict:
     """Each module that is not Core, in category order, with its switch, needs, sub-modules and shared content, and
     the layers such as Hosting. A category that names a sub-module key, such as Discord, has a card for it."""
     result = [
-        _card(db, org, name, category) for category, names in CATEGORIES.items() if category != CORE for name in names
+        _module_card(db, org, name, category)
+        for category, names in CATEGORIES.items()
+        if category != CORE
+        for name in names
     ]
-    layers = [_card(db, org, name) for name in LAYERS]
+    layers = [_module_card(db, org, name) for name in LAYERS]
     return {"categories": [name for name in CATEGORIES if name != CORE], "modules": result, "layers": layers}
 
 
-def _card(db, org: Organization, name: str, category: str | None = None) -> dict:
+def _module_card(db, org: Organization, name: str, category: str | None = None) -> dict:
     info = manifest_info(name)
     if info is None:
         raise KeyError(f"{name} is in CATEGORIES or LAYERS of modules/manifest.py but has no catalog entry")
-    needs = [_need(db, org.id, need) for need in info.needs]
+    needs = [_need_state(db, org.id, need) for need in info.needs]
     sub = submodules.get(name)
     return {
         "name": name,
@@ -116,7 +119,7 @@ def _card(db, org: Organization, name: str, category: str | None = None) -> dict
     }
 
 
-def _need(db, org_id: int, need: Need) -> dict:
+def _need_state(db, org_id: int, need: Need) -> dict:
     """A need and its state: an integration is connected when the org or the deployment set it, a setting when it is set."""
     if need.kind == "setting":
         connected = bool(os.environ.get(need.key, "").strip())
@@ -141,12 +144,12 @@ def unlocks() -> dict[str, list[str]]:
     return {key: sorted(titles) for key, titles in found.items()}
 
 
-def _members(db, org_id: int) -> dict:
+def _member_stats(db, org_id: int) -> dict:
     total = db.query(UserOrganizationMembership).filter_by(organization_id=org_id).count()
     return {"total": total}
 
 
-def _points(db, org_id: int, now: datetime.datetime) -> dict:
+def _point_stats(db, org_id: int, now: datetime.datetime) -> dict:
     total = db.query(func.coalesce(func.sum(Points.points), 0)).filter(Points.organization_id == org_id).scalar()
     since = now - datetime.timedelta(days=30)
     recent = (
@@ -157,13 +160,13 @@ def _points(db, org_id: int, now: datetime.datetime) -> dict:
     return {"total": float(total or 0), "last_30_days": float(recent or 0)}
 
 
-def _storefront(db, org_id: int) -> dict:
+def _store_stats(db, org_id: int) -> dict:
     products = db.query(Product).filter_by(organization_id=org_id).count()
     pending = db.query(Order).filter_by(organization_id=org_id, status="pending").count()
     return {"products": products, "pending_orders": pending}
 
 
-def _godfather(db, org_id: int, now: datetime.datetime) -> dict:
+def _godfather_stats(db, org_id: int, now: datetime.datetime) -> dict:
     pods = db.query(ComputePod).filter_by(organization_id=org_id).order_by(ComputePod.name).all()
     upcoming = (
         db.query(ComputeSession)
@@ -190,7 +193,7 @@ def _godfather(db, org_id: int, now: datetime.datetime) -> dict:
     }
 
 
-def _feeds(db, org_id: int, now: datetime.datetime) -> dict:
+def _feed_stats(db, org_id: int, now: datetime.datetime) -> dict:
     on = feed_service.kinds_on(db, org_id)
     feeds = [feed for feed in db.query(Feed).filter_by(organization_id=org_id).order_by(Feed.key) if feed.kind in on]
     since = now - datetime.timedelta(days=7)
@@ -219,7 +222,7 @@ def _feeds(db, org_id: int, now: datetime.datetime) -> dict:
     }
 
 
-def _apps(db, org_id: int) -> dict:
+def _app_stats(db, org_id: int) -> dict:
     apps = db.query(App).filter_by(organization_id=org_id).order_by(App.name).all()
     result = []
     for app in apps:
@@ -238,7 +241,7 @@ def _apps(db, org_id: int) -> dict:
     return {"apps": result}
 
 
-def _knowledge(db, org_id: int) -> dict:
+def _knowledge_stats(db, org_id: int) -> dict:
     sources = db.query(KnowledgeSource).filter_by(organization_id=org_id)
     crawled = sources.filter(KnowledgeSource.fetch_every_hours.isnot(None))
     failing = crawled.filter(KnowledgeSource.last_error.isnot(None)).order_by(KnowledgeSource.key).limit(10).all()
@@ -251,7 +254,7 @@ def _knowledge(db, org_id: int) -> dict:
     }
 
 
-def _tokens(db, org_id: int, now: datetime.datetime) -> dict:
+def _token_stats(db, org_id: int, now: datetime.datetime) -> dict:
     rows = (
         db.query(MachineToken)
         .filter(MachineToken.organization_id == org_id, MachineToken.revoked_at.is_(None))
@@ -269,7 +272,7 @@ def _tokens(db, org_id: int, now: datetime.datetime) -> dict:
     }
 
 
-def _problems(sections: dict) -> list[dict]:
+def _find_problems(sections: dict) -> list[dict]:
     """Things an officer should look at, from the sections above. The same problems as notices.problems."""
     problems = []
     for feed in sections["feeds"]["feeds"]:

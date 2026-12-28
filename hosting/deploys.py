@@ -48,7 +48,7 @@ def announce(app: App, deployment: AppDeployment) -> None:
 
 # the manifest never has secret values in it, only the NAME of the secret. the real value goes in right here, at the
 # last moment. and for a dry run we show "(secret)" instead.
-def _env(db, org_id: int | None, manifest: dict, redact: bool) -> dict[str, str]:
+def _build_env(db, org_id: int | None, manifest: dict, redact: bool) -> dict[str, str]:
     env = dict(manifest.get("env") or {})
     for var, secret_name in (manifest.get("secret_env") or {}).items():
         if redact:
@@ -71,7 +71,7 @@ class _Call:
         self.org_prefix = org_prefix
         self.manifest = manifest
         self.image = f"{manifest['image']}@{tag}" if tag.startswith("sha256:") else f"{manifest['image']}:{tag}"
-        self.env = _env(db, org_id, manifest, redact)
+        self.env = _build_env(db, org_id, manifest, redact)
         self._create: tuple[str, str, dict] | None = None
 
     def request(self, pod_id: str | None, client: hosting.HostingClient | None) -> tuple[str, str, dict]:
@@ -113,7 +113,7 @@ def _claim(db, app: App) -> None:
 
 
 # before we adopt a pod just because the name fits, make sure it isnt someone elses.
-def _held(db, app: App) -> set[str]:
+def _taken_pod_ids(db, app: App) -> set[str]:
     """The pod ids that another app or a Godfather pod of the org already has, so a deploy never adopts them."""
     apps = db.query(App.pod_id).filter(
         App.organization_id.is_(None) if app.organization_id is None else App.organization_id == app.organization_id,
@@ -128,9 +128,9 @@ def _held(db, app: App) -> set[str]:
     return held
 
 
-def _adoptable(db, app: App, client: hosting.HostingClient, name: str) -> str | None:
+def _find_adoptable_pod(db, app: App, client: hosting.HostingClient, name: str) -> str | None:
     """The id of a pod on the account with the app's pod name that nothing here has, or None."""
-    found = hosting.find_by_name(base.provider_of(app), client, name, _held(db, app))
+    found = hosting.find_by_name(base.provider_of(app), client, name, _taken_pod_ids(db, app))
     if found is None:
         return None
     logger.info("deploy adopts pod app=%s org=%s pod=%s", app.name, app.organization_id, found.get("id"))
@@ -144,14 +144,14 @@ def _create(db, app: App, client: hosting.HostingClient, call: _Call) -> None:
     """
     _, _, body = call.request(None, client)
     name = str(body["name"])
-    pod_id = _adoptable(db, app, client, name)
+    pod_id = _find_adoptable_pod(db, app, client, name)
     if pod_id is None:
         try:
             created = client.create_pod(dict(body))
         except hosting.HostingError as error:
             # create failed, but did it really? on a timeout or a 5xx the pod can exist anyway, so look again. on a
             # 4xx the provider said no, nothing to look for.
-            pod_id = _adoptable(db, app, client, name) if hosting.retryable(error) else None
+            pod_id = _find_adoptable_pod(db, app, client, name) if hosting.retryable(error) else None
             if pod_id is None:
                 raise
             logger.warning("create failed and a pod with the name exists app=%s error=%s", app.name, error.message)

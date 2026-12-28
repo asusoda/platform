@@ -61,7 +61,7 @@ LOGGED_FORM_FIELDS = (
 )
 
 
-def _header(scope, name: bytes) -> str | None:
+def _get_header(scope, name: bytes) -> str | None:
     for key, value in scope.get("headers") or []:
         if key.lower() == name:
             return value.decode("latin-1")
@@ -111,7 +111,7 @@ class OriginCheck:
         self.path = path.rstrip("/")
 
     async def __call__(self, scope, receive, send):
-        origin = _header(scope, b"origin") if _is_mcp(scope, self.path) else None
+        origin = _get_header(scope, b"origin") if _is_mcp(scope, self.path) else None
         if origin is None or origin_allowed(origin):
             await self.app(scope, receive, send)
             return
@@ -127,10 +127,10 @@ def _tool_names(message: object) -> list[str]:
     name = cast(dict, params).get("name") if isinstance(params, dict) else None
     if not isinstance(name, str):
         return []
-    return _runs(name, cast(dict, params).get("arguments"))
+    return _called_tools(name, cast(dict, params).get("arguments"))
 
 
-def _runs(name: str, arguments: object) -> list[str]:
+def _called_tools(name: str, arguments: object) -> list[str]:
     """The tools that one call runs. A batch holds no batch, so this goes two levels deep at most."""
     args = cast(dict, arguments) if isinstance(arguments, dict) else {}
     if name in runtime.CALL_GATEWAYS:
@@ -144,7 +144,7 @@ def _runs(name: str, arguments: object) -> list[str]:
         result
         for call in items
         if isinstance(call.get("tool"), str)
-        for result in _runs(str(call["tool"]), call.get("arguments"))
+        for result in _called_tools(str(call["tool"]), call.get("arguments"))
     ]
 
 
@@ -160,7 +160,7 @@ def _missing_scopes(token: str, names: list[str]) -> tuple[list[str], str | None
 
 # the annoying part: a body can only be read once. we want to look into it, but the sdk needs it too. so we keep
 # what we read and play it back.
-def _replay(messages: list[dict], receive):
+def _replay_messages(messages: list[dict], receive):
     """A receive that gives the messages already read, then the rest of the request."""
     pending = list(messages)
 
@@ -183,7 +183,7 @@ class ScopeChallenge:
     async def __call__(self, scope, receive, send):
         if not _is_mcp(scope, self.path) or scope.get("method") != "POST":
             return await self.app(scope, receive, send)
-        authorization = _header(scope, b"authorization") or ""
+        authorization = _get_header(scope, b"authorization") or ""
         token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
         receive = await self._step_up(scope, receive, send, token) if token else receive
         if receive is None:
@@ -211,7 +211,7 @@ class ScopeChallenge:
 
         Returns None when it answered.
         """
-        size = _header(scope, b"content-length")
+        size = _get_header(scope, b"content-length")
         if size is not None and size.isdigit() and int(size) > MAX_CHECKED_BODY:
             return receive
         messages, read, more = [], 0, True
@@ -223,7 +223,7 @@ class ScopeChallenge:
             read += len(message.get("body", b""))
             if read > MAX_CHECKED_BODY:
                 # Too large to check: the SDK gets the body as it comes, and its own limit applies
-                return _replay(messages, receive)
+                return _replay_messages(messages, receive)
             more = message.get("more_body", False)
         body = b"".join(part.get("body", b"") for part in messages if part["type"] == "http.request")
         try:
@@ -235,7 +235,7 @@ class ScopeChallenge:
             if missing:
                 await self._challenge(send, missing, names, actor)
                 return None
-        return _replay(messages, receive)
+        return _replay_messages(messages, receive)
 
     async def _challenge(self, send, missing: list[str], names: list[str], actor: str | None) -> None:
         scopes = " ".join(missing)
@@ -363,7 +363,7 @@ class RefusalLog:
     def summary(self, scope, body: bytes) -> str:
         if self.route.endswith("/register"):
             return registration_summary(body)
-        return form_summary(body, _header(scope, b"authorization"))
+        return form_summary(body, _get_header(scope, b"authorization"))
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("path") != self.route or scope.get("method") != "POST":
@@ -416,7 +416,7 @@ class ClientIdFromBasic:
     async def __call__(self, scope, receive, send):
         from modules.mcp.client_auth import basic_credentials
 
-        basic = basic_credentials(_header(scope, b"authorization") or "") if scope["type"] == "http" else None
+        basic = basic_credentials(_get_header(scope, b"authorization") or "") if scope["type"] == "http" else None
         if basic is None or scope.get("path") not in self.routes or scope.get("method") != "POST":
             await self.app(scope, receive, send)
             return
@@ -432,10 +432,10 @@ class ClientIdFromBasic:
         body = b"".join(part.get("body", b"") for part in messages if part["type"] == "http.request")
         if more or "client_id" in urllib.parse.parse_qs(body.decode("utf-8", "replace")):
             # Too large to change, or the form already names the client: pass it on unchanged
-            await self.app(scope, _replay(messages, receive), send)
+            await self.app(scope, _replay_messages(messages, receive), send)
             return
         body = body + (b"&" if body else b"") + urllib.parse.urlencode({"client_id": basic[0]}).encode()
         headers = [(name, value) for name, value in scope.get("headers") or [] if name.lower() != b"content-length"]
         headers.append((b"content-length", str(len(body)).encode()))
         replayed = [{"type": "http.request", "body": body, "more_body": False}]
-        await self.app({**scope, "headers": headers}, _replay(replayed, receive), send)
+        await self.app({**scope, "headers": headers}, _replay_messages(replayed, receive), send)

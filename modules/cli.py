@@ -23,7 +23,7 @@ jobs_cli = AppGroup("jobs", help="Background jobs.")
 config_cli = AppGroup("config", help="Configuration.")
 
 
-def _csv(value: str | None) -> tuple[str, ...]:
+def _split_list(value: str | None) -> tuple[str, ...]:
     return tuple(part.strip() for part in (value or "").split(",") if part.strip())
 
 
@@ -48,8 +48,8 @@ def org_create(name, prefix, guild_id, officer_role_id, description, modules_on,
             guild_id=guild_id,
             officer_role_id=officer_role_id,
             description=description,
-            modules_on=_csv(modules_on),
-            modules_off=_csv(modules_off),
+            modules_on=_split_list(modules_on),
+            modules_off=_split_list(modules_off),
         )
         click.echo(f"Created {org.name} (id {org.id}, prefix {org.prefix})")
         _print_modules(org)
@@ -90,7 +90,7 @@ def org_modules(prefix, modules_on, modules_off):
         org = service.find_by_prefix(db, prefix)
         if org is None:
             raise click.ClickException(f"No organization with prefix {prefix}")
-        changes = dict.fromkeys(_csv(modules_on), True) | dict.fromkeys(_csv(modules_off), False)
+        changes = dict.fromkeys(_split_list(modules_on), True) | dict.fromkeys(_split_list(modules_off), False)
         if changes:
             try:
                 service.set_modules(db, org, changes)

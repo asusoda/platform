@@ -212,7 +212,7 @@ def award(db, org_id, members: list[str], points: float, event: str | None, awar
 
 
 # preview and delete both use this, so what you see in the preview is exactly what gets deleted.
-def _matching(db, org_id, ids: list[int] | None, event: str | None) -> list[Points]:
+def _find_entries(db, org_id, ids: list[int] | None, event: str | None) -> list[Points]:
     if not ids and event is None:
         raise PointsError("Send ids or event")
     query = db.query(Points).filter_by(organization_id=org_id)
@@ -231,7 +231,7 @@ def _matching(db, org_id, ids: list[int] | None, event: str | None) -> list[Poin
 
 def delete_entries(db, org_id, ids: list[int] | None = None, event: str | None = None) -> dict:
     """Delete point entries by id, or every entry of an event, in one commit."""
-    rows = _matching(db, org_id, ids, event)
+    rows = _find_entries(db, org_id, ids, event)
     deleted = [row.id for row in rows]
     for row in rows:
         db.delete(row)
@@ -241,7 +241,7 @@ def delete_entries(db, org_id, ids: list[int] | None = None, event: str | None =
 
 def delete_preview(db, org_id, ids: list[int] | None = None, event: str | None = None) -> dict:
     """The entries that delete_entries would delete. Changes nothing."""
-    rows = _matching(db, org_id, ids, event)
+    rows = _find_entries(db, org_id, ids, event)
     return {
         "count": len(rows),
         "points": sum(row.points or 0.0 for row in rows),
@@ -262,7 +262,7 @@ def all_entries(db, org_id) -> list[dict]:
     return [point_json(point) for point in rows]
 
 
-def _org_json(organization: Organization) -> dict:
+def _org_to_dict(organization: Organization) -> dict:
     return {"name": organization.name, "prefix": organization.prefix}
 
 
@@ -291,7 +291,7 @@ def save_member(db, organization: Organization, data: Mapping[str, Any]) -> tupl
             **member_json(user, membership),
             "created_at": user.created_at.isoformat() if user.created_at else None,
         },
-        "organization": _org_json(organization),
+        "organization": _org_to_dict(organization),
     }
     return body, "created" in message
 
@@ -312,7 +312,7 @@ def add_points(db, org_id, data: Mapping[str, Any], awarded_by) -> dict:
     return point_json(add_entry(db, org_id, user, data["points"], data.get("event"), awarded_by))
 
 
-def _points_value(value: Any) -> float:
+def _parse_points(value: Any) -> float:
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -325,7 +325,7 @@ def assign(db, organization: Organization, data: Mapping[str, Any], awarded_by) 
         raise PointsError("user_identifier is required")
     if not data.get("points"):
         raise PointsError("points is required")
-    points = _points_value(data["points"])
+    points = _parse_points(data["points"])
     user = users.find_by_identifier(db, data["user_identifier"])
     if not user:
         raise PointsError("User not found", 404)
@@ -336,7 +336,7 @@ def assign(db, organization: Organization, data: Mapping[str, Any], awarded_by) 
         "message": "Points assigned successfully",
         "points": point_json(point),
         "user": {"name": user.name, "email": user.email},
-        "organization": _org_json(organization),
+        "organization": _org_to_dict(organization),
     }
 
 
@@ -387,7 +387,7 @@ def member_points(db, organization: Organization, user_identifier: str, show_det
     details = {**users.member_fields(user, membership), "major": user.major} if show_details else {}
     return {
         "user": {"id": user.id, "name": user.name, "email": user.email, "username": user.username, **details},
-        "organization": _org_json(organization),
+        "organization": _org_to_dict(organization),
         "total_points": total_points(db, user.id, organization.id) or 0,
         "points_history": [history_json(entry) for entry in history(db, user.id, organization.id)],
     }
@@ -411,7 +411,7 @@ def member_login(db, organization: Organization, data: Mapping[str, Any], discor
             "asu_id": user.student_id,
             "discord_linked": bool(user.discord_id),
         },
-        "organization": {"id": organization.id, **_org_json(organization)},
+        "organization": {"id": organization.id, **_org_to_dict(organization)},
     }
 
 

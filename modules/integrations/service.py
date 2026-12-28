@@ -36,7 +36,7 @@ for _server in SERVERS.values():
 _cache: dict[tuple[str, int], tuple[float, list[dict]]] = {}
 
 
-def _remote_tools(db, server: RemoteServer, org_id: int) -> list[dict]:
+def _fetch_tools(db, server: RemoteServer, org_id: int) -> list[dict]:
     """The server's tools for the org, cached. Empty when the org has no keys or the server fails."""
     headers = server.headers(db, org_id)
     if headers is None:
@@ -72,11 +72,11 @@ def _takes_target(server: RemoteServer, tool: dict) -> bool:
     return server.target(probe) is not None
 
 
-def _allowed_target(patterns: list[str], target: str) -> bool:
+def _is_allowed_target(patterns: list[str], target: str) -> bool:
     return any(fnmatch.fnmatchcase(target, pattern) for pattern in patterns)
 
 
-def _spec(server: RemoteServer, tool: dict, write: bool) -> ToolSpec:
+def _build_spec(server: RemoteServer, tool: dict, write: bool) -> ToolSpec:
     name = f"{server.key}.{tool['name']}"
     given = tool.get("inputSchema")
     schema: dict[str, Any] = dict(given) if isinstance(given, dict) else {"type": "object"}
@@ -103,7 +103,7 @@ def tools_for(db, org_id: int, caller: MachineCaller) -> list[ToolSpec]:
             continue
         name_limits = caller.limit(server.key, "tools")
         target_limits = caller.limit(server.key, server.target_limit) if server.target_limit else None
-        for tool in _remote_tools(db, server, org_id):
+        for tool in _fetch_tools(db, server, org_id):
             write = not _read_only(tool)
             if (write and not can_write) or (not write and not can_read):
                 continue
@@ -112,7 +112,7 @@ def tools_for(db, org_id: int, caller: MachineCaller) -> list[ToolSpec]:
                 continue
             if target_limits is not None and not _takes_target(server, tool):
                 continue
-            found.append(_spec(server, tool, write))
+            found.append(_build_spec(server, tool, write))
     return found
 
 
@@ -122,7 +122,7 @@ def find(db, org_id: int, caller: MachineCaller, name: str) -> ToolSpec | None:
     return next((spec for spec in tools_for(db, org_id, caller) if spec.name == name), None)
 
 
-def _text(result: dict) -> str:
+def _result_text(result: dict) -> str:
     parts = [
         block.get("text", "")
         for block in result.get("content") or []
@@ -133,7 +133,7 @@ def _text(result: dict) -> str:
 
 # what if a github action printed our own key in its log? then the log goes to the agent with the key in it. so look
 # for every secret we know and blank it out, last step before it leaves.
-def _masked(value: Any, hidden: list[str]) -> Any:
+def _mask_secrets(value: Any, hidden: list[str]) -> Any:
     """value with every org secret value replaced by [secret]."""
     if not hidden:
         return value
@@ -146,7 +146,7 @@ def _masked(value: Any, hidden: list[str]) -> Any:
 def _call(server: RemoteServer, tool_name: str, write: bool, db, org, caller: MachineCaller, **arguments: Any) -> Any:
     target = server.target(arguments)
     target_limits = caller.limit(server.key, server.target_limit) if server.target_limit else None
-    if target_limits is not None and (target is None or not _allowed_target(target_limits, target)):
+    if target_limits is not None and (target is None or not _is_allowed_target(target_limits, target)):
         raise ToolError(f"This token may not act on {target or 'that target'}", 403)
     if target_limits is not None and server.target_check is not None:
         reason = server.target_check(arguments, target_limits)
@@ -162,10 +162,10 @@ def _call(server: RemoteServer, tool_name: str, write: bool, db, org, caller: Ma
     except mcp_client.RemoteError as error:
         raise ToolError(f"{server.key}: {error}", error.status) from error
     hidden = [value for value in secrets.org_values(db, org.id) if len(value) >= MIN_SECRET_CHARS]
-    text = _masked(_text(result), hidden)
+    text = _mask_secrets(_result_text(result), hidden)
     if result.get("isError") is True:
         raise ToolError(f"{server.key}: {text[:1000] or 'the tool failed'}", 422)
     structured = result.get("structuredContent")
     if isinstance(structured, dict):
-        return _masked(structured, hidden)
+        return _mask_secrets(structured, hidden)
     return {"text": text[:MAX_RESULT_CHARS], "truncated": len(text) > MAX_RESULT_CHARS}

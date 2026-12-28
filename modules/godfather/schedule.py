@@ -27,7 +27,7 @@ MAX_UPCOMING = 100
 MEMBER_UPCOMING = 20
 
 
-def _time(data: dict, key: str) -> datetime.datetime:
+def _parse_time(data: dict, key: str) -> datetime.datetime:
     value = data.get(key)
     if not isinstance(value, str):
         raise base.GodfatherError(f"{key} must be an ISO 8601 time with a timezone")
@@ -109,7 +109,7 @@ def add_session(db, org_id: int, pod_id: str, data: object, creator: str | None,
     if not isinstance(data, dict):
         raise base.GodfatherError("Send start_at and stop_at")
     data = cast(dict, data)
-    start, stop = _time(data, "start_at"), _time(data, "stop_at")
+    start, stop = _parse_time(data, "start_at"), _parse_time(data, "stop_at")
     now = now or utcnow()
     if stop <= start:
         raise base.GodfatherError("stop_at must be after start_at")

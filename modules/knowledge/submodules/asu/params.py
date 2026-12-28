@@ -76,11 +76,11 @@ def term_in(query: str) -> str | None:
 
 # "in 340 seats" also looks like letters + number, thats why the filler words get checked too when the two are
 # separate words.
-def _subject(word: str) -> bool:
+def _is_subject(word: str) -> bool:
     return 2 <= len(word) <= 4 and word.isascii() and word.isalpha()
 
 
-def _number(word: str) -> bool:
+def _is_course_number(word: str) -> bool:
     digits = word.rstrip("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
     return len(digits) == 3 and digits.isdigit() and len(word) - len(digits) <= 1
 
@@ -97,15 +97,15 @@ def code_in(query: str) -> str | None:
     ]
     for word in words:
         split = next((position for position, character in enumerate(word) if character.isdigit()), None)
-        if split and _subject(word[:split]) and _number(word[split:]):
+        if split and _is_subject(word[:split]) and _is_course_number(word[split:]):
             return f"{word[:split].upper()} {word[split:]}"
     for first, second in zip(words, words[1:], strict=False):
-        if _subject(first) and first.lower() not in _INTENT | _CONNECTIVES and _number(second):
+        if _is_subject(first) and first.lower() not in _INTENT | _CONNECTIVES and _is_course_number(second):
             return f"{first.upper()} {second}"
     return None
 
 
-def _matchable(word: str) -> bool:
+def _is_searchable(word: str) -> bool:
     bare = "".join(character for character in word if character.isalnum()).lower()
     if not bare or bare in _INTENT or bare in _SEASONS:
         return False
@@ -118,7 +118,7 @@ def class_keywords(query: str) -> str:
     code = code_in(query)
     if code:
         return code
-    kept = [word for word in query.split() if _matchable(word)]
+    kept = [word for word in query.split() if _is_searchable(word)]
     return " ".join(kept) or query.strip()
 
 
@@ -159,7 +159,7 @@ def topic(query: str) -> str:
         for word in query.split()
         if "".join(character for character in word if character.isalnum()).lower() not in _FILLER
     ]
-    return " ".join(word.strip("?!.,") for word in kept if _matchable(word))
+    return " ".join(word.strip("?!.,") for word in kept if _is_searchable(word))
 
 
 def place(query: str) -> str:

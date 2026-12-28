@@ -101,12 +101,12 @@ def sign_in(page: Any, netid: str, password: str, report: Report, duo_seconds: f
     settle(page)
     if on_form(page):
         # we pressed submit and we are still looking at the form -> wrong password.
-        raise BadPassword(_text(page, _FORM_ERROR) or "ASU did not accept the NetID or the password")
+        raise BadPassword(_read_text(page, _FORM_ERROR) or "ASU did not accept the NetID or the password")
     report("Password accepted. Approve the Duo push on your phone.", None)
-    _await_duo(page, report, duo_seconds)
+    _wait_for_duo(page, report, duo_seconds)
 
 
-def _await_duo(page: Any, report: Report, duo_seconds: float) -> None:
+def _wait_for_duo(page: Any, report: Report, duo_seconds: float) -> None:
     """Polls until the page leaves the sign-in hosts. Reports each new Duo code and heading."""
     deadline = time.monotonic() + duo_seconds
     said: set[str] = set()
@@ -117,28 +117,28 @@ def _await_duo(page: Any, report: Report, duo_seconds: float) -> None:
         if time.monotonic() > deadline:
             raise SignInFailed(f"Duo was not approved within {int(duo_seconds)} seconds")
         if on_host(page.url, (_DUO_HOST,)):
-            code = _duo_code(page)
+            code = _read_duo_code(page)
             # we look twice a second, but tell the person only when there is something new.
             if code and code not in said:
                 said.add(code)
                 report(f"Enter the code {code} in the Duo app.", code)
-            heading = _text(page, _DUO_HEADING)
+            heading = _read_text(page, _DUO_HEADING)
             if heading and heading not in said:
                 said.add(heading)
                 report(f"Duo: {heading}", code or None)
-            if not trusted and _trust(page):
+            if not trusted and _trust_device(page):
                 trusted = True
                 report("Duo approved. Finishing the sign-in.", None)
         page.wait_for_timeout(int(_POLL_SECONDS * 1000))
     settle(page)
 
 
-def _duo_code(page: Any) -> str:
+def _read_duo_code(page: Any) -> str:
     """The Verified Duo Push code on the page: from its own element, else from the digits in the page text."""
-    code = _CODE_DIGITS.search(_text(page, _DUO_CODE))
+    code = _CODE_DIGITS.search(_read_text(page, _DUO_CODE))
     if code:
         return code.group(0)
-    body = _text(page, "body")
+    body = _read_text(page, "body")
     if "code" not in body.lower():
         return ""
     code = _CODE_DIGITS.search(body)
@@ -171,7 +171,7 @@ def settle(page: Any) -> None:
         return
 
 
-def _text(page: Any, selector: str) -> str:
+def _read_text(page: Any, selector: str) -> str:
     """The text of the first visible match of selector, or empty while the page moves."""
     try:
         for field in page.locator(selector).all():
@@ -184,7 +184,7 @@ def _text(page: Any, selector: str) -> str:
     return ""
 
 
-def _trust(page: Any) -> bool:
+def _trust_device(page: Any) -> bool:
     """Answers yes when Duo asks whether this is your device, by the button id or by its label."""
     if _click(page, _DUO_TRUST):
         return True

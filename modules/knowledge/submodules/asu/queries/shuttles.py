@@ -63,7 +63,7 @@ def render(
         if not upcoming:
             lines.append("No bus is scheduled on this route now.")
         for eta in upcoming:
-            times = [_at(eta.get(k)) for k in ("ETA1", "ETA2")]
+            times = [_epoch_to_clock(eta.get(k)) for k in ("ETA1", "ETA2")]
             shown = ", then ".join(time for time in times if time) or "no bus scheduled"
             lines.append(f"{names.get(eta.get('stopID'), 'Unnamed stop')}: next {shown}")
     if len(lines) == 1:
@@ -71,7 +71,7 @@ def render(
     return "\n".join(lines)
 
 
-def _at(epoch: int | None) -> str:
+def _epoch_to_clock(epoch: int | None) -> str:
     return clock(datetime.datetime.fromtimestamp(epoch, ARIZONA)) if epoch else ""
 
 

@@ -101,7 +101,7 @@ def is_current(version: str | None, minimum: str) -> bool:
     return have is not None and need is not None and have >= need
 
 
-def _token(response: requests.Response, ref: Reference) -> str | None:
+def _fetch_token(response: requests.Response, ref: Reference) -> str | None:
     """An anonymous pull token from a 401 Bearer challenge."""
     challenge = response.headers.get("WWW-Authenticate", "")
     if not challenge.lower().startswith("bearer "):
@@ -123,14 +123,14 @@ def _get(url: str, ref: Reference, accept: str, token: list[str | None]) -> requ
         headers["Authorization"] = f"Bearer {token[0]}"
     response = net.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=False)
     if response.status_code == 401 and not token[0]:
-        token[0] = _token(response, ref)
+        token[0] = _fetch_token(response, ref)
         if token[0]:
             headers["Authorization"] = f"Bearer {token[0]}"
             response = net.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=False)
     return response
 
 
-def _blob(url: str, ref: Reference, token: list[str | None]) -> dict:
+def _fetch_blob(url: str, ref: Reference, token: list[str | None]) -> dict:
     """A config blob. Registries answer with a redirect to storage, which is followed once to a public host."""
     response = _get(url, ref, "application/json", token)
     if response.status_code in (301, 302, 307, 308) and response.headers.get("Location"):
@@ -174,7 +174,7 @@ def _fetch(ref: Reference) -> ImageInfo:
     config_digest = (manifest.get("config") or {}).get("digest")
     if not digest or not config_digest:
         raise ImageError(f"The registry gave no digest for {ref.repository}")
-    labels = (_blob(f"{base}/blobs/{config_digest}", ref, token).get("config") or {}).get("Labels") or {}
+    labels = (_fetch_blob(f"{base}/blobs/{config_digest}", ref, token).get("config") or {}).get("Labels") or {}
     return ImageInfo(ref.pinned(digest), digest, labels.get(VERSION_LABEL))
 
 

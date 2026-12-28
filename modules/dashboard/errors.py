@@ -38,16 +38,16 @@ def _org_prefix(value: str | None) -> str | None:
         return org.prefix if org is not None else value
 
 
-def _message(group: dict) -> events.Message:
+def _build_message(group: dict) -> events.Message:
     where = " · ".join(
         part for part in (group["source"], group.get("org"), group.get("route") or group.get("location")) if part
     )
     return events.Message(title=str(group["kind"]), text=str(group["message"]), color=events.RED, footer=where or None)
 
 
-def _alert(group: dict) -> None:
+def _send_alert(group: dict) -> None:
     """Queue a new or returning error group for the org's destinations and ERROR_WEBHOOK_URL."""
-    events.emit(group.get("org"), "errors", _message(group), server=bool(os.environ.get("ERROR_WEBHOOK_URL")))
+    events.emit(group.get("org"), "errors", _build_message(group), server=bool(os.environ.get("ERROR_WEBHOOK_URL")))
 
 
 # core doesnt know what an org is or who wants alerts, it only stores errors. so we plug those two things in from
@@ -55,7 +55,7 @@ def _alert(group: dict) -> None:
 def setup(source: str) -> None:
     """Record this process's errors as source (api, bot, worker, mcp), with org lookup and Discord alerts."""
     error_log.set_org_resolver(_org_prefix)
-    error_log.on_new_group(_alert)
+    error_log.on_new_group(_send_alert)
     error_log.install(source)
 
 
@@ -67,33 +67,33 @@ def listing(db, org: Organization, status: str = "open", limit: int = 50) -> dic
     return {
         "errors": error_log.list_groups(db, org=prefix, status=status, limit=limit),
         **error_log.counts(db, org=prefix),
-        "webhook_set": _sends_errors(db, org.id),
+        "webhook_set": _has_error_webhook(db, org.id),
     }
 
 
-def _sends_errors(db, org_id: int) -> bool:
+def _has_error_webhook(db, org_id: int) -> bool:
     """True when an enabled webhook of the org takes the errors event."""
     rows = db.query(Destination).filter_by(organization_id=org_id, enabled=True).all()
     return any("errors" in (row.events or []) for row in rows)
 
 
-def _ids(value: object) -> list[int]:
+def _parse_ids(value: object) -> list[int]:
     if not isinstance(value, list) or not value or len(value) > 200 or not all(isinstance(item, int) for item in value):
         raise ErrorLogError("ids must be a list of 1 to 200 error ids")
     return cast(list[int], value)
 
 
 def resolve(db, org: Organization, ids: object, actor: str | None) -> dict:
-    return {"changed": error_log.set_resolved(db, _ids(ids), resolved=True, actor=actor, org=org.prefix)}
+    return {"changed": error_log.set_resolved(db, _parse_ids(ids), resolved=True, actor=actor, org=org.prefix)}
 
 
 def reopen(db, org: Organization, ids: object) -> dict:
-    return {"changed": error_log.set_resolved(db, _ids(ids), resolved=False, actor=None, org=org.prefix)}
+    return {"changed": error_log.set_resolved(db, _parse_ids(ids), resolved=False, actor=None, org=org.prefix)}
 
 
 def delete(db, org: Organization, ids: object) -> dict:
     """Delete error groups of the org. A deleted error that happens again starts a new group."""
-    return {"deleted": error_log.delete_groups(db, _ids(ids), org=org.prefix)}
+    return {"deleted": error_log.delete_groups(db, _parse_ids(ids), org=org.prefix)}
 
 
 def report(org: Organization, body: object) -> dict:

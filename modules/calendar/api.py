@@ -3,6 +3,8 @@
 The bodies keep the website's shape: {"status": "error", "message": ...} on an error.
 """
 
+from functools import wraps
+
 from flask import Blueprint, jsonify
 
 from core.db import db_connect
@@ -22,17 +24,18 @@ def _calendar_error(message: str, status: int):
     return jsonify({"status": "error", "message": message}), status
 
 
-@calendar_blueprint.route("/<org_prefix>/events", methods=["GET"])
-def get_organization_events(org_prefix):
-    """Open: the org's published events, as the website shows them."""
-    db = db_connect.SessionLocal()
-    try:
-        org = service.find_organization(db, org_prefix)
-        return _answer(service.list_events(db, org))
-    except service.CalendarError as error:
-        return _calendar_error(error.message, error.status)
-    finally:
-        db.close()
+def _with_session(view):
+    """Call view(db, org_prefix) with a database session. A CalendarError becomes the website's error body."""
+
+    @wraps(view)
+    def wrapper(org_prefix):
+        try:
+            with db_connect.SessionLocal() as db:
+                return view(db, org_prefix)
+        except service.CalendarError as error:
+            return _calendar_error(error.message, error.status)
+
+    return wrapper
 
 
 def _active_org(db, org_prefix: str):
@@ -42,31 +45,28 @@ def _active_org(db, org_prefix: str):
     return org
 
 
+@calendar_blueprint.route("/<org_prefix>/events", methods=["GET"])
+@_with_session
+def get_organization_events(db, org_prefix):
+    """Open: the org's published events, as the website shows them."""
+    return _answer(service.list_events(db, service.find_organization(db, org_prefix)))
+
+
 @calendar_blueprint.route("/<org_prefix>/sync", methods=["POST"])
 @auth_required
-def sync_organization_calendar(org_prefix):
+@_with_session
+def sync_organization_calendar(db, org_prefix):
     """Copy the org's Notion events into its Google Calendar now."""
-    db = db_connect.SessionLocal()
-    try:
-        return _answer(service.sync_organization(db, _active_org(db, org_prefix)))
-    except service.CalendarError as error:
-        return _calendar_error(error.message, error.status)
-    finally:
-        db.close()
+    return _answer(service.sync_organization(db, _active_org(db, org_prefix)))
 
 
 @calendar_blueprint.route("/<org_prefix>/setup", methods=["POST"])
 @auth_required
-def setup_organization_calendar(org_prefix):
+@_with_session
+def setup_organization_calendar(db, org_prefix):
     """Make the org's Google Calendar when it has none."""
-    db = db_connect.SessionLocal()
-    try:
-        org = _active_org(db, org_prefix)
-        calendar_id = service.setup_calendar(db, org)
-    except service.CalendarError as error:
-        return _calendar_error(error.message, error.status)
-    finally:
-        db.close()
+    org = _active_org(db, org_prefix)
+    calendar_id = service.setup_calendar(db, org)
     if not calendar_id:
         return _calendar_error("Failed to set up calendar", 500)
     return jsonify(

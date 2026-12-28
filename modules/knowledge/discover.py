@@ -20,7 +20,7 @@ DISCOVER_LIMIT = "knowledge.discovered_per_day"
 limits.declare(DISCOVER_LIMIT, "knowledge", "Pages agents save a day", 200, window="day", unit="pages")
 
 
-def _every_hours() -> int:
+def _discover_hours() -> int:
     return env_int("KNOWLEDGE_DISCOVER_EVERY_HOURS", 168, high=24 * 30)
 
 
@@ -40,7 +40,7 @@ def normalize(url: object) -> tuple[str, str]:
 
 
 # the agent doesnt tell us the category, so look what we already have from the same website and use that.
-def _category(db, org_id: int, host: str) -> str:
+def _host_category(db, org_id: int, host: str) -> str:
     """The most common category of the org's sources on host, or asu or web."""
     found = Counter(
         category
@@ -65,6 +65,8 @@ def discover(db, org_id: int, url: object) -> dict:
         return {"key": known.key, "status": "known"}
     limits.consume(db, org_id, DISCOVER_LIMIT)
     key = f"read/{host[:200]}/{hashlib.sha256(page.encode()).hexdigest()[:12]}"
-    new_source(db, org_id, key=key, url=page, category=_category(db, org_id, host), fetch_every_hours=_every_hours())
+    new_source(
+        db, org_id, key=key, url=page, category=_host_category(db, org_id, host), fetch_every_hours=_discover_hours()
+    )
     db.commit()
     return {"key": key, "status": "added"}

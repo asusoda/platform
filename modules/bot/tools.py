@@ -31,7 +31,7 @@ def _directory() -> DiscordDirectory:
     return users.bot_directory()
 
 
-def _guild(org) -> str:
+def _require_guild(org) -> str:
     if not org.guild_id:
         raise ToolError("This org has no Discord server", 400)
     return org.guild_id
@@ -46,13 +46,13 @@ def _run(func):
 
 # a discord id is not random, the first part of it is the time. so "messages from the last 7 days" can be asked as
 # "ids bigger than this one". we build an id that no message has, just for the comparison.
-def _snowflake(when: datetime) -> str:
+def _time_to_id(when: datetime) -> str:
     return str((int(when.timestamp() * 1000) - DISCORD_EPOCH_MS) << 22)
 
 
 # discord keeps permissions as one number where every bit is one permission. & VIEW_CHANNEL asks "is that one bit
 # set?".
-def _private(channel: dict, guild_id: str) -> bool:
+def _is_private(channel: dict, guild_id: str) -> bool:
     """Whether @everyone cannot view the channel: an officer or staff channel."""
     for overwrite in channel.get("permission_overwrites") or []:
         if str(overwrite.get("id")) == guild_id and int(overwrite.get("deny", 0)) & VIEW_CHANNEL:
@@ -60,20 +60,20 @@ def _private(channel: dict, guild_id: str) -> bool:
     return False
 
 
-def _channel_row(channel: dict, guild_id: str) -> dict:
+def _channel_to_dict(channel: dict, guild_id: str) -> dict:
     return {
         "id": str(channel["id"]),
         "name": channel.get("name"),
         "kind": KINDS.get(int(channel.get("type", 0)), "other"),
         "parent_id": str(channel["parent_id"]) if channel.get("parent_id") else None,
         "topic": channel.get("topic"),
-        "private": _private(channel, guild_id),
+        "private": _is_private(channel, guild_id),
     }
 
 
 # the bot can be in the servers of several orgs. so without this check, an agent of one org could read another ones
 # channels just by knowing the id.
-def _own_channel(directory: DiscordDirectory, guild_id: str, channel_id: str) -> dict:
+def _require_channel(directory: DiscordDirectory, guild_id: str, channel_id: str) -> dict:
     """The channel when it is in the org's server. Same answer for missing and another server's."""
     channel = directory.get_channel(channel_id)
     if not channel or str(channel.get("guild_id")) != guild_id:
@@ -81,7 +81,7 @@ def _own_channel(directory: DiscordDirectory, guild_id: str, channel_id: str) ->
     return channel
 
 
-def _message_row(message: dict, guild_id: str) -> dict:
+def _message_to_dict(message: dict, guild_id: str) -> dict:
     author = message.get("author") or {}
     return {
         "id": str(message["id"]),
@@ -99,7 +99,7 @@ def _message_row(message: dict, guild_id: str) -> dict:
 
 
 # discord gives 100 messages at most per call. so take the oldest one we got and ask again for what came before it.
-def _history(directory, channel_id: str, limit: int, before: str | None, since: str | None) -> list[dict]:
+def _fetch_messages(directory, channel_id: str, limit: int, before: str | None, since: str | None) -> list[dict]:
     """Up to limit messages, newest first, older than before and newer than since."""
     found: list[dict] = []
     while len(found) < limit:
@@ -122,7 +122,7 @@ def _history(directory, channel_id: str, limit: int, before: str | None, since: 
 )
 def discord_server(db, org, caller):
     directory = _directory()
-    guild_id = _guild(org)
+    guild_id = _require_guild(org)
 
     def read():
         guild = directory.get_guild(guild_id) or {}
@@ -148,11 +148,11 @@ def discord_server(db, org, caller):
 )
 def discord_channels(db, org, caller, query: str | None = None):
     directory = _directory()
-    guild_id = _guild(org)
+    guild_id = _require_guild(org)
 
     def read():
-        rows = [_channel_row(channel, guild_id) for channel in directory.get_channels(guild_id)]
-        threads = [_channel_row(thread, guild_id) for thread in directory.active_threads(guild_id)]
+        rows = [_channel_to_dict(channel, guild_id) for channel in directory.get_channels(guild_id)]
+        threads = [_channel_to_dict(thread, guild_id) for thread in directory.active_threads(guild_id)]
         names = {thread["id"]: thread["name"] for thread in rows if thread["kind"] == "category"}
         channels = [thread for thread in rows if thread["kind"] != "category"]
         if query:
@@ -186,13 +186,13 @@ def discord_channels(db, org, caller, query: str | None = None):
 )
 def discord_messages(db, org, caller, channel_id: str, limit: int = 50, days: int | None = None, before=None):
     directory = _directory()
-    guild_id = _guild(org)
+    guild_id = _require_guild(org)
 
     def read():
-        channel = _own_channel(directory, guild_id, channel_id)
-        since = _snowflake(datetime.now(UTC) - timedelta(days=days)) if days else None
-        found = _history(directory, channel_id, limit, before, since)
-        rows = [_message_row(member, guild_id) for member in found]
+        channel = _require_channel(directory, guild_id, channel_id)
+        since = _time_to_id(datetime.now(UTC) - timedelta(days=days)) if days else None
+        found = _fetch_messages(directory, channel_id, limit, before, since)
+        rows = [_message_to_dict(member, guild_id) for member in found]
         return {
             "channel": {"id": channel_id, "name": channel.get("name")},
             "messages": rows,
@@ -222,18 +222,18 @@ def discord_messages(db, org, caller, channel_id: str, limit: int = 50, days: in
 )
 def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None, days: int = 30, limit: int = 25):
     directory = _directory()
-    guild_id = _guild(org)
+    guild_id = _require_guild(org)
     words = [word for word in query.lower().split() if word]
 
     def read():
         if channel_ids:
-            targets = [str(_own_channel(directory, guild_id, channel_id)["id"]) for channel_id in channel_ids]
+            targets = [str(_require_channel(directory, guild_id, channel_id)["id"]) for channel_id in channel_ids]
         else:
             readable = [
                 channel for channel in directory.get_channels(guild_id) if int(channel.get("type", 0)) in (0, 5)
             ]
             targets = [str(channel["id"]) for channel in readable]
-        since = _snowflake(datetime.now(UTC) - timedelta(days=days))
+        since = _time_to_id(datetime.now(UTC) - timedelta(days=days))
         # theres no search for us here, so we really read messages and look at them. thats slow, so there is a
         # budget of 2000 and every channel gets its share.
         per_channel = max(100, MAX_SCANNED // max(1, len(targets)))
@@ -243,7 +243,7 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
                 skipped.append(target)
                 continue
             try:
-                history = _history(directory, target, min(per_channel, MAX_SCANNED - scanned), None, since)
+                history = _fetch_messages(directory, target, min(per_channel, MAX_SCANNED - scanned), None, since)
             except DiscordUnavailable:
                 # A channel the bot cannot read
                 skipped.append(target)
@@ -254,7 +254,7 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
                 if all(word in text for word in words) and (
                     author_id is None or str((message.get("author") or {}).get("id")) == author_id
                 ):
-                    found.append(_message_row(message, guild_id))
+                    found.append(_message_to_dict(message, guild_id))
         found.sort(key=lambda m: int(m["id"]), reverse=True)
         return {"matches": found[:limit], "scanned": scanned, "channels": len(targets), "skipped": skipped}
 
@@ -269,11 +269,11 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
 )
 def discord_pins(db, org, caller, channel_id: str):
     directory = _directory()
-    guild_id = _guild(org)
+    guild_id = _require_guild(org)
 
     def read():
-        _own_channel(directory, guild_id, channel_id)
-        return {"pins": [_message_row(pin, guild_id) for pin in directory.pins(channel_id)]}
+        _require_channel(directory, guild_id, channel_id)
+        return {"pins": [_message_to_dict(pin, guild_id) for pin in directory.pins(channel_id)]}
 
     return _run(read)
 
@@ -295,5 +295,5 @@ def discord_pins(db, org, caller, channel_id: str):
 )
 def discord_members(db, org, caller, query: str, limit: int = 20):
     directory = _directory()
-    guild_id = _guild(org)
+    guild_id = _require_guild(org)
     return _run(lambda: {"members": directory.search_members(guild_id, query, limit)})

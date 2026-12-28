@@ -109,7 +109,7 @@ def hook(server: str, meter: Callable[[], bool] | None) -> fetch.Renderer:
     return apply
 
 
-def _meter(db, org_id: int) -> Callable[[], bool]:
+def _build_meter(db, org_id: int) -> Callable[[], bool]:
     def allow() -> bool:
         try:
             limits.consume(db, org_id, RENDERS_LIMIT)
@@ -127,5 +127,5 @@ def scope(db, org_id: int | None) -> Generator[None]:
     if not server:
         yield
         return
-    with fetch.render_scope(hook(server, _meter(db, org_id) if org_id is not None else None)):
+    with fetch.render_scope(hook(server, _build_meter(db, org_id) if org_id is not None else None)):
         yield

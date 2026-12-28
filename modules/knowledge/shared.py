@@ -52,7 +52,7 @@ def resolve(name: object) -> list[Submodule]:
     return found
 
 
-def _content(name: object) -> Content:
+def _get_content(name: object) -> Content:
     """The knowledge content by its name (asu) or the key of its sub-module (knowledge.asu)."""
     content = catalog.get(name)
     if content is None and isinstance(name, str) and (submodule := submodules.get(name)) is not None:
@@ -62,7 +62,7 @@ def _content(name: object) -> Content:
     return content
 
 
-def _parts(submodule: Submodule, content: Content | None) -> list[dict]:
+def _list_parts(submodule: Submodule, content: Content | None) -> list[dict]:
     """What the sub-module brings to a subscribed org, and who pays for each part (see core.limits.PAID_BY)."""
     parts = []
     if content is not None and content.sources:
@@ -109,7 +109,7 @@ def list_submodules(db, org_id: int) -> list[dict]:
                 "subscribed": submodule.key in mine,
                 "subscribers": subscribers,
                 "modules": [submodule.module],
-                "parts": _parts(submodule, content),
+                "parts": _list_parts(submodule, content),
             }
         )
     return result
@@ -223,11 +223,11 @@ def query_sources(name: object) -> list[dict]:
                 for param in query.params
             ],
         }
-        for query in _content(name).queries
+        for query in _get_content(name).queries
     ]
 
 
-def _params(value: Any) -> dict[str, str]:
+def _parse_params(value: Any) -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, dict) or not all(isinstance(name, str) for name in value):
@@ -246,7 +246,7 @@ def _params(value: Any) -> dict[str, str]:
 # someone asks.
 def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, params: Any) -> dict:
     """Run a live query and return the cited URL and text. Queues indexing of the result when allowed."""
-    content = _content(name)
+    content = _get_content(name)
     source = next((known for known in content.queries if known.key == source_key), None)
     if source is None:
         raise KnowledgeError(f"The shared content {content.name} has no live source named {source_key}", 404)
@@ -262,7 +262,7 @@ def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, param
         with query_scope(db, org_id):
             if source.needs_search and not settings().search.base_url:
                 raise KnowledgeError("Web search needs a SearXNG server. Set one on the Integrations page", 503)
-            url, text = queries.run(source, _params(params), read)
+            url, text = queries.run(source, _parse_params(params), read)
     except QueryError as error:
         raise KnowledgeError(str(error), 422) from error
     except fetch.FetchRejected as error:
@@ -293,7 +293,7 @@ def index_result(
 
     It never writes into a shared crawled source, which other orgs read.
     """
-    owner = _content(submodule)
+    owner = _get_content(submodule)
     # same url -> same key. so asking the same thing tomorrow updates the source instead of making a second one.
     digest = hashlib.sha256(url.encode()).hexdigest()[:10]
     key = f"{owner.live_prefix}{query_key}-{digest}"

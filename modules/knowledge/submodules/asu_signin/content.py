@@ -3,7 +3,7 @@
 from modules.knowledge.content import signins
 
 
-def _usable(db, org_id: int) -> bool:
+def _is_usable(db, org_id: int) -> bool:
     from modules.knowledge.submodules.asu_signin import service
 
     return service.usable(db, org_id)
@@ -15,4 +15,4 @@ def _read(db, org_id: int, org_prefix: str, url: str):
     return service.read(db, org_id, org_prefix, url)
 
 
-signins.register("asu", _usable, _read)
+signins.register("asu", _is_usable, _read)

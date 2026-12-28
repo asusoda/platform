@@ -78,7 +78,7 @@ def _find(db, org_id: int, monitor_id: int) -> UptimeMonitor:
     return monitor
 
 
-def _int(body: dict, name: str, default: int, bounds: tuple[int, int]) -> int:
+def _parse_int(body: dict, name: str, default: int, bounds: tuple[int, int]) -> int:
     value = body.get(name, default)
     if isinstance(value, bool) or not isinstance(value, int) or not bounds[0] <= value <= bounds[1]:
         raise UptimeError(f"{name} must be an integer from {bounds[0]} to {bounds[1]}")
@@ -102,7 +102,7 @@ def _check_url(url: object) -> str:
     return url
 
 
-def _fields(db, org_id: int, body: dict, monitor: UptimeMonitor | None) -> dict:
+def _parse_fields(db, org_id: int, body: dict, monitor: UptimeMonitor | None) -> dict:
     """The checked fields of a new or changed monitor. A missing field keeps its value."""
     old = monitor
     name = body.get("name", old.name if old else None)
@@ -127,8 +127,8 @@ def _fields(db, org_id: int, body: dict, monitor: UptimeMonitor | None) -> dict:
         "target_kind": kind,
         "target": target,
         "expected_status": expected,
-        "timeout_seconds": _int(body, "timeout_seconds", old.timeout_seconds if old else 10, TIMEOUT_RANGE),
-        "interval_minutes": _int(body, "interval_minutes", old.interval_minutes if old else 5, INTERVAL_RANGE),
+        "timeout_seconds": _parse_int(body, "timeout_seconds", old.timeout_seconds if old else 10, TIMEOUT_RANGE),
+        "interval_minutes": _parse_int(body, "interval_minutes", old.interval_minutes if old else 5, INTERVAL_RANGE),
         "enabled": enabled,
     }
 
@@ -151,7 +151,7 @@ def _check_dict(check: UptimeCheck) -> dict:
 
 
 # no counters that we keep up to date somewhere. just count the rows: 1438 up of 1440 checks -> 99.86%.
-def _uptime(db, ids: list[int], since: datetime.datetime) -> dict[int, float]:
+def _uptime_percent(db, ids: list[int], since: datetime.datetime) -> dict[int, float]:
     """The percent of checks that were up since a time, for each monitor that has checks in that time."""
     if not ids:
         return {}
@@ -173,7 +173,7 @@ def _uptime(db, ids: list[int], since: datetime.datetime) -> dict[int, float]:
 
 
 # we need the newest N, but in the order they happened. so sort newest first, take N, and flip it.
-def _recent(db, monitor_id: int, limit: int) -> list[UptimeCheck]:
+def _recent_checks(db, monitor_id: int, limit: int) -> list[UptimeCheck]:
     """The last checks of a monitor, oldest first."""
     rows = (
         db.query(UptimeCheck)
@@ -209,10 +209,10 @@ def _describe(monitor: UptimeMonitor, recent: list[UptimeCheck], day: float | No
 def _describe_all(db, monitors: list[UptimeMonitor], limit: int, now: datetime.datetime | None = None) -> list[dict]:
     now = now or utcnow()
     ids = [monitor.id for monitor in monitors]
-    day = _uptime(db, ids, now - datetime.timedelta(days=1))
-    week = _uptime(db, ids, now - datetime.timedelta(days=7))
+    day = _uptime_percent(db, ids, now - datetime.timedelta(days=1))
+    week = _uptime_percent(db, ids, now - datetime.timedelta(days=7))
     return [
-        _describe(monitor, _recent(db, monitor.id, limit), day.get(monitor.id), week.get(monitor.id))
+        _describe(monitor, _recent_checks(db, monitor.id, limit), day.get(monitor.id), week.get(monitor.id))
         for monitor in monitors
     ]
 
@@ -237,7 +237,7 @@ def targets(db, org_id: int) -> list[dict]:
 def create_monitor(db, org_id: int, body: dict) -> dict:
     """Add a monitor. Commits."""
     limits.check(db, org_id, MONITORS_LIMIT)
-    fields = _fields(db, org_id, body, None)
+    fields = _parse_fields(db, org_id, body, None)
     if _name_taken(db, org_id, fields["name"], None):
         raise UptimeError("A monitor with this name exists", 409)
     monitor = UptimeMonitor(organization_id=org_id, **fields)
@@ -259,7 +259,7 @@ def watch_app(db, org_id: int, name: str) -> None:
         return
     if monitors.filter_by(target_kind="app", target=name).first() is not None:
         return
-    fields = _fields(db, org_id, {"name": name, "target_kind": "app", "target": name}, None)
+    fields = _parse_fields(db, org_id, {"name": name, "target_kind": "app", "target": name}, None)
     db.add(UptimeMonitor(organization_id=org_id, **fields))
     db.commit()
 
@@ -280,7 +280,7 @@ def forget_app(db, org_id: int, name: str) -> None:
 def update_monitor(db, org_id: int, monitor_id: int, body: dict) -> dict:
     """Change a monitor. A new target, a new expected status or a resume clears the state. Commits."""
     monitor = _find(db, org_id, monitor_id)
-    fields = _fields(db, org_id, body, monitor)
+    fields = _parse_fields(db, org_id, body, monitor)
     if _name_taken(db, org_id, fields["name"], monitor_id):
         raise UptimeError("A monitor with this name exists", 409)
     # if you change the address, the old "down since 3 days" means nothing for the new one. so start fresh.
@@ -336,7 +336,7 @@ def _app_url(app: App) -> tuple[str | None, str | None]:
     return None, f"The app {app.name} has no pod and no url yet"
 
 
-def _target(db, monitor: UptimeMonitor) -> Job:
+def _find_target(db, monitor: UptimeMonitor) -> Job:
     """What a check of the monitor runs. An app on This server has a private address, which the HTTP probe refuses,
     so its provider runs the app's own health check: an HTTP path, a TCP connect, or its running state."""
     if monitor.target_kind == "url":
@@ -394,7 +394,7 @@ def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = Non
     now = now or utcnow()
     jobs = []
     for monitor in monitors:
-        jobs.append((_target(db, monitor), monitor.timeout_seconds))
+        jobs.append((_find_target(db, monitor), monitor.timeout_seconds))
     # the checks are only waiting for other servers, so do 8 at a time. one dead site that takes 30 seconds shouldnt
     # hold up the rest. the db session is not made for threads, so everything with db happens before or after this.
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:

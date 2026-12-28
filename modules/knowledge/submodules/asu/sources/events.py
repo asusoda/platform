@@ -37,14 +37,14 @@ def extract_events(fetched: Fetched) -> str:
         if not line:
             continue
         if _starts_event(raw):
-            _flush(event, out)
+            _add_event(event, out)
             event = _Event(line)
             continue
         if event is None:
             out.append(line)
             continue
         event.add(line)
-    _flush(event, out)
+    _add_event(event, out)
     return "\n".join(out).strip()
 
 
@@ -82,7 +82,7 @@ def _starts_event(raw: str) -> bool:
     return bool(_HEADING.match(raw) or _LINK_ONLY.match(raw))
 
 
-def _flush(event: _Event | None, out: list[str]) -> None:
+def _add_event(event: _Event | None, out: list[str]) -> None:
     if event is not None:
         out.extend(event.lines())
 

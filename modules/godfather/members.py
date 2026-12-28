@@ -31,7 +31,7 @@ def member_page(directory, guild_id, query: str = "", role: str = "", limit: int
     return {"members": matches[:limit], "total": len(matches)}
 
 
-def _named(ids: list[str], name_of: Callable[[str], str | None] | None) -> dict[str, str | None]:
+def _names_by_id(ids: list[str], name_of: Callable[[str], str | None] | None) -> dict[str, str | None]:
     """Display names for the first NAME_LOOKUPS ids. The others, and ids name_of does not know, get None."""
     names: dict[str, str | None] = dict.fromkeys(ids)
     if name_of is not None:
@@ -40,7 +40,7 @@ def _named(ids: list[str], name_of: Callable[[str], str | None] | None) -> dict[
     return names
 
 
-def _recent(db, org_id: int, pod_id: str) -> list[ComputeConnection]:
+def _recent_connections(db, org_id: int, pod_id: str) -> list[ComputeConnection]:
     query = db.query(ComputeConnection).filter_by(organization_id=org_id, pod_id=pod_id)
     return (
         query.order_by(ComputeConnection.created_at.desc(), ComputeConnection.id.desc()).limit(RECENT_CONNECTIONS).all()
@@ -54,9 +54,9 @@ def pod_members(db, org_id: int, pod_id: str, name_of: Callable[[str], str | Non
     """
     row = base.find_pod(db, org_id, pod_id)
     allowed = list(cast(list, row.allowed_users) or [])
-    recent = _recent(db, org_id, pod_id)
+    recent = _recent_connections(db, org_id, pod_id)
     ids = list(dict.fromkeys([*(connection.discord_id for connection in recent), *allowed]))
-    names = _named(ids, name_of)
+    names = _names_by_id(ids, name_of)
     return {
         "pod_id": pod_id,
         "access": {
@@ -107,9 +107,9 @@ def connected_now(
     # from old to new, so the newest one wins.
     # A username maps to the member who last got a certificate with it for this pod
     owners: dict[str, str] = {}
-    for connection in reversed(_recent(db, org_id, pod_id)):
+    for connection in reversed(_recent_connections(db, org_id, pod_id)):
         owners[connection.username] = connection.discord_id
-    names = _named(
+    names = _names_by_id(
         list(dict.fromkeys(owners[session["username"]] for session in found if session["username"] in owners)), name_of
     )
     sessions = [

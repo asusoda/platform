@@ -42,7 +42,7 @@ def _iso(value: object) -> str | None:
     return value.isoformat() if isinstance(value, datetime) else None
 
 
-def _dict(row: Destination) -> dict:
+def _to_dict(row: Destination) -> dict:
     return {
         "id": row.id,
         "name": row.name,
@@ -66,7 +66,7 @@ def event_choices(org: Organization) -> list[dict]:
     ]
 
 
-def _feeds(db, org: Organization) -> list[dict]:
+def _list_feeds(db, org: Organization) -> list[dict]:
     return [
         {
             "key": feed["key"],
@@ -85,10 +85,10 @@ def listing(db, org: Organization) -> dict:
     """The org's destinations, the events and kinds to pick from, and the org's feeds."""
     rows = db.query(Destination).filter_by(organization_id=org.id).order_by(Destination.name).all()
     return {
-        "webhooks": [_dict(row) for row in rows],
+        "webhooks": [_to_dict(row) for row in rows],
         "events": event_choices(org),
         "kinds": [{"key": kind.key, "label": kind.label, "example": kind.example} for kind in delivery.KINDS.values()],
-        "feeds": _feeds(db, org),
+        "feeds": _list_feeds(db, org),
         "secrets_key": secrets.configured(),
     }
 
@@ -100,7 +100,7 @@ def _find(db, org: Organization, webhook_id: int) -> Destination:
     return row
 
 
-def _name(value: object) -> str:
+def _parse_name(value: object) -> str:
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > MAX_NAME:
         raise WebhookError(f"name must be text of 1 to {MAX_NAME} characters")
     return value.strip()
@@ -108,7 +108,7 @@ def _name(value: object) -> str:
 
 # careful with the hidden ones: if a module is off, the officer doesnt see its events in the form, so the form
 # doesnt send them. that doesnt mean they want them gone.
-def _events(org: Organization, value: object, saved: object = ()) -> list[str]:
+def _parse_events(org: Organization, value: object, saved: object = ()) -> list[str]:
     """The chosen event keys, which may be none. Saved keys of a module that is off stay, as the officer cannot see
     them."""
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
@@ -121,7 +121,7 @@ def _events(org: Organization, value: object, saved: object = ()) -> list[str]:
     return [key for key in known if key in value] + hidden
 
 
-def _url(kind: str, value: object) -> tuple[str, str]:
+def _encrypt_url(kind: str, value: object) -> tuple[str, str]:
     """The encrypted URL and its hint. Raises when the URL does not match the kind or is not public."""
     destination = delivery.KINDS[kind]
     if not isinstance(value, str) or not destination.pattern.match(value.strip()):
@@ -129,15 +129,15 @@ def _url(kind: str, value: object) -> tuple[str, str]:
     url = value.strip()
     try:
         net.check_public(url)
-    except ValueError as choice:
-        raise WebhookError(str(choice)) from choice
+    except ValueError as error:
+        raise WebhookError(str(error)) from error
     ciphertext = secrets.encrypt(url)
     if ciphertext is None:
         raise WebhookError("SECRETS_KEY is not configured on this server")
     return ciphertext, destination.hint(url)
 
 
-def _unique(db, org: Organization, name: str, webhook_id: int | None = None) -> None:
+def _ensure_unique(db, org: Organization, name: str, webhook_id: int | None = None) -> None:
     other = db.query(Destination).filter_by(organization_id=org.id, name=name).first()
     if other is not None and other.id != webhook_id:
         raise WebhookError("Another webhook has that name", 409)
@@ -148,11 +148,11 @@ def create(db, org: Organization, body: dict, actor: str | None) -> dict:
     kind = body.get("kind", "discord")
     if kind not in delivery.KINDS:
         raise WebhookError(f"kind must be one of {', '.join(delivery.KINDS)}")
-    name = _name(body.get("name"))
-    chosen = _events(org, body.get("events", []))
-    _unique(db, org, name)
+    name = _parse_name(body.get("name"))
+    chosen = _parse_events(org, body.get("events", []))
+    _ensure_unique(db, org, name)
     limits.check(db, org.id, WEBHOOKS_LIMIT)
-    ciphertext, hint = _url(kind, body.get("url"))
+    ciphertext, hint = _encrypt_url(kind, body.get("url"))
     row = Destination(
         organization_id=org.id,
         name=name,
@@ -165,27 +165,27 @@ def create(db, org: Organization, body: dict, actor: str | None) -> dict:
     )
     db.add(row)
     db.commit()
-    return _dict(row)
+    return _to_dict(row)
 
 
 def update(db, org: Organization, webhook_id: int, body: dict) -> dict:
     """Change the name, URL, events or switch of a webhook. A missing key keeps its value. Commits."""
     row = _find(db, org, webhook_id)
     if "name" in body:
-        name = _name(body["name"])
-        _unique(db, org, name, webhook_id)
+        name = _parse_name(body["name"])
+        _ensure_unique(db, org, name, webhook_id)
         row.name = name
     if "events" in body:
-        row.events = _events(org, body["events"], row.events)
+        row.events = _parse_events(org, body["events"], row.events)
     if "enabled" in body:
         if not isinstance(body["enabled"], bool):
             raise WebhookError("enabled must be true or false")
         row.enabled = body["enabled"]
     if body.get("url") is not None:
-        row.url_ciphertext, row.url_hint = _url(row.kind, body["url"])
+        row.url_ciphertext, row.url_hint = _encrypt_url(row.kind, body["url"])
         row.last_error = None
     db.commit()
-    return _dict(row)
+    return _to_dict(row)
 
 
 def delete(db, org: Organization, webhook_id: int) -> None:
@@ -215,7 +215,7 @@ def send_test(db, org: Organization, webhook_id: int) -> dict:
     return {"ok": error is None, "message": error or "Sent. Look for the message in the channel."}
 
 
-def _delivery(row: Delivery, guild_id: str | None) -> dict:
+def _delivery_to_dict(row: Delivery, guild_id: str | None) -> dict:
     link = None
     if guild_id and row.channel_id and row.message_id:
         link = f"https://discord.com/channels/{guild_id}/{row.channel_id}/{row.message_id}"
@@ -232,7 +232,7 @@ def _delivery(row: Delivery, guild_id: str | None) -> dict:
     }
 
 
-def _choice(name: str, value: object, allowed: tuple[str, ...]) -> str | None:
+def _parse_choice(name: str, value: object, allowed: tuple[str, ...]) -> str | None:
     if value in (None, ""):
         return None
     if value not in allowed:
@@ -240,13 +240,13 @@ def _choice(name: str, value: object, allowed: tuple[str, ...]) -> str | None:
     return cast(str, value)
 
 
-def _number(name: str, value: object, default: int | None = None) -> int | None:
+def _parse_number(name: str, value: object, default: int | None = None) -> int | None:
     if value in (None, ""):
         return default
     try:
         number = int(cast(str, value))
-    except (TypeError, ValueError) as choice:
-        raise WebhookError(f"{name} must be a whole number") from choice
+    except (TypeError, ValueError) as error:
+        raise WebhookError(f"{name} must be a whole number") from error
     if number < 1:
         raise WebhookError(f"{name} must be 1 or more")
     return number
@@ -262,21 +262,21 @@ def deliveries(
     limit: object = None,
 ) -> dict:
     """The org's sent and failed messages, newest first. before is the id to page from; next is the next one."""
-    size = min(cast(int, _number("limit", limit, 50)), MAX_DELIVERIES)
+    size = min(cast(int, _parse_number("limit", limit, 50)), MAX_DELIVERIES)
     query = db.query(Delivery).filter(Delivery.organization_id == org.id)
-    if (chosen := _choice("source", source, SOURCES)) is not None:
+    if (chosen := _parse_choice("source", source, SOURCES)) is not None:
         query = query.filter(Delivery.source == chosen)
-    if (chosen := _choice("status", status, STATUSES)) is not None:
+    if (chosen := _parse_choice("status", status, STATUSES)) is not None:
         query = query.filter(Delivery.status == chosen)
-    if (number := _number("destination_id", destination_id)) is not None:
+    if (number := _parse_number("destination_id", destination_id)) is not None:
         query = query.filter(Delivery.destination_id == number)
-    if (number := _number("before", before)) is not None:
+    if (number := _parse_number("before", before)) is not None:
         query = query.filter(Delivery.id < number)
     # ask for one more than we show. if we get it, there is a next page. cheaper than counting everything.
     rows = query.order_by(Delivery.id.desc()).limit(size + 1).all()
     guild_id = org.guild_id if org.guild_id else None
     page = rows[:size]
     return {
-        "deliveries": [_delivery(row, guild_id) for row in page],
+        "deliveries": [_delivery_to_dict(row, guild_id) for row in page],
         "next": page[-1].id if len(rows) > size else None,
     }

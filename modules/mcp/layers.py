@@ -80,7 +80,7 @@ def skill(name: str, specs: list[ToolSpec]) -> str | None:
     return path.read_text()[:MAX_SKILL] if path.is_file() else None
 
 
-def _front(text: str) -> dict:
+def _parse_frontmatter(text: str) -> dict:
     """The YAML frontmatter of a SKILL.md, or {}."""
     if not text.startswith("---\n"):
         return {}
@@ -96,7 +96,7 @@ def guides() -> list[dict]:
     """The skills in skills/: name and description, in name order."""
     found = []
     for path in sorted(GUIDES.glob(f"*/{SKILL_FILE}")):
-        front = _front(path.read_text())
+        front = _parse_frontmatter(path.read_text())
         found.append({"name": path.parent.name, "description": str(front.get("description", ""))})
     return found
 

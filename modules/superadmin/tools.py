@@ -24,7 +24,7 @@ scopes.declare(
 NAME = {"type": "string", "minLength": 1, "maxLength": service.MAX_SERVICE_NAME}
 
 
-def _superadmin(caller) -> None:
+def _require_superadmin(caller) -> None:
     if not service.is_superadmin(caller.created_by):
         raise ToolError("Only a token made by a superadmin can use the server tools", 403)
 
@@ -44,7 +44,7 @@ def _run(func):
     scope="server:read",
 )
 def server_status(db, org, caller):
-    _superadmin(caller)
+    _require_superadmin(caller)
     return service.server(db, None)
 
 
@@ -54,7 +54,7 @@ def server_status(db, org, caller):
     scope="server:read",
 )
 def server_services(db, org, caller):
-    _superadmin(caller)
+    _require_superadmin(caller)
     return service.server_services(db)
 
 
@@ -67,7 +67,7 @@ def server_services(db, org, caller):
     ),
 )
 def server_logs(db, org, caller, name: str, lines: int = 200):
-    _superadmin(caller)
+    _require_superadmin(caller)
     return _run(lambda: service.service_logs(db, name, lines))
 
 
@@ -80,7 +80,7 @@ def server_logs(db, org, caller, name: str, lines: int = 200):
     ),
 )
 def server_control(db, org, caller, name: str, action: str):
-    _superadmin(caller)
+    _require_superadmin(caller)
     return _run(lambda: service.service_action(db, name, action, caller.actor))
 
 
@@ -90,7 +90,7 @@ def server_control(db, org, caller, name: str, action: str):
     scope="server:read",
 )
 def server_commands(db, org, caller):
-    _superadmin(caller)
+    _require_superadmin(caller)
     return _run(lambda: {"commands": runner.host_commands()})
 
 
@@ -103,7 +103,7 @@ def server_commands(db, org, caller):
     ),
 )
 def server_run(db, org, caller, name: str):
-    _superadmin(caller)
+    _require_superadmin(caller)
     return _run(lambda: runner.host_command(name))
 
 
@@ -117,7 +117,7 @@ def server_run(db, org, caller, name: str):
     ),
 )
 def server_shell(db, org, caller, command: str):
-    _superadmin(caller)
+    _require_superadmin(caller)
     result = _run(lambda: runner.host_shell(command, caller.actor))
     audit.record(
         "server.shell",

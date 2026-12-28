@@ -1,4 +1,7 @@
-"""Notion dates in the format Google Calendar takes."""
+"""Notion dates in the format Google Calendar takes.
+
+A date is a dict as Google has it: {"date": "2026-01-31"} for a whole day, or {"dateTime": ..., "timeZone": ...}.
+"""
 
 from datetime import datetime, timedelta
 
@@ -10,122 +13,81 @@ from core.log import get_logger
 
 logger = get_logger(__name__)
 
+DAY_FORMAT = "%Y-%m-%d"
+DEFAULT_LENGTH = timedelta(hours=1)
 
-class DateParser:
-    """Parse Notion dates and fill in a missing end."""
 
-    @staticmethod
-    def parse_notion_date(date_str: str | None, time_zone: str | None = None) -> dict | None:
-        """{"date": ...} for a YYYY-MM-DD string, {"dateTime": ..., "timeZone": ...} for ISO 8601, else None.
+def parse_notion_date(text: str | None, time_zone: str | None = None) -> dict | None:
+    """The date of a YYYY-MM-DD or ISO 8601 text, or None when it is neither.
 
-        A time with no offset is in time_zone, the time zone of the Notion date, else in config.TIMEZONE.
-        A time zone with no IANA name and a non-zero offset gets config.TIMEZONE.
-        """
-        if not date_str:
-            return None
+    A time with no offset is in time_zone, the time zone of the Notion date, else in config.TIMEZONE.
+    A time with an offset other than zero gets config.TIMEZONE, as an offset has no time zone name.
+    """
+    if not text:
+        return None
+    text = text.strip().rstrip(",")
+    if _is_day(text):
+        return {"date": text}
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        logger.warning("Notion date not understood length=%s", len(text))
+        return None
+    return {"dateTime": moment.isoformat(), "timeZone": _zone_name(moment, time_zone)}
 
-        cleaned_date_str = date_str.strip().rstrip(",")
 
-        try:
-            datetime.strptime(cleaned_date_str, "%Y-%m-%d")
-            return {"date": cleaned_date_str}
-        except ValueError:
-            try:
-                dt_obj = datetime.fromisoformat(cleaned_date_str.replace("Z", "+00:00"))
+def _is_day(text: str) -> bool:
+    try:
+        datetime.strptime(text, DAY_FORMAT)
+    except ValueError:
+        return False
+    return True
 
-                tz_info = dt_obj.tzinfo
-                time_zone_str = None
-                if tz_info:
-                    time_zone_str = getattr(tz_info, "zone", None)
-                    if not time_zone_str:
-                        if tz_info.utcoffset(dt_obj) == timedelta(0):
-                            time_zone_str = "UTC"
-                        else:
-                            time_zone_str = config.TIMEZONE
 
-                if not time_zone_str:
-                    time_zone_str = time_zone or config.TIMEZONE
+def _zone_name(moment: datetime, time_zone: str | None) -> str:
+    offset = moment.utcoffset()
+    if offset is None:
+        return time_zone or config.TIMEZONE
+    return "UTC" if offset == timedelta(0) else config.TIMEZONE
 
-                return {
-                    "dateTime": dt_obj.isoformat(),
-                    "timeZone": time_zone_str,
-                }
-            except ValueError:
-                logger.warning(
-                    "Invalid or unsupported date format encountered in Notion date field "
-                    f"(cleaned length={len(cleaned_date_str)}, original length={len(date_str) if date_str is not None else 'None'})."
-                )
-                return None
-            except Exception as e_iso:
-                logger.error("Unexpected error parsing ISO date string: %s", e_iso)
-                capture_exception(e_iso)
-                return None
-        except Exception as e_date:
-            logger.error("Unexpected error parsing date string: %s", e_date)
-            capture_exception(e_date)
-            return None
 
-    # classic off by one. an event from monday to wednesday: notion says "ends wednesday", google wants "ends
-    # thursday", because for google the end is the first day thats free again.
-    @staticmethod
-    def exclusive_end(end_date_dict: dict | None) -> dict | None:
-        """The day after an all-day end, else end_date_dict.
+# classic off by one. an event from monday to wednesday: notion says "ends wednesday", google wants "ends thursday",
+# because for google the end is the first day thats free again.
+def exclusive_end(end: dict | None) -> dict | None:
+    """The day after an all-day end, else end as it is.
 
-        A Notion all-day end is the last day; a Google Calendar all-day end is the day after the last day.
-        """
-        if not end_date_dict or "date" not in end_date_dict:
-            return end_date_dict
-        last_day = datetime.strptime(end_date_dict["date"], "%Y-%m-%d")
-        return {"date": (last_day + timedelta(days=1)).strftime("%Y-%m-%d")}
+    A Notion all-day end is the last day; a Google Calendar all-day end is the day after the last day.
+    """
+    if not end or "date" not in end:
+        return end
+    return _day_after(end["date"])
 
-    # notion lets you write only a start. google doesnt. so make one up: whole day -> one day long, with a time ->
-    # one hour long.
-    @staticmethod
-    def ensure_end_date(start_date_dict: dict, end_date_dict: dict | None = None) -> dict:
-        """end_date_dict if it has a date, else the day after an all-day start or one hour after a timed start.
 
-        If the end cannot be calculated, the result is a copy of the start.
-        """
-        if end_date_dict and ("date" in end_date_dict or "dateTime" in end_date_dict):
-            return end_date_dict
+# notion lets you write only a start. google doesnt. so make one up: whole day -> one day long, with a time -> one
+# hour long.
+def ensure_end(start: dict, end: dict | None = None) -> dict:
+    """end if it has a date, else the day after an all-day start or one hour after a timed start.
 
-        if "date" in start_date_dict:
-            try:
-                start_date_obj = datetime.strptime(start_date_dict["date"], "%Y-%m-%d")
-                # Google Calendar takes the day after the last day as the end of an all-day event
-                end_date_obj = start_date_obj + timedelta(days=1)
-                return {"date": end_date_obj.strftime("%Y-%m-%d")}
-            except ValueError as error:
-                logger.error("end date not calculated for an all-day event: %s", error)
-                capture_exception(error)
-                return start_date_dict.copy()
+    If the end cannot be calculated, the result is a copy of the start.
+    """
+    if end and ("date" in end or "dateTime" in end):
+        return end
+    try:
+        if "date" in start:
+            return _day_after(start["date"])
+        return _hour_after(start["dateTime"], start.get("timeZone", config.TIMEZONE))
+    except Exception as error:
+        logger.error("end date not calculated, the start is used as the end: %s: %s", type(error).__name__, error)
+        capture_exception(error)
+        return start.copy()
 
-        elif "dateTime" in start_date_dict:
-            try:
-                start_dt_iso = start_date_dict["dateTime"]
-                start_tz_str = start_date_dict.get("timeZone", config.TIMEZONE)
 
-                start_dt_aware = datetime.fromisoformat(start_dt_iso.replace("Z", "+00:00"))
+def _day_after(day: str) -> dict:
+    return {"date": (datetime.strptime(day, DAY_FORMAT) + timedelta(days=1)).strftime(DAY_FORMAT)}
 
-                if start_dt_aware.tzinfo is None:
-                    try:
-                        tz_obj = pytz.timezone(start_tz_str)
-                        start_dt_aware = tz_obj.localize(start_dt_aware)
-                    except pytz.UnknownTimeZoneError:
-                        logger.error("Invalid timezone provided when localizing datetime. Using start as end.")
-                        return start_date_dict.copy()
-                    except Exception as tz_err:
-                        logger.error("Error applying provided timezone when localizing datetime: %s", tz_err)
-                        capture_exception(tz_err)
-                        return start_date_dict.copy()
 
-                end_dt_aware = start_dt_aware + timedelta(hours=1)
-
-                return {"dateTime": end_dt_aware.isoformat(), "timeZone": start_tz_str}
-            except Exception as error:
-                logger.error("Error calculating default end time from start date/time. Using start as end.")
-                capture_exception(error)
-                return start_date_dict.copy()
-
-        logger.error("Start date object is in an unexpected format. Using start as end.")
-        return start_date_dict.copy()
+def _hour_after(start: str, time_zone: str) -> dict:
+    moment = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        moment = pytz.timezone(time_zone).localize(moment)
+    return {"dateTime": (moment + DEFAULT_LENGTH).isoformat(), "timeZone": time_zone}

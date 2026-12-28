@@ -70,7 +70,7 @@ def notice_id(module: str, subject: str, message: str) -> str:
     return hashlib.sha256(f"{module}\0{subject}\0{message}".encode()).hexdigest()[:20]
 
 
-def _notice(module: str, subject: str, message: str, link: str) -> dict:
+def _build_notice(module: str, subject: str, message: str, link: str) -> dict:
     return {
         "id": notice_id(module, subject, message),
         "module": module,
@@ -83,7 +83,7 @@ def _notice(module: str, subject: str, message: str, link: str) -> dict:
     }
 
 
-def _event(row: events.Notification) -> dict:
+def _event_to_notice(row: events.Notification) -> dict:
     event = str(row.event)
     module = EVENT_MODULES.get(event) or event.split(".")[0]
     return {
@@ -106,7 +106,7 @@ def saved_events(db, org_id: int) -> list[dict]:
         .order_by(events.Notification.id.desc())
         .limit(MAX_EVENTS)
     )
-    return [_event(row) for row in rows]
+    return [_event_to_notice(row) for row in rows]
 
 
 def current(db, org_id: int) -> list[dict]:
@@ -126,11 +126,11 @@ def problems(db, org_id: int) -> list[dict]:
     )
     for feed in rows:
         if feed.kind in on:
-            found.append(_notice("feeds", feed.key, feed.last_error, FEED_PAGES[feed.kind]))
+            found.append(_build_notice("feeds", feed.key, feed.last_error, FEED_PAGES[feed.kind]))
     for app in db.query(App).filter_by(organization_id=org_id).order_by(App.name):
         latest = db.query(AppDeployment).filter_by(app_id=app.id).order_by(AppDeployment.started_at.desc()).first()
         if latest and latest.status == "failed":
-            found.append(_notice("apps", app.name, cast(str, latest.error or "Deploy failed"), "apps"))
+            found.append(_build_notice("apps", app.name, cast(str, latest.error or "Deploy failed"), "apps"))
     sources = (
         db.query(KnowledgeSource)
         .filter_by(organization_id=org_id)
@@ -138,18 +138,20 @@ def problems(db, org_id: int) -> list[dict]:
         .order_by(KnowledgeSource.key)
         .limit(MAX_KNOWLEDGE)
     )
-    found += [_notice("knowledge", source.key, (source.last_error or "")[:300], "knowledge") for source in sources]
+    found += [
+        _build_notice("knowledge", source.key, (source.last_error or "")[:300], "knowledge") for source in sources
+    ]
     org = db.get(Organization, org_id)
     if org is not None and org.calendar_last_error and org.calendar_sync_enabled:
         missing = list(org.calendar_missing_properties or [])
         message = str(org.calendar_last_error)
         if missing and not any(name in message for name in missing):
             message += f". Missing Notion properties: {', '.join(missing)}"
-        found.append(_notice("calendar", "Calendar sync", message[:300], "calendar"))
+        found.append(_build_notice("calendar", "Calendar sync", message[:300], "calendar"))
     return found
 
 
-def _resolved(org: Organization) -> dict[str, dict]:
+def _resolved_notices(org: Organization) -> dict[str, dict]:
     config = org.config or {}
     entries = (config.get("dashboard") or {}).get("resolved") or []
     return {entry["id"]: entry for entry in entries if isinstance(entry, dict) and "id" in entry}
@@ -157,7 +159,7 @@ def _resolved(org: Organization) -> dict[str, dict]:
 
 def unresolved(org: Organization, found: list[dict]) -> list[dict]:
     """The notifications in found that no officer marked resolved."""
-    resolved = _resolved(org)
+    resolved = _resolved_notices(org)
     return [
         notice
         for notice in found
@@ -167,7 +169,7 @@ def unresolved(org: Organization, found: list[dict]) -> list[dict]:
 
 def listing(db, org: Organization) -> dict:
     """Open and resolved notifications of the org, with who resolved each one and when."""
-    resolved = _resolved(org)
+    resolved = _resolved_notices(org)
     notices = []
     for notice in current(db, org.id):
         entry = resolved.get(notice["id"])
@@ -178,7 +180,7 @@ def listing(db, org: Organization) -> dict:
     return {"notifications": notices, "open": sum(1 for notice in notices if not notice["resolved_at"])}
 
 
-def _ids(value: object) -> list[str]:
+def _parse_ids(value: object) -> list[str]:
     if (
         not isinstance(value, list)
         or not value
@@ -201,9 +203,9 @@ def _save(db, org: Organization, kept: dict[str, dict], ids: set[str]) -> None:
 
 def resolve(db, org: Organization, ids: object, actor: str) -> dict:
     """Mark notifications resolved. Ids that match no current problem are ignored."""
-    wanted = set(_ids(ids))
+    wanted = set(_parse_ids(ids))
     ids = {notice["id"] for notice in current(db, org.id)}
-    kept = _resolved(org)
+    kept = _resolved_notices(org)
     at = iso(utcnow())
     for notice_id in wanted & ids:
         kept.setdefault(notice_id, {"id": notice_id, "by": actor, "at": at})
@@ -213,7 +215,11 @@ def resolve(db, org: Organization, ids: object, actor: str) -> dict:
 
 def delete(db, org: Organization, ids: object) -> dict:
     """Delete events by id. A problem cannot be deleted, so its id is ignored; resolve it instead."""
-    rows = [int(notice_id[6:]) for notice_id in _ids(ids) if notice_id.startswith("event-") and notice_id[6:].isdigit()]
+    rows = [
+        int(notice_id[6:])
+        for notice_id in _parse_ids(ids)
+        if notice_id.startswith("event-") and notice_id[6:].isdigit()
+    ]
     if rows:
         db.query(events.Notification).filter(
             events.Notification.organization_id == org.id, events.Notification.id.in_(rows)
@@ -224,8 +230,8 @@ def delete(db, org: Organization, ids: object) -> dict:
 
 def reopen(db, org: Organization, ids: object) -> dict:
     """Mark resolved notifications open again."""
-    wanted = set(_ids(ids))
+    wanted = set(_parse_ids(ids))
     ids = {notice["id"] for notice in current(db, org.id)}
-    kept = {notice_id: entry for notice_id, entry in _resolved(org).items() if notice_id not in wanted}
+    kept = {notice_id: entry for notice_id, entry in _resolved_notices(org).items() if notice_id not in wanted}
     _save(db, org, kept, ids)
     return listing(db, org)

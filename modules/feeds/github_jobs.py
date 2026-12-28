@@ -62,7 +62,7 @@ def fetch(config: dict, get: Fetch, today: datetime.date) -> list[Item]:
             continue
         if config["max_age_days"] and not posted_within(row["date_posted"], config["max_age_days"], today):
             continue
-        items.append(_item(row, config))
+        items.append(_row_to_item(row, config))
     return items
 
 
@@ -155,7 +155,7 @@ def item_key(row: dict) -> str:
     return hashlib.sha256(composite.encode()).hexdigest()[:16]
 
 
-def _item(row: dict, config: dict) -> Item:
+def _row_to_item(row: dict, config: dict) -> Item:
     fields = [("Company", row["company"]), ("Role", row["role"]), ("Location", row["location"] or "Not listed")]
     notes = []
     if row["no_sponsorship"]:

@@ -72,7 +72,7 @@ RECREATE_KEYS = (
 )
 
 
-def _pod_dict(row: ComputePod, live: dict | None) -> dict:
+def _pod_to_dict(row: ComputePod, live: dict | None) -> dict:
     provider = base.provider_of(row)
     return {
         "id": row.pod_id,
@@ -103,19 +103,19 @@ def list_pods(db, org_id: int, client: hosting.HostingClient | None = None) -> l
     pods = []
     for row in rows:
         if base.pending(row):
-            pods.append(_pod_dict(row, None) | {"status": PROVISIONING})
+            pods.append(_pod_to_dict(row, None) | {"status": PROVISIONING})
         else:
-            pods.append(_pod_dict(row, base.call(clients(row).get_pod, str(row.pod_id))))
+            pods.append(_pod_to_dict(row, base.call(clients(row).get_pod, str(row.pod_id))))
     return pods
 
 
 def get_pod(db, org_id: int, pod_id: str, client: hosting.HostingClient | None = None) -> dict:
     row = base.find_pod(db, org_id, pod_id)
     client = client or base.get_client(db, org_id, row.provider)
-    return _pod_dict(row, base.call(client.get_pod, pod_id))
+    return _pod_to_dict(row, base.call(client.get_pod, pod_id))
 
 
-def _request_id(value: object) -> str | None:
+def _parse_request_id(value: object) -> str | None:
     """The create request's request_id as a lower-case UUID, or None when it sent none. Raises GodfatherError."""
     if value is None:
         return None
@@ -145,7 +145,7 @@ def create_pod(
     data = cast(dict, data)
     # making a pod is slow. so the browser gives up, or someone clicks again, and now there are two pods. so the
     # browser sends an id with the request: same id twice = same pod.
-    request_id = _request_id(data.get("request_id"))
+    request_id = _parse_request_id(data.get("request_id"))
     if request_id is not None:
         earlier = db.query(ComputePod).filter_by(organization_id=org_id, request_id=request_id).first()
         if earlier is not None:
@@ -154,8 +154,8 @@ def create_pod(
     provider = base.get_provider(data.get("provider", hosting.DEFAULT))
     client = client or base.get_client(db, org_id, provider.name)
     allowed = allowed_users(data.get("allowed_users", []))
-    body, settings, info = _prepare(db, org_id, data, image)
-    row = _row(org_id, provider, settings, info)
+    body, settings, info = _prepare_create(db, org_id, data, image)
+    row = _build_row(org_id, provider, settings, info)
     row.created_by = creator
     if request_id is not None:
         # the database does the hard part here: the id is unique, so if two requests come at the same time, only one
@@ -181,10 +181,10 @@ def create_pod(
     db.add(row)
     db.commit()
     logger.info("Godfather pod created org=%s pod=%s by=%s", org_id, row.pod_id, creator)
-    return _pod_dict(row, created)
+    return _pod_to_dict(row, created)
 
 
-def _prepare(db, org_id: int, data: dict, default_image: str) -> tuple[dict, dict, ImageInfo | None]:
+def _prepare_create(db, org_id: int, data: dict, default_image: str) -> tuple[dict, dict, ImageInfo | None]:
     """The create body and settings of a pod, pinned to the image digest when the image check is on."""
     backend_public, _ = base.keypair(db, org_id, base.BACKEND_KEY)
     ca_public, _ = base.keypair(db, org_id, base.USER_CA_KEY)
@@ -200,7 +200,7 @@ def _prepare(db, org_id: int, data: dict, default_image: str) -> tuple[dict, dic
 
 # when a create times out we look for a pod with our name and take it. but not one that already belongs to something
 # else.
-def _held(db, org_id: int, provider: str) -> set[str]:
+def _taken_pod_ids(db, org_id: int, provider: str) -> set[str]:
     """The pod ids that a Godfather pod or an app of the org already has."""
     pods = db.query(ComputePod.pod_id).filter_by(organization_id=org_id, provider=provider)
     apps = db.query(App.pod_id).filter(App.organization_id == org_id, App.provider == provider, App.pod_id.isnot(None))
@@ -215,7 +215,9 @@ def _launch(db, org_id: int, provider: hosting.HostingProvider, client: hosting.
         if not hosting.retryable(error):
             raise base.hosting_error(error) from error
         try:
-            created = hosting.find_by_name(provider, client, str(body["name"]), _held(db, org_id, provider.name))
+            created = hosting.find_by_name(
+                provider, client, str(body["name"]), _taken_pod_ids(db, org_id, provider.name)
+            )
         except hosting.HostingError:
             created = None
         if created is None:
@@ -228,7 +230,7 @@ def _launch(db, org_id: int, provider: hosting.HostingProvider, client: hosting.
     return created
 
 
-def _row(org_id: int, provider: hosting.HostingProvider, settings: dict, info: ImageInfo | None) -> ComputePod:
+def _build_row(org_id: int, provider: hosting.HostingProvider, settings: dict, info: ImageInfo | None) -> ComputePod:
     return ComputePod(
         organization_id=org_id,
         pod_id="",
@@ -252,9 +254,9 @@ def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.H
     client = client or base.get_client(db, org_id, provider.name)
     saved = cast(dict, old.config) or {}
     data = {key: saved[key] for key in RECREATE_KEYS if key in saved}
-    body, settings, info = _prepare(db, org_id, data, default_image)
+    body, settings, info = _prepare_create(db, org_id, data, default_image)
     created = _launch(db, org_id, provider, client, body)
-    row = _row(org_id, provider, settings, info)
+    row = _build_row(org_id, provider, settings, info)
     row.pod_id = str(created["id"])
     row.is_public = bool(old.is_public)
     row.allowed_users = list(cast(list, old.allowed_users) or [])
@@ -289,7 +291,7 @@ def set_pod_admin(db, org_id: int, pod_id: str, enabled: object, caller: str | N
     row.admin_enabled_at = utcnow() if enabled else None
     db.commit()
     logger.info("Godfather pod admin org=%s pod=%s enabled=%s by=%s", org_id, pod_id, enabled, caller)
-    return _pod_dict(row, None) | {"status": None}
+    return _pod_to_dict(row, None) | {"status": None}
 
 
 def update_pod(db, org_id: int, pod_id: str, data: object) -> dict:
@@ -317,7 +319,7 @@ def update_pod(db, org_id: int, pod_id: str, data: object) -> dict:
         row.config = saved
         flag_modified(row, "config")
     db.commit()
-    return _pod_dict(row, None) | {"status": None}
+    return _pod_to_dict(row, None) | {"status": None}
 
 
 def act(

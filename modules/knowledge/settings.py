@@ -19,7 +19,7 @@ CONFIG_KEY = "knowledge"
 _INTS = {"chunk_chars": (100, 4000), "chunk_overlap": (0, 2000), "top_k": (1, 50), "window": (0, 5), "rrf_k": (1, 200)}
 
 
-def _env_distance() -> float:
+def _read_distance() -> float:
     try:
         value = float(os.environ.get("KNOWLEDGE_MAX_DISTANCE", "0.6"))
     except ValueError:
@@ -35,12 +35,12 @@ def defaults() -> dict:
         "mode": "hybrid",
         "top_k": 8,
         "window": 0,
-        "max_distance": _env_distance(),
+        "max_distance": _read_distance(),
         "rrf_k": 60,
     }
 
 
-def _org(db, org_id: int) -> Organization:
+def _get_org(db, org_id: int) -> Organization:
     org = db.query(Organization).filter_by(id=org_id).first()
     if org is None:
         raise KnowledgeError("No such organization", 404)
@@ -76,7 +76,7 @@ def update(db, org_id: int, changes: object) -> dict:
     """Set the given settings. A null value returns a setting to its default. Commits."""
     if not isinstance(changes, dict) or not changes:
         raise KnowledgeError("Send an object with one or more knowledge settings")
-    org = _org(db, org_id)
+    org = _get_org(db, org_id)
     config = dict(org.config or {})
     saved = dict(config.get(CONFIG_KEY) or {})
     for key, value in cast(dict[str, Any], changes).items():

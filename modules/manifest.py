@@ -233,7 +233,7 @@ def load_models() -> None:
     _load(MODEL_MODULES)
 
 
-def _module_in_use(name: str) -> bool:
+def _is_module_in_use(name: str) -> bool:
     from core.db import session
     from modules.organizations.service import any_org_uses
 
@@ -245,7 +245,7 @@ def load_jobs() -> None:
     """Every model, then every job. A job can query any table. A periodic job runs only when an org uses its module."""
     load_models()
     _load(JOB_MODULES)
-    jobs.set_module_gate(_module_in_use)
+    jobs.set_module_gate(_is_module_in_use)
 
 
 def load_tools() -> None:

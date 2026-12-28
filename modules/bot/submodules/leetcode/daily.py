@@ -60,7 +60,7 @@ def question_embed(question: dict, is_daily: bool = False) -> dict:
     return embed
 
 
-def _int(value: object, name: str) -> int | None:
+def _parse_id(value: object, name: str) -> int | None:
     if value in (None, ""):
         return None
     try:
@@ -70,7 +70,7 @@ def _int(value: object, name: str) -> int | None:
         return None
 
 
-def _zone() -> ZoneInfo:
+def _time_zone() -> ZoneInfo:
     try:
         return ZoneInfo(config.TIMEZONE)
     except ZoneInfoNotFoundError:
@@ -78,7 +78,7 @@ def _zone() -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-def _time(value: object, name: str) -> datetime.time:
+def _parse_time(value: object, name: str) -> datetime.time:
     try:
         hour, minute = (int(part) for part in str(value).split(":")[:2])
         return datetime.time(hour, minute)
@@ -104,27 +104,27 @@ def targets(db) -> list[Target]:
     from modules.organizations.models import Organization
 
     found = []
-    channel = _int(config.LEETCODE_CHANNEL_ID, "LEETCODE_CHANNEL_ID")
+    channel = _parse_id(config.LEETCODE_CHANNEL_ID, "LEETCODE_CHANNEL_ID")
     if channel is not None:
         found.append(
             Target(
                 "instance",
                 channel,
-                _int(config.LEETCODE_ROLE_PING, "LEETCODE_ROLE_PING"),
-                _time(config.LEETCODE_DAILY_TIME, "LEETCODE_DAILY_TIME"),
+                _parse_id(config.LEETCODE_ROLE_PING, "LEETCODE_ROLE_PING"),
+                _parse_time(config.LEETCODE_DAILY_TIME, "LEETCODE_DAILY_TIME"),
             )
         )
     for org in db.query(Organization).filter_by(is_active=True).order_by(Organization.id):
         settings = (org.config or {}).get("leetcode") or {}
-        channel = _int(settings.get("channel_id"), f"org {org.id} leetcode channel_id")
+        channel = _parse_id(settings.get("channel_id"), f"org {org.id} leetcode channel_id")
         if channel is None or not organizations.module_enabled(org, "bot.leetcode"):
             continue
         found.append(
             Target(
                 f"org:{org.id}",
                 channel,
-                _int(settings.get("role_ping"), f"org {org.id} leetcode role_ping"),
-                _time(settings.get("daily_time") or "09:00", f"org {org.id} leetcode daily_time"),
+                _parse_id(settings.get("role_ping"), f"org {org.id} leetcode role_ping"),
+                _parse_time(settings.get("daily_time") or "09:00", f"org {org.id} leetcode daily_time"),
                 org.guild_id,
             )
         )
@@ -139,7 +139,7 @@ def post_daily(
     react: Callable[..., None] = add_reaction,
 ) -> dict[str, dict]:
     """Post today's question once per target, at or after its time in TIMEZONE. Commits. Returns scope to result."""
-    local = (now or datetime.datetime.now(datetime.UTC)).astimezone(_zone())
+    local = (now or datetime.datetime.now(datetime.UTC)).astimezone(_time_zone())
     results: dict[str, dict] = {}
     question: dict | None = None
     for target in targets(db):
@@ -211,7 +211,7 @@ def _log_failure(db, target: Target, today: datetime.date, title: str, error: st
     org_id = _org_id(target)
     if org_id is None:
         return
-    midnight = datetime.datetime.combine(today, datetime.time.min, tzinfo=_zone()).astimezone(datetime.UTC)
+    midnight = datetime.datetime.combine(today, datetime.time.min, tzinfo=_time_zone()).astimezone(datetime.UTC)
     failed_today = (
         db.query(Delivery.id)
         .filter(
@@ -237,20 +237,20 @@ def _log_failure(db, target: Target, today: datetime.date, title: str, error: st
 
 
 # leetcode gives a timestamp, and "today" depends on where you are. so turn it into our timezone first.
-def _solved_on(submissions: list[dict], slugs: set[str], day: datetime.date, zone: ZoneInfo) -> str | None:
+def _find_solve(submissions: list[dict], slugs: set[str], day: datetime.date, zone: ZoneInfo) -> str | None:
     for submission in submissions:
         if submission.get("titleSlug") not in slugs:
             continue
         try:
-            ts = int(submission.get("timestamp", ""))
+            solved_at = datetime.datetime.fromtimestamp(int(submission.get("timestamp", "")), tz=zone)
         except (TypeError, ValueError):
             continue
-        if datetime.datetime.fromtimestamp(ts, tz=zone).date() == day:
+        if solved_at.date() == day:
             return str(submission["titleSlug"])
     return None
 
 
-def _member_check() -> Callable[[str, str], bool]:
+def _build_member_check() -> Callable[[str, str], bool]:
     directory = DiscordDirectory(config.BOT_TOKEN)
     return lambda guild_id, discord_id: directory.check_user_membership(discord_id, guild_id)
 
@@ -266,46 +266,53 @@ def verify(
 
     The instance post announces every solve. An org's post announces solves of members of its server.
     """
-    zone = _zone()
+    zone = _time_zone()
     today = (now or datetime.datetime.now(datetime.UTC)).astimezone(zone).date()
     posts = [daily for daily in db.query(LeetCodeDaily).filter_by(post_date=today) if daily.message_id is not None]
     if not posts:
         return {"checked": 0, "verified": 0}
     slugs = {daily.title_slug for daily in posts}
     if is_member is None and any(daily.scope.startswith("org:") for daily in posts):
-        is_member = _member_check()
+        is_member = _build_member_check()
     pending = service.unsolved_links(db, today)
     verified = 0
     for discord_id, username in pending.items():
-        try:
-            found = submissions(username) if submissions else asyncio.run(client.fetch_recent_ac_submissions(username))
-        except (RuntimeError, aiohttp.ClientError, TimeoutError, ValueError):
-            logger.warning("Could not read submissions of %s", username, exc_info=True)
-            continue
-        slug = _solved_on(found, slugs, today, zone)
+        slug = _find_solve(_read_submissions(username, submissions), slugs, today, zone)
         if slug is None:
             continue
         service.record_solve(db, discord_id, slug, today)
         verified += 1
         for post in posts:
-            if not _announces(db, post, discord_id, is_member):
-                continue
-            try:
-                send(
-                    config.BOT_TOKEN,
-                    post.channel_id,
-                    {
-                        "content": f"{CHECK_MARK} <@{discord_id}> solved today's challenge as **{username}**!",
-                        "message_reference": {"message_id": post.message_id, "fail_if_not_exists": False},
-                        "allowed_mentions": {"users": [discord_id]},
-                    },
-                )
-            except DiscordUnavailable:
-                logger.warning("Could not announce the solve of %s", discord_id, exc_info=True)
+            if _should_announce(db, post, discord_id, is_member):
+                _announce_solve(send, post, discord_id, username)
     return {"checked": len(pending), "verified": verified}
 
 
-def _announces(db, post: LeetCodeDaily, discord_id: str, is_member: Callable[[str, str], bool] | None) -> bool:
+def _read_submissions(username: str, submissions: Callable[[str], list[dict]] | None) -> list[dict]:
+    """The member's recent solves. Empty when LeetCode does not answer, so one bad name does not stop the others."""
+    try:
+        if submissions is not None:
+            return submissions(username)
+        return asyncio.run(client.fetch_recent_ac_submissions(username))
+    except (RuntimeError, aiohttp.ClientError, TimeoutError, ValueError):
+        logger.warning("Could not read submissions of %s", username, exc_info=True)
+        return []
+
+
+def _announce_solve(send: Callable[..., dict], post: LeetCodeDaily, discord_id: str, username: str) -> None:
+    """Reply under the daily post. A failed reply is only logged, the solve is saved already."""
+    reply = {
+        "content": f"{CHECK_MARK} <@{discord_id}> solved today's challenge as **{username}**!",
+        "message_reference": {"message_id": post.message_id, "fail_if_not_exists": False},
+        "allowed_mentions": {"users": [discord_id]},
+    }
+    try:
+        send(config.BOT_TOKEN, post.channel_id, reply)
+    except DiscordUnavailable:
+        logger.warning("Could not announce the solve of %s", discord_id, exc_info=True)
+
+
+def _should_announce(db, post: LeetCodeDaily, discord_id: str, is_member: Callable[[str, str], bool] | None) -> bool:
     """Whether a solve by discord_id is announced under this post."""
     scope = post.scope
     if not scope.startswith("org:"):

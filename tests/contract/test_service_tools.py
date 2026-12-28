@@ -172,7 +172,7 @@ def test_drive_read_exports_google_docs(client, officer_headers, connected, monk
 def test_gmail_read_decodes_the_text_part():
     data = base64.urlsafe_b64encode(b"Hello club").decode().rstrip("=")
     payload = {"mimeType": "multipart/alternative", "parts": [{"mimeType": "text/plain", "body": {"data": data}}]}
-    assert google._plain(payload) == "Hello club"
+    assert google._mail_text(payload) == "Hello club"
 
 
 def test_notion_calls(client, officer_headers, connected, monkeypatch):

@@ -23,7 +23,7 @@ from modules.knowledge import extract, runs, settings
 from modules.knowledge.crawl import index_text
 from modules.knowledge.embedder import Embedder
 from modules.knowledge.models import KnowledgeChunk, KnowledgeSource, KnowledgeVersion
-from modules.knowledge.service import KEY_PATTERN, UPLOADS_LIMIT, KnowledgeError, _text, can_publish, new_source
+from modules.knowledge.service import KEY_PATTERN, UPLOADS_LIMIT, KnowledgeError, can_publish, new_source, parse_text
 
 MAX_FILES = 20
 MAX_FILE_BYTES = 10_000_000
@@ -119,7 +119,7 @@ def upload(
     check(uploads)
     limits.consume(db, org_id, UPLOADS_LIMIT, len(uploads))
     db.commit()
-    category = _text(data.get("category") or "documents", "category", 100) or "documents"
+    category = parse_text(data.get("category") or "documents", "category", 100) or "documents"
     folder = data.get("folder") or "upload"
     if not isinstance(folder, str) or not FOLDER_PATTERN.match(folder):
         raise KnowledgeError(
@@ -144,7 +144,7 @@ def upload(
 def _index_one(db, org_id: int, key: str, item: Upload, category: str, public: bool, embedder: Embedder | None) -> dict:
     started = runs.Timer()
     result = {"file": item.name, "key": key, "changed": False, "chunks": 0, "error": None}
-    error = _refusal(db, org_id, key, item)
+    error = _file_problem(db, org_id, key, item)
     outcome: dict = {}
     if error is None:
         try:
@@ -161,7 +161,7 @@ def _index_one(db, org_id: int, key: str, item: Upload, category: str, public: b
     return result | {"changed": outcome["changed"], "chunks": outcome["chunks"]}
 
 
-def _refusal(db, org_id: int, key: str, item: Upload) -> str | None:
+def _file_problem(db, org_id: int, key: str, item: Upload) -> str | None:
     """Why the file cannot be indexed under key, or None."""
     if not KEY_PATTERN.match(key):
         return "The file name makes no valid key"

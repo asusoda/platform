@@ -21,7 +21,7 @@ _WEEKDAYS = (
 
 
 # is it a word on its own? "art" is inside "start", and that doesnt count.
-def _standalone(text: str, at: int, end: int) -> bool:
+def _is_whole_word(text: str, at: int, end: int) -> bool:
     before = text[at - 1] if at > 0 else ""
     after = text[end] if end < len(text) else ""
     return not before.isalnum() and not after.isalnum()
@@ -39,7 +39,7 @@ def named(query: str, choices: tuple[str, ...]) -> list[str]:
     for choice in sorted((option for option in choices if len(option) > 1), key=len, reverse=True):
         needle = choice.lower()
         at = lower.find(needle)
-        while at != -1 and not _standalone(lower, at, at + len(needle)):
+        while at != -1 and not _is_whole_word(lower, at, at + len(needle)):
             at = lower.find(needle, at + 1)
         if at == -1:
             continue
@@ -73,7 +73,7 @@ def dated(query: str, today: datetime.date | None = None) -> str | None:
     return None
 
 
-def _flag(param: QueryParam) -> bool:
+def _is_yes_no(param: QueryParam) -> bool:
     return {choice.lower() for choice in param.choices} == {"true", "false"}
 
 
@@ -85,7 +85,7 @@ def fill(source: QuerySource, query: str, today: datetime.date) -> dict[str, str
     for param in source.params:
         if param.name == fills:
             value = source.narrow(query) if source.narrow else query.strip()
-        elif param.choices and not _flag(param):
+        elif param.choices and not _is_yes_no(param):
             found = named(query, param.choices)
             value = ",".join(found) if param.many else (found[0] if found else "")
         elif param.date:

@@ -66,7 +66,7 @@ def official_lines(feed: ET.Element, sport: str, keywords: str) -> list[str]:
             continue
         if keywords and keywords.lower() not in title.lower():
             continue
-        lines.append(f"{_when(item)} | {title} | {item.findtext('link') or ''}")
+        lines.append(f"{_published_date(item)} | {title} | {item.findtext('link') or ''}")
         if len(lines) == _MAX_OFFICIAL:
             break
     return lines
@@ -78,11 +78,11 @@ def coverage_lines(feed: ET.Element) -> list[str]:
     for item in list(feed.iter("item"))[:_MAX_COVERAGE]:
         title = plain(item.findtext("title"), 160)
         source = plain(item.findtext("source"), 60)
-        lines.append(f"{_when(item)} | {title} | {source}")
+        lines.append(f"{_published_date(item)} | {title} | {source}")
     return lines
 
 
-def _when(item: ET.Element) -> str:
+def _published_date(item: ET.Element) -> str:
     raw = item.findtext("pubDate")
     if not raw:
         return "undated"

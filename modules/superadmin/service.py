@@ -307,7 +307,7 @@ def server(db, bot_ready: bool | None) -> dict:
 
 
 # max(..., 1) because a limit can be 0, and 0 used of 0 would always count as "near".
-def _near(row: dict) -> bool:
+def _near_limits(row: dict) -> bool:
     return row["value"] is not None and row["enabled"] and row["used"] >= NEAR * max(row["value"], 1)
 
 
@@ -317,7 +317,7 @@ def org_limits(db, org: Organization) -> dict:
     return {
         "org": {"id": org.id, "name": org.name, "prefix": org.prefix, "is_active": org.is_active},
         "limits": rows,
-        "near": sorted(row["key"] for row in rows if _near(row)),
+        "near": sorted(row["key"] for row in rows if _near_limits(row)),
         "overrides": core_limits.overrides_of(db, org.id),
     }
 
@@ -343,7 +343,7 @@ class ServerError(ServiceError):
 
 
 # three sources, best one first: what a superadmin said -> the label on the container -> nobody knows.
-def _owner_of(service: dict, row: ServiceOwner | None, orgs: dict) -> dict:
+def _find_owner(service: dict, row: ServiceOwner | None, orgs: dict) -> dict:
     """The owner the superadmin set; else the org of a platform.org label; else Platform for Platform's own
     containers."""
     if row is not None:
@@ -384,7 +384,7 @@ def server_services(db) -> dict:
                 "domains",
             )
         }
-        | _owner_of(service, rows.get(service.get("name")), orgs)
+        | _find_owner(service, rows.get(service.get("name")), orgs)
         for service in snapshot["services"]
         if isinstance(service, dict) and service.get("name")
     ]
@@ -424,7 +424,7 @@ def set_service_owner(db, name: str, body: Any, actor: str | None) -> dict:
 
 # one list in the dashboard, but behind it are three different things: our own apps, other containers, and systemd
 # units. each one is controlled in another way, so first find out what it is.
-def _target(name: str) -> tuple[str, str | None, str]:
+def _find_target(name: str) -> tuple[str, str | None, str]:
     """How to control a service of the host agent's list: ("app", org or None, container), ("containers", None,
     name) or ("units", None, unit). Raises ServerError when the service cannot be controlled."""
     snapshot = host.agent_snapshot()
@@ -448,7 +448,7 @@ def service_action(db, name: str, action: object, actor: str | None) -> dict:
     if action not in SERVICE_ACTIONS:
         raise ServerError(f"action must be one of {', '.join(SERVICE_ACTIONS)}")
     try:
-        kind, org, target = _target(name)
+        kind, org, target = _find_target(name)
         if kind == "app":
             client = runner.ServerClient(org)
             {"start": client.start_pod, "stop": client.stop_pod, "restart": client.restart_pod}[str(action)](target)
@@ -464,7 +464,7 @@ def service_action(db, name: str, action: object, actor: str | None) -> dict:
 def service_logs(db, name: str, lines: int = 200) -> dict:
     """The last lines of a service's output."""
     try:
-        kind, org, target = _target(name)
+        kind, org, target = _find_target(name)
         if kind == "app":
             return {"logs": runner.ServerClient(org).logs(target, lines)}
         return {"logs": runner.host_logs(kind, target, lines)}

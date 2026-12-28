@@ -19,7 +19,7 @@ from core.time import iso
 from modules.knowledge import settings
 from modules.knowledge.embedder import Embedder, EmbeddingError
 from modules.knowledge.models import Embedding, KnowledgeChunk, KnowledgeSource
-from modules.knowledge.service import KnowledgeError, _optional_text, _text, _vector
+from modules.knowledge.service import KnowledgeError, parse_optional_text, parse_text, parse_vector
 
 logger = get_logger("knowledge")
 
@@ -37,7 +37,7 @@ VISIBLE_SQL = (
 
 # "<=>" is the cosine distance from pgvector, 0 means same direction. and why the model check? because numbers from
 # two different models live in two different worlds, comparing them gives you a number but it means nothing.
-def _dense_sql(db, org_id: int, category: str | None, vector: list[float], model: str, limit: float) -> list[str]:
+def _search_vectors(db, org_id: int, category: str | None, vector: list[float], model: str, limit: float) -> list[str]:
     params: dict[str, Any] = {
         "org": org_id,
         "vec": Embedding().process_bind_param(vector, None),
@@ -63,7 +63,7 @@ def _dense_sql(db, org_id: int, category: str | None, vector: list[float], model
 
 # to_tsvector breaks the text into word stems (running -> run), websearch_to_tsquery reads the question the way
 # google would, with quotes and minus.
-def _lexical_sql(db, org_id: int, category: str | None, query_text: str) -> list[str]:
+def _search_words(db, org_id: int, category: str | None, query_text: str) -> list[str]:
     params: dict[str, Any] = {"org": org_id, "q": query_text, "n": CANDIDATES}
     where = VISIBLE_SQL
     if category:
@@ -90,7 +90,7 @@ def rrf(lists: list[list[str]], k: float = 60.0) -> list[tuple[str, float]]:
     return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
 
 
-def _int(value: Any, field: str, default: int, low: int, high: int) -> int:
+def _parse_int(value: Any, field: str, default: int, low: int, high: int) -> int:
     if value is None:
         return default
     if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
@@ -116,18 +116,18 @@ def search(
     the fusion constant.
     """
     tuning = settings.for_org(db, org_id)
-    query_text = _text(query, "query", 1000) or ""
-    category = _optional_text(category, "category", 100)
-    top_k = _int(top_k, "top_k", tuning["top_k"], 1, MAX_TOP_K)
-    window = _int(window, "window", tuning["window"], 0, MAX_WINDOW)
+    query_text = parse_text(query, "query", 1000) or ""
+    category = parse_optional_text(category, "category", 100)
+    top_k = _parse_int(top_k, "top_k", tuning["top_k"], 1, MAX_TOP_K)
+    window = _parse_int(window, "window", tuning["window"], 0, MAX_WINDOW)
 
     vector, model = None, None
     if embedding is not None:
-        vector = _vector(embedding, "embedding")
-        model = _text(embedding_model, "embedding_model", 200)
+        vector = parse_vector(embedding, "embedding")
+        model = parse_text(embedding_model, "embedding_model", 200)
     elif embedder is not None and tuning["mode"] != "text":
         try:
-            vector, model = _vector(embedder.embed_query(query_text), "query embedding"), embedder.model
+            vector, model = parse_vector(embedder.embed_query(query_text), "query embedding"), embedder.model
             db.commit()  # keeps the count of the embedded query
         except (EmbeddingError, KnowledgeError, limits.LimitError):
             # no embedding, no problem. half a search is better than an error.
@@ -138,9 +138,9 @@ def search(
         vector = None
     legs: list[list[str]] = []
     if vector is not None and model is not None:
-        legs.append(_dense_sql(db, org_id, category, vector, model, tuning["max_distance"]))
+        legs.append(_search_vectors(db, org_id, category, vector, model, tuning["max_distance"]))
     if not legs or tuning["mode"] != "vector":
-        legs.append(_lexical_sql(db, org_id, category, query_text))
+        legs.append(_search_words(db, org_id, category, query_text))
 
     fused = rrf(legs, float(tuning["rrf_k"]))
     if not fused:
@@ -168,12 +168,12 @@ def search(
         if len(ordered) == top_k:
             break
 
-    return {"results": _widen(db, ordered, window), "dense": vector is not None}
+    return {"results": _add_neighbors(db, ordered, window), "dense": vector is not None}
 
 
 # a chunk alone is often cut in the middle of a thought. so hand over the neighbors before and after it too. and if
 # two hits are neighbors, their windows overlap, so the second one is skipped.
-def _widen(db, ordered: list, window: int) -> list[dict]:
+def _add_neighbors(db, ordered: list, window: int) -> list[dict]:
     """Each hit as evidence; page text hits carry `window` neighbors on each side, without repeats."""
     covered: dict[str, list[tuple[int, int]]] = {}
     results = []

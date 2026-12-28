@@ -90,7 +90,7 @@ CALL_GATEWAYS = ("modules.call",)
 # why a gateway and not just all tools in the list? an agent reads the whole list before it does anything, and a
 # long list eats its context and makes it pick worse. so the list has the basics, and for the rest it asks: which
 # modules are there -> how does this one work -> what tools does it have -> call one.
-def _gateway(name: str, description: str, properties: dict, required: list[str]) -> ToolSpec:
+def _build_gateway(name: str, description: str, properties: dict, required: list[str]) -> ToolSpec:
     """A gateway tool. It needs no scope of its own: the tools it lists or runs check theirs."""
     schema = object_schema(properties, required=required)
     return ToolSpec(
@@ -101,26 +101,26 @@ def _gateway(name: str, description: str, properties: dict, required: list[str])
 GATEWAYS = {
     spec.name: spec
     for spec in [
-        _gateway(
+        _build_gateway(
             "modules.list",
             "The org's modules that this token can use, with how many tools each has. "
             "Read a module's skill with modules.skill before the first call to its tools.",
             {},
             [],
         ),
-        _gateway(
+        _build_gateway(
             "modules.skill",
             "How to use a module: what it is for, which tool to call when, and what to check first.",
             {"name": DOMAIN_NAME},
             ["name"],
         ),
-        _gateway(
+        _build_gateway(
             "modules.tools",
             "The tools of one module, with their arguments. Run one with modules.call.",
             {"name": DOMAIN_NAME},
             ["name"],
         ),
-        _gateway(
+        _build_gateway(
             "modules.call",
             "Run one module tool, as tool and its arguments. A confirm tool needs confirm=true in arguments.",
             {"tool": TOOL_NAME, "arguments": {"type": "object"}},
@@ -130,14 +130,14 @@ GATEWAYS = {
 }
 
 
-def _org(db, caller: MachineCaller) -> Organization:
+def _get_org(db, caller: MachineCaller) -> Organization:
     org = db.query(Organization).filter_by(id=caller.organization_id, is_active=True).first()
     if org is None:
         raise ToolError("The token's organization is inactive or gone", 403)
     return org
 
 
-def _usable(db, spec: ToolSpec, org: Organization, caller: MachineCaller, *, any_scope: bool = False) -> bool:
+def _may_use(db, spec: ToolSpec, org: Organization, caller: MachineCaller, *, any_scope: bool = False) -> bool:
     """Whether the caller may call the tool. any_scope skips the scope check, for step-up."""
     if not any_scope and not caller.allows(spec.scope):
         return False
@@ -154,9 +154,9 @@ def available(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolS
     With step_up, also the module tools that need a scope the token does not have, so that an OAuth client
     can call one, get 403 insufficient_scope and ask the officer for the scope (see edges.py).
     """
-    org = _org(db, caller)
-    local = [spec for spec in TOOLS.values() if _usable(db, spec, org, caller, any_scope=step_up)]
-    return sorted(local + _remote(db, org, caller), key=lambda spec: spec.name)
+    org = _get_org(db, caller)
+    local = [spec for spec in TOOLS.values() if _may_use(db, spec, org, caller, any_scope=step_up)]
+    return sorted(local + _remote_tools(db, org, caller), key=lambda spec: spec.name)
 
 
 def listed(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec]:
@@ -178,12 +178,12 @@ def missing_scope(db, caller: MachineCaller, name: str) -> str | None:
     if spec is None or caller.allows(spec.scope):
         return None
     org = db.query(Organization).filter_by(id=caller.organization_id, is_active=True).first()
-    if org is None or not _usable(db, spec, org, caller, any_scope=True):
+    if org is None or not _may_use(db, spec, org, caller, any_scope=True):
         return None
     return spec.scope
 
 
-def _remote(db, org: Organization, caller: MachineCaller) -> list[ToolSpec]:
+def _remote_tools(db, org: Organization, caller: MachineCaller) -> list[ToolSpec]:
     """The tools of the org's connected MCP servers, when the integrations module is on."""
     if not organizations.module_enabled(org, "integrations"):
         return []
@@ -200,19 +200,19 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
     status = 200
     pending = False
     try:
-        org = _org(db, caller)
+        org = _get_org(db, caller)
         # these three only pass things on, so they dont count against the calls per minute themselves. every call
         # inside a batch comes back through here and counts then.
         if name == BATCH:
-            return _batch(db, caller, arguments, source)
+            return _run_batch(db, caller, arguments, source)
         if name in GATEWAYS:
-            return _gate(db, caller, GATEWAYS[name], arguments, source)
+            return _run_gateway(db, caller, GATEWAYS[name], arguments, source)
         if name == GUIDE:
-            return _guide(arguments)
+            return _read_guide(arguments)
         limits.consume(db, caller.organization_id, CALLS_LIMIT)
         db.commit()
         spec = TOOLS.get(name)
-        if spec is not None and not _usable(db, spec, org, caller):
+        if spec is not None and not _may_use(db, spec, org, caller):
             spec = None
         if (
             spec is None
@@ -270,7 +270,7 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
         audit.record(
             f"tool {name}",
             source=source,
-            org=None if status == 403 else _prefix(db, caller),
+            org=None if status == 403 else _org_prefix(db, caller),
             actor_kind="machine",
             actor_id=caller.actor,
             status=status,
@@ -280,7 +280,7 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
 
 # one bad call doesnt take down the others, you get a result for each. and because it uses call() again, a batch
 # cant do anything that a single call couldnt.
-def _batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> dict:
+def _run_batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> dict:
     """Run each call of a batch with call() and collect the results. A failed call stops the rest only with stop_on_error."""
     args = dict(arguments or {})
     try:
@@ -302,7 +302,7 @@ def _batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> di
     return {"results": results}
 
 
-def _guide(arguments: dict | None) -> dict:
+def _read_guide(arguments: dict | None) -> dict:
     """The list of skills, or the text of the one that arguments name."""
     args = dict(arguments or {})
     try:
@@ -318,7 +318,7 @@ def _guide(arguments: dict | None) -> dict:
     return {"name": name, "skill": text}
 
 
-def _gate(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, source: str) -> Any:
+def _run_gateway(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, source: str) -> Any:
     """Run the modules gateway: list the modules or a module's tools, give its skill, or run one module tool."""
     args = dict(arguments or {})
     try:
@@ -339,7 +339,7 @@ def _gate(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, sou
     groups = layers.grouped(available(db, caller, step_up=caller.kind == OAUTH_KIND), "module")
     name = args.get("name")
     if name is None:
-        return {"modules": [_summary(key, specs) for key, specs in groups.items()]}
+        return {"modules": [_module_summary(key, specs) for key, specs in groups.items()]}
     specs = groups.get(name)
     if specs is None:
         raise ToolError(f"No module named {name}", 404)
@@ -351,7 +351,7 @@ def _gate(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, sou
     return {"name": name, "tools": [describe(s) | {"description": described(s, caller)} for s in specs]}
 
 
-def _summary(name: str, specs: list[ToolSpec]) -> dict:
+def _module_summary(name: str, specs: list[ToolSpec]) -> dict:
     info = manifest.info(layers.owner(name, specs))
     return {
         "name": name,
@@ -371,7 +371,7 @@ def _preview(spec: ToolSpec, args: dict) -> dict:
     }
 
 
-def _prefix(db, caller: MachineCaller) -> str | None:
+def _org_prefix(db, caller: MachineCaller) -> str | None:
     org = db.query(Organization).filter_by(id=caller.organization_id).first()
     return org.prefix if org else None
 

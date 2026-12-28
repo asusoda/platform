@@ -51,11 +51,11 @@ def default_sync_cron() -> str:
     return os.environ.get("CALENDAR_SYNC_CRON") or DEFAULT_SYNC_CRON
 
 
-def _finish(db, org: Organization, result: dict[str, Any], missing: list[Property]) -> None:
+def _save_result(db, org: Organization, result: dict[str, Any], missing: list[Property]) -> None:
     """Save the time, error and missing Notion properties of a sync, and send calendar.sync_failed on a failure."""
     failed = result.get("status") != "success"
     message = str(result.get("message") or "The sync failed")
-    labels = [name.label() for name in missing]
+    labels = [wanted.label() for wanted in missing]
     org.calendar_last_attempt_at = utcnow()
     org.calendar_last_error = message[:1000] if failed else None
     org.calendar_missing_properties = labels or None
@@ -158,7 +158,7 @@ class MultiOrgCalendarService:
                 self.logger.exception("calendar sync crashed org=%s", org_id)
                 db.rollback()
                 result = {"status": "error", "message": "The sync crashed. The server log has the error."}
-            _finish(db, org, result, missing)
+            _save_result(db, org, result, missing)
             return result
 
     # in order: is there a database -> does it have the columns we need -> is there a google calendar (make one if
@@ -169,7 +169,7 @@ class MultiOrgCalendarService:
             return {"status": "error", "message": "No Notion database is set"}
         notion = self.notion_for(db, org)
         missing.extend(notion.missing_properties(org.notion_database_id) or [])
-        required = [name.label() for name in missing if name.required]
+        required = [wanted.label() for wanted in missing if wanted.required]
         if required:
             return {"status": "error", "message": f"The Notion database is missing {', '.join(required)}"}
 
@@ -196,16 +196,16 @@ class MultiOrgCalendarService:
         }
 
     @cachedmethod(cache=lambda _self: _FRONTEND_CACHE, key=lambda _self, org_id: keys.hashkey(org_id))
-    def get_organization_events_for_frontend(self, organization_id: int) -> dict[str, Any]:
+    def get_organization_events_for_frontend(self, org_id: int) -> dict[str, Any]:
         """The org's published Notion events as the website shows them, with Google links. Cached 5 minutes."""
         with db_connect.SessionLocal() as db:
-            org = db.get(Organization, organization_id)
+            org = db.get(Organization, org_id)
             if not org:
-                return {"status": "error", "message": f"Organization {organization_id} not found"}
+                return {"status": "error", "message": f"Organization {org_id} not found"}
             if not org.notion_database_id:
                 return {
                     "status": "error",
-                    "message": f"Organization {organization_id} has no Notion database configured",
+                    "message": f"Organization {org_id} has no Notion database configured",
                 }
             notion_events = self.notion_for(db, org).fetch_events(org.notion_database_id)
             if notion_events is None:
@@ -214,7 +214,7 @@ class MultiOrgCalendarService:
             self._add_event_links(db, org, frontend_events)
             return {
                 "status": "success",
-                "organization_id": organization_id,
+                "organization_id": org_id,
                 "organization_name": org.name,
                 "events": frontend_events,
                 "total_events": len(frontend_events),
@@ -236,14 +236,13 @@ class MultiOrgCalendarService:
             if link:
                 event["jump_url"] = link
 
-    def parse_notion_events(self, notion_events_raw: list[dict]) -> list[CalendarEventDTO]:
+    def parse_notion_events(self, pages: list[dict]) -> list[CalendarEventDTO]:
         """The Notion pages that parse as events. A page without a name or date is left out."""
-        parsed = [event for event in (CalendarEventDTO.from_notion(raw) for raw in notion_events_raw or []) if event]
-        if len(parsed) < len(notion_events_raw or []):
-            self.logger.info(
-                "calendar notion pages skipped=%s of %s", len(notion_events_raw) - len(parsed), len(notion_events_raw)
-            )
-        return parsed
+        parsed = [CalendarEventDTO.from_notion(page) for page in pages]
+        events = [event for event in parsed if event]
+        if len(events) < len(pages):
+            self.logger.info("calendar notion pages skipped=%s of %s", len(pages) - len(events), len(pages))
+        return events
 
     def sync_all_organizations(self) -> dict[str, Any]:
         """Sync every active org with calendar sync on. Counts processed, failed and skipped orgs."""
@@ -255,22 +254,28 @@ class MultiOrgCalendarService:
             )
             orgs = [(org.id, org.name, bool(org.notion_database_id)) for org in rows]
         rows = [self._sync_for_all(org_id, name, has_database) for org_id, name, has_database in orgs]
-        counts = {status: sum(1 for row in rows if row["status"] == status) for status in ("success", "skipped")}
-        failed = len(rows) - counts["success"] - counts["skipped"]
-        status = "success" if not failed else ("partial_success" if counts["success"] else "failed")
+        succeeded = sum(1 for row in rows if row["status"] == "success")
+        skipped = sum(1 for row in rows if row["status"] == "skipped")
+        failed = len(rows) - succeeded - skipped
+        if not failed:
+            status = "success"
+        elif succeeded:
+            status = "partial_success"
+        else:
+            status = "failed"
         self.logger.info(
             "calendar sync_all orgs=%s ok=%s failed=%s skipped=%s",
             len(rows),
-            counts["success"],
+            succeeded,
             failed,
-            counts["skipped"],
+            skipped,
         )
         return {
             "status": status,
             "total_organizations": len(rows),
-            "organizations_processed": counts["success"],
+            "organizations_processed": succeeded,
             "organizations_failed": failed,
-            "organizations_skipped": counts["skipped"],
+            "organizations_skipped": skipped,
             "organization_results": rows,
         }
 
@@ -360,14 +365,15 @@ def due_organizations(db, now: datetime | None = None) -> list[Organization]:
         .order_by(Organization.id)
         .all()
     )
-    return [
-        org
-        for org in rows
-        if organizations.module_enabled(org, "calendar")
+    return [org for org in rows if _can_sync(db, org) and is_due(org, now)]
+
+
+def _can_sync(db, org: Organization) -> bool:
+    return (
+        organizations.module_enabled(org, "calendar")
         and registry.connected(db, org.id, "notion")
         and registry.connected(db, org.id, "google")
-        and is_due(org, now)
-    ]
+    )
 
 
 def sync_due() -> dict[str, int]:
@@ -400,7 +406,7 @@ def calendar_settings(org: Organization) -> dict[str, Any]:
     }
 
 
-def _cron(value: object) -> str | None:
+def _parse_cron(value: object) -> str | None:
     if value in (None, ""):
         return None
     if not isinstance(value, str) or len(value.strip()) > MAX_CRON or not croniter.is_valid(value.strip()):
@@ -414,7 +420,7 @@ def save_calendar_settings(db, org: Organization, data: dict) -> dict[str, Any]:
     The first Notion database of an org turns sync on, unless data sets calendar_sync_enabled.
     """
     if "sync_cron" in data:
-        org.calendar_sync_cron = _cron(data["sync_cron"])
+        org.calendar_sync_cron = _parse_cron(data["sync_cron"])
     if "notion_database_id" in data:
         first = not org.notion_database_id
         org.notion_database_id = data["notion_database_id"].strip() if data["notion_database_id"] else None

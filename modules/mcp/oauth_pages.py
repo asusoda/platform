@@ -138,7 +138,7 @@ def _cookie_path() -> str:
     return f"{oauth.public_path()}/oauth"
 
 
-def _page(title: str, body: str, status: int = 200, width: str = "36rem") -> HTMLResponse:
+def _html_page(title: str, body: str, status: int = 200, width: str = "36rem") -> HTMLResponse:
     document = (
         '<!doctype html><html><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)}</title>'
@@ -148,8 +148,8 @@ def _page(title: str, body: str, status: int = 200, width: str = "36rem") -> HTM
     return HTMLResponse(document, status_code=status, headers=HEADERS)
 
 
-def _message(message: str, status: int) -> HTMLResponse:
-    return _page("Platform sign-in", f"<p>{html.escape(message)}</p>", status)
+def _message_page(message: str, status: int) -> HTMLResponse:
+    return _html_page("Platform sign-in", f"<p>{html.escape(message)}</p>", status)
 
 
 def _with_cookie(response: Response, value: str | None) -> Response:
@@ -179,7 +179,7 @@ async def login(request: Request) -> Response:
         _session, lambda db: oauth_requests.find_request(db, key, signed_in=False) is not None
     )
     if not found or not key:
-        return _message(f"This sign-in expired or did not start here. {AGAIN}", 400)
+        return _message_page(f"This sign-in expired or did not start here. {AGAIN}", 400)
     redirect = RedirectResponse(sign_in.discord_consent_url(config.CLIENT_ID, key, callback_url()), 302)
     return _with_cookie(redirect, key)
 
@@ -228,7 +228,7 @@ def _limit_inputs(texts: dict[str, str]) -> str:
 
 # anybody can register a client and call it "Claude". so we have to be honest on this page about what we really
 # know. for a client with a url we know the host, for the others we know nothing but a name they picked themselves.
-def _identity(client_id: str, name: str) -> str:
+def _client_identity(client_id: str, name: str) -> str:
     """Who the client is. A metadata document client is the host of its client_id URL; a registered one is not known."""
     host = oauth_clients.client_host(client_id)
     if host is None:
@@ -242,7 +242,7 @@ def _identity(client_id: str, name: str) -> str:
     )
 
 
-def _destination(redirect_uri: str, name: str) -> str:
+def _redirect_target(redirect_uri: str, name: str) -> str:
     """Where the code goes, with the host name first. A warning for an address on this computer."""
     parsed = urlparse(redirect_uri)
     where = parsed.hostname or parsed.scheme
@@ -350,10 +350,10 @@ def _consent_page(db, row, consent_key: str, error: str | None = None, chosen: d
     body = (
         f"<style>{STYLE}</style>"
         f"<h1>Connect {name} to Platform</h1>"
-        f"{_identity(str(row.client_id), name)}"
+        f"{_client_identity(str(row.client_id), name)}"
         f"<p><strong>{name}</strong> asks for a token to call the tools of an org. "
         "It gets the scopes that you choose and sees only that org.</p>"
-        f"{_destination(str(row.redirect_uri), name)}"
+        f"{_redirect_target(str(row.redirect_uri), name)}"
         f"{notice}"
         f'<form method="post" action="{html.escape(oauth.public_path())}/oauth/consent">'
         f'<input type="hidden" name="consent" value="{html.escape(consent_key)}">'
@@ -369,21 +369,21 @@ def _consent_page(db, row, consent_key: str, error: str | None = None, chosen: d
         "it can continue for up to 24 hours more.</p>"
         f'<script data-cfasync="false">{SCRIPT}</script>'
     )
-    return _page(f"Connect {oauth_clients.client_name(info)}", body, 400 if error else 200, width="44rem")
+    return _html_page(f"Connect {oauth_clients.client_name(info)}", body, 400 if error else 200, width="44rem")
 
 
-def _signed_in(db, key: str, discord_id: str):
+def _find_signed_in(db, key: str, discord_id: str):
     row = oauth_requests.find_request(db, key, signed_in=False)
     if row is None:
-        return _message(f"This sign-in expired. {AGAIN}", 400), None
+        return _message_page(f"This sign-in expired. {AGAIN}", 400), None
     try:
         orgs = oauth_requests.officer_orgs(db, discord_id)
     except DiscordUnavailable:
         logger.warning("Discord unavailable during MCP OAuth sign-in", exc_info=True)
-        return _message("Discord is not available now. Try again shortly.", 503), None
+        return _message_page("Discord is not available now. Try again shortly.", 503), None
     if not orgs:
         oauth_requests.deny(db, row)
-        return _message("Only an officer of an org can connect an MCP client. You are not an officer.", 403), None
+        return _message_page("Only an officer of an org can connect an MCP client. You are not an officer.", 403), None
     consent_key = oauth_requests.signed_in(db, row, discord_id, [org.id for org in orgs])
     return _consent_page(db, row, consent_key), consent_key
 
@@ -396,24 +396,24 @@ async def callback(request: Request) -> Response:
     # started this.
     if not key or key != state or not code:
         return _with_cookie(
-            _message(f"This sign-in did not start in this browser, or you cancelled it. {AGAIN}", 400), None
+            _message_page(f"This sign-in did not start in this browser, or you cancelled it. {AGAIN}", 400), None
         )
     try:
         discord_id = await to_thread.run_sync(
             sign_in.discord_user_id, config.CLIENT_ID, config.CLIENT_SECRET, code, callback_url()
         )
     except sign_in.SignInError:
-        return _with_cookie(_message(f"Discord sign-in failed. {AGAIN}", 502), None)
-    response, consent_key = await to_thread.run_sync(_session, _signed_in, key, discord_id)
+        return _with_cookie(_message_page(f"Discord sign-in failed. {AGAIN}", 502), None)
+    response, consent_key = await to_thread.run_sync(_session, _find_signed_in, key, discord_id)
     return _with_cookie(response, consent_key)
 
 
 # deny is also an answer. the client gets access_denied and can stop waiting, instead of just hanging there.
-def _decide(db, key: str, action: str, org: str, scopes: list[str], limits: dict, texts: dict[str, str]):
+def _answer_consent(db, key: str, action: str, org: str, scopes: list[str], limits: dict, texts: dict[str, str]):
     """The response to the consent form, and whether to keep the cookie."""
     row = oauth_requests.find_request(db, key, signed_in=True)
     if row is None:
-        return _message(f"This sign-in expired. {AGAIN}", 400), False
+        return _message_page(f"This sign-in expired. {AGAIN}", 400), False
     redirect_uri, state, discord_id = str(row.redirect_uri), oauth.optional_text(row.state), str(row.discord_id)
     if action != "approve":
         oauth_requests.deny(db, row)
@@ -446,11 +446,11 @@ async def consent(request: Request) -> Response:
     form = await request.form()
     key = str(form.get("consent") or "")
     if not key or request.cookies.get(COOKIE) != key:
-        return _message(f"This form did not come from this browser. {AGAIN}", 400)
+        return _message_page(f"This form did not come from this browser. {AGAIN}", 400)
     scopes = [str(scope) for scope in form.getlist("scope")]
     limits, texts = _limits_from_form(form)
     response, keep = await to_thread.run_sync(
-        _session, _decide, key, str(form.get("action") or ""), str(form.get("org") or ""), scopes, limits, texts
+        _session, _answer_consent, key, str(form.get("action") or ""), str(form.get("org") or ""), scopes, limits, texts
     )
     return response if keep else _with_cookie(response, None)
 

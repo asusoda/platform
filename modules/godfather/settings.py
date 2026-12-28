@@ -10,7 +10,7 @@ from modules.organizations.models import Organization
 CONFIG_KEY = "godfather"
 
 
-def _org(db, org_id: int) -> Organization:
+def _get_org(db, org_id: int) -> Organization:
     org = db.query(Organization).filter_by(id=org_id).first()
     if org is None:
         raise GodfatherError(f"No organization with id {org_id}", 404)
@@ -19,7 +19,7 @@ def _org(db, org_id: int) -> Organization:
 
 def godfather_settings(db, org_id: int, deployment_image: str) -> dict:
     """The org's default pod image, or None, and the deployment default it falls back to."""
-    saved = (cast(dict, _org(db, org_id).config) or {}).get(CONFIG_KEY) or {}
+    saved = (cast(dict, _get_org(db, org_id).config) or {}).get(CONFIG_KEY) or {}
     return {"pod_image": saved.get("pod_image"), "deployment_pod_image": deployment_image}
 
 
@@ -41,7 +41,7 @@ def update_godfather_settings(db, org_id: int, data: object, deployment_image: s
         raise GodfatherError("pod_image must be an image name of at most 200 characters, with no spaces")
     if value:
         checked_image(value)
-    org = _org(db, org_id)
+    org = _get_org(db, org_id)
     saved = dict(org.config or {})
     current = {key: setting for key, setting in (saved.get(CONFIG_KEY) or {}).items() if key != "pod_image"}
     saved[CONFIG_KEY] = current | ({"pod_image": value} if value else {})

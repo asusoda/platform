@@ -49,7 +49,7 @@ def call_tool(name):
             return jsonify({"error": error.message}), error.status
 
 
-def _document(body: dict | None):
+def _document_response(body: dict | None):
     if body is None:
         return jsonify({"error": "Not found"}), 404
     return jsonify(body), 200, {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600"}
@@ -66,11 +66,11 @@ def _on(path: str) -> bool:
 @well_known_blueprint.route("/oauth-protected-resource/<path:resource>", methods=["GET"])
 def protected_resource(resource):
     """Protected resource metadata (RFC 9728) of the MCP server."""
-    return _document(oauth_discovery.resource_metadata() if _on(request.path) else None)
+    return _document_response(oauth_discovery.resource_metadata() if _on(request.path) else None)
 
 
 @well_known_blueprint.route("/oauth-authorization-server", methods=["GET"])
 @well_known_blueprint.route("/oauth-authorization-server/<path:issuer>", methods=["GET"])
 def authorization_server(issuer=None):
     """Authorization server metadata (RFC 8414) of the MCP server."""
-    return _document(oauth_discovery.server_metadata() if _on(request.path) else None)
+    return _document_response(oauth_discovery.server_metadata() if _on(request.path) else None)

@@ -26,7 +26,7 @@ def _error(org_id: int) -> None:
     from modules.dashboard import errors
 
     group = {"kind": "KeyError", "message": LONG, "source": "api", "org": "ais", "route": "/api/points"}
-    errors._alert(group)
+    errors._send_alert(group)
 
 
 def _job_failed(org_id: int) -> None:
@@ -104,7 +104,7 @@ def _monitor(up: bool) -> Callable[[int], None]:
 def _asu_expired(org_id: int, monkeypatch) -> None:
     from modules.knowledge.submodules.asu_signin import service
 
-    monkeypatch.setattr(service, "_saved", lambda db, org: {"state": {}, "signed_in_by": "officer"})
+    monkeypatch.setattr(service, "_load_session", lambda db, org: {"state": {}, "signed_in_by": "officer"})
     monkeypatch.setattr(service, "_save", lambda db, org, value, actor: None)
     with db_connect.SessionLocal() as db:
         service._expire(db, org_id, "ais")

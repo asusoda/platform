@@ -88,7 +88,7 @@ def fetch_jwks(url: str) -> oauth_fetch.Fetched:
     return oauth_fetch.fetch_public(url, JWKS_MAX_BYTES)
 
 
-def _remote_keys(url: str, *, refresh: bool = False) -> list[tuple[dict, jwt.PyJWK]]:
+def _fetch_keys(url: str, *, refresh: bool = False) -> list[tuple[dict, jwt.PyJWK]]:
     """The keys at a jwks_uri, cached for the time its headers allow. refresh fetches again after a short wait.
 
     A failed fetch is kept for JWKS_REFETCH_SECONDS, so requests in that time fail at once.
@@ -136,13 +136,13 @@ def clear_cache() -> None:
         _jwks_cache.clear()
 
 
-def _keys(client: dict, *, refresh: bool = False) -> list[tuple[dict, jwt.PyJWK]]:
+def _client_keys(client: dict, *, refresh: bool = False) -> list[tuple[dict, jwt.PyJWK]]:
     if client.get("jwks_uri"):
-        return _remote_keys(str(client["jwks_uri"]), refresh=refresh)
+        return _fetch_keys(str(client["jwks_uri"]), refresh=refresh)
     return parse_keys(client.get("jwks"))
 
 
-def _candidates(keys: list[tuple[dict, jwt.PyJWK]], header: dict) -> list[jwt.PyJWK]:
+def _matching_keys(keys: list[tuple[dict, jwt.PyJWK]], header: dict) -> list[jwt.PyJWK]:
     """The keys that can check a JWT with this header: its kid if it has one, the key type of its alg, and the
     alg of the key if the key names one."""
     kid, alg = header.get("kid"), str(header.get("alg"))
@@ -154,7 +154,7 @@ def _candidates(keys: list[tuple[dict, jwt.PyJWK]], header: dict) -> list[jwt.Py
     ]
 
 
-def _audiences() -> list[str]:
+def _allowed_audiences() -> list[str]:
     public = oauth.public_url()
     return [public, f"{public}/token", f"{public}/revoke"]
 
@@ -171,11 +171,11 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
     if alg not in ALGORITHMS or (allowed and alg != allowed):
         raise InvalidAssertion(f"client_assertion alg {alg} is not allowed")
     try:
-        candidates = _candidates(_keys(client), header)
+        candidates = _matching_keys(_client_keys(client), header)
         if not candidates and header.get("kid"):
             # a key we dont know? maybe the client just changed its keys and our copy is old. so fetch once more
             # before we say no.
-            candidates = _candidates(_keys(client, refresh=True), header)
+            candidates = _matching_keys(_client_keys(client, refresh=True), header)
     except oauth.OAuthError as error:
         raise InvalidAssertion(f"The keys of the client cannot be read: {error}") from error
     claims: dict[str, Any] | None = None
@@ -185,7 +185,7 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
                 assertion,
                 key.key,
                 algorithms=[str(alg)],
-                audience=_audiences(),
+                audience=_allowed_audiences(),
                 issuer=client_id,
                 leeway=LEEWAY_SECONDS,
                 options={"require": ["exp", "iss", "sub", "aud", "jti"]},

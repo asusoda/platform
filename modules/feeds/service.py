@@ -78,7 +78,7 @@ def http_get(url: str) -> str:
     return response.text
 
 
-def _message(item: Item, kind: str, now: datetime.datetime) -> events.Message:
+def _item_to_message(item: Item, kind: str, now: datetime.datetime) -> events.Message:
     """The alert message for an item."""
     return events.Message(
         title=item.title,
@@ -94,17 +94,17 @@ def _secret_name(key: str) -> str:
     return SECRET_PREFIX + key
 
 
-def _destination(db, org_id: int, destination_id: int | None) -> Destination | None:
+def _find_destination(db, org_id: int, destination_id: int | None) -> Destination | None:
     if destination_id is None:
         return None
     return db.query(Destination).filter_by(organization_id=org_id, id=destination_id).first()
 
 
-def _target(db, feed: Feed) -> delivery.Target | None:
+def _feed_target(db, feed: Feed) -> delivery.Target | None:
     """Where the feed posts: its alert destination, else the older alert_webhook_<key> secret."""
     org_id = feed.organization_id
     if feed.destination_id is not None:
-        row = _destination(db, org_id, feed.destination_id)
+        row = _find_destination(db, org_id, feed.destination_id)
         return delivery.target_of(row) if row is not None and row.enabled else None
     url = secrets.get_secret(db, org_id, _secret_name(feed.key))
     return delivery.Target("discord", url, None, org_id) if url else None
@@ -134,7 +134,7 @@ def describe(db, feed: Feed) -> dict:
         "every_hours": feed.every_hours,
         "enabled": feed.enabled,
         "destination_id": feed.destination_id,
-        "webhook_set": _target(db, feed) is not None,
+        "webhook_set": _feed_target(db, feed) is not None,
         "seeded_at": feed.seeded_at.isoformat() if feed.seeded_at else None,
         "last_run_at": feed.last_run_at.isoformat() if feed.last_run_at else None,
         "last_error": feed.last_error,
@@ -215,7 +215,7 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
     destination_id = body.get("destination_id", feed.destination_id if feed else None)
     if "destination_id" in body and destination_id is not None:
         destination = (
-            _destination(db, org_id, destination_id)
+            _find_destination(db, org_id, destination_id)
             if isinstance(destination_id, int) and not isinstance(destination_id, bool)
             else None
         )
@@ -262,7 +262,7 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
     """
     started = time.monotonic()
     feed.last_run_at = utcnow()
-    target = _target(db, feed)
+    target = _feed_target(db, feed)
     if target is None:
         return _fail(db, feed, "No destination, the destination is off, or SECRETS_KEY is missing", started)
     try:
@@ -296,7 +296,7 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
             continue
         if seeding:
             continue
-        error = delivery.deliver(db, target, _message(item, feed.kind, utcnow()), "feed", feed.key)
+        error = delivery.deliver(db, target, _item_to_message(item, feed.kind, utcnow()), "feed", feed.key)
         if error:
             # Unposted items stay new and go out on the next run
             db.delete(row)

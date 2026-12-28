@@ -102,20 +102,20 @@ SEARCH_TARGET = re.compile(r"(?:^|[\s(])-?(?:repo|org|user|owner):", re.IGNORECA
 
 
 # same idea with paths: "../../other/repo" in a file path could end up in a github url and walk out of the repo.
-def _escapes(value: object) -> bool:
+def _leaves_repo(value: object) -> bool:
     """Whether a value, or a string inside it, has a path part that leaves the named repo."""
     if isinstance(value, str):
         return bool(PATH_ESCAPE.search(value))
     if isinstance(value, list):
-        return any(_escapes(item) for item in value)
+        return any(_leaves_repo(item) for item in value)
     if isinstance(value, dict):
-        return any(_escapes(item) for key, item in value.items() if key not in FREE_TEXT)
+        return any(_leaves_repo(item) for key, item in value.items() if key not in FREE_TEXT)
     return False
 
 
 # checking owner/repo is not enough, there are other ways out. so go over every argument and ask: could this one
 # point somewhere else?
-def _github_target_check(arguments: dict, patterns: list[str]) -> str | None:
+def _check_github_target(arguments: dict, patterns: list[str]) -> str | None:
     """Why a call with a repo limit could reach another repo through its other arguments, or None."""
     owners = {pattern.split("/", 1)[0] for pattern in patterns}
     for key, value in arguments.items():
@@ -125,7 +125,7 @@ def _github_target_check(arguments: dict, patterns: list[str]) -> str | None:
             if isinstance(value, str) and SEARCH_TARGET.search(value):
                 return "A search with a repo limit cannot name a repo, org, user or owner"
             continue
-        if key not in FREE_TEXT and _escapes(value):
+        if key not in FREE_TEXT and _leaves_repo(value):
             return f"{key} has a path part that leaves the repo"
     organization = arguments.get("organization")
     if isinstance(organization, str) and organization.lower() not in owners:
@@ -174,7 +174,7 @@ register(
         target=_github_target,
         target_limit="repos",
         guard=github_guard.check,
-        target_check=_github_target_check,
+        target_check=_check_github_target,
     )
 )
 

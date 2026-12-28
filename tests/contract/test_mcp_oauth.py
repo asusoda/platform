@@ -1470,7 +1470,7 @@ def test_a_failed_key_fetch_is_not_tried_again_at_once(monkeypatch, client_key):
     url = "https://agent.example/oauth/jwks.json"
     for _ in range(3):
         with pytest.raises(oauth.OAuthError):
-            client_auth._remote_keys(url)
+            client_auth._fetch_keys(url)
     assert fetches == [url]
 
 
@@ -1485,7 +1485,7 @@ def test_the_key_cache_stays_bounded(monkeypatch, client_key):
         client_auth, "fetch_jwks", lambda url: oauth_fetch.Fetched(200, {}, json.dumps({"keys": [public]}).encode())
     )
     for n in range(10):
-        client_auth._remote_keys(f"https://agent.example/jwks/{n}.json")
+        client_auth._fetch_keys(f"https://agent.example/jwks/{n}.json")
     assert len(client_auth._jwks_cache) == 3
     # The newest entries stay
     assert "https://agent.example/jwks/9.json" in client_auth._jwks_cache
