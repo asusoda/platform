@@ -7,6 +7,8 @@ when the policy turns the shell on, and only as the policy's unprivileged user. 
 with its command line.
 """
 
+from contextlib import contextmanager
+
 from core import audit
 from core.errors import ServiceError
 from core.hosting import HostingError
@@ -14,6 +16,7 @@ from core.hosting import server as runner
 from core.tools import ToolError, object_schema, tool
 from modules.auth import scopes
 
+from . import server_services as services
 from . import service
 
 scopes.declare("server:read", "Read the server's health, services and logs (superadmins only)")
@@ -21,7 +24,7 @@ scopes.declare(
     "server:manage", "Start, stop and restart server services and run the runner's named commands (superadmins only)"
 )
 
-NAME = {"type": "string", "minLength": 1, "maxLength": service.MAX_SERVICE_NAME}
+NAME = {"type": "string", "minLength": 1, "maxLength": services.MAX_SERVICE_NAME}
 
 
 def _require_superadmin(caller) -> None:
@@ -29,9 +32,11 @@ def _require_superadmin(caller) -> None:
         raise ToolError("Only a token made by a superadmin can use the server tools", 403)
 
 
-def _run(func):
+@contextmanager
+def _tool_errors():
+    """An error of the service or of the runner becomes a ToolError with the same message and status."""
     try:
-        return func()
+        yield
     except ServiceError as error:
         raise ToolError(error.message, error.status) from error
     except HostingError as error:
@@ -55,7 +60,7 @@ def server_status(db, org, caller):
 )
 def server_services(db, org, caller):
     _require_superadmin(caller)
-    return service.server_services(db)
+    return services.list_services(db)
 
 
 @tool(
@@ -68,7 +73,8 @@ def server_services(db, org, caller):
 )
 def server_logs(db, org, caller, name: str, lines: int = 200):
     _require_superadmin(caller)
-    return _run(lambda: service.service_logs(db, name, lines))
+    with _tool_errors():
+        return services.read_logs(name, lines)
 
 
 @tool(
@@ -76,12 +82,14 @@ def server_logs(db, org, caller, name: str, lines: int = 200):
     description="Start, stop or restart a service that the runner's policy lists.",
     scope="server:manage",
     input_schema=object_schema(
-        {"name": NAME, "action": {"type": "string", "enum": list(service.SERVICE_ACTIONS)}}, required=["name", "action"]
+        {"name": NAME, "action": {"type": "string", "enum": list(services.SERVICE_ACTIONS)}},
+        required=["name", "action"],
     ),
 )
 def server_control(db, org, caller, name: str, action: str):
     _require_superadmin(caller)
-    return _run(lambda: service.service_action(db, name, action, caller.actor))
+    with _tool_errors():
+        return services.control(name, action, caller.actor)
 
 
 @tool(
@@ -91,7 +99,8 @@ def server_control(db, org, caller, name: str, action: str):
 )
 def server_commands(db, org, caller):
     _require_superadmin(caller)
-    return _run(lambda: {"commands": runner.host_commands()})
+    with _tool_errors():
+        return {"commands": runner.host_commands()}
 
 
 @tool(
@@ -104,7 +113,8 @@ def server_commands(db, org, caller):
 )
 def server_run(db, org, caller, name: str):
     _require_superadmin(caller)
-    return _run(lambda: runner.host_command(name))
+    with _tool_errors():
+        return runner.host_command(name)
 
 
 @tool(
@@ -118,7 +128,8 @@ def server_run(db, org, caller, name: str):
 )
 def server_shell(db, org, caller, command: str):
     _require_superadmin(caller)
-    result = _run(lambda: runner.host_shell(command, caller.actor))
+    with _tool_errors():
+        result = runner.host_shell(command, caller.actor)
     audit.record(
         "server.shell",
         source="mcp",

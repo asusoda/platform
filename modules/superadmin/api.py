@@ -1,4 +1,5 @@
-"""Superadmin routes under /api/superadmin. Each route reads the request and calls service.py or another module."""
+"""Superadmin routes under /api/superadmin. Each route reads the request and calls service.py,
+server_services.py or another module."""
 
 from flask import Blueprint, jsonify, request
 
@@ -14,7 +15,7 @@ from modules.auth.decorators import header_token_refusal, superadmin_required
 from modules.auth.routes import respond
 from modules.auth.tokens import token_manager
 
-from . import service
+from . import server_services, service
 
 logger = get_logger(__name__)
 
@@ -72,14 +73,14 @@ def get_dashboard():
 @superadmin_required
 def get_orgs():
     """Every org with its members, modules on, limits near, open errors and last activity. Needs no bot."""
-    return _run(lambda db: {"orgs": service.org_list(db)})
+    return _run(lambda db: {"orgs": service.list_orgs(db)})
 
 
 @superadmin_blueprint.route("/guild_roles/<guild_id>", methods=["GET"])
 @superadmin_required
 def get_guild_roles(guild_id):
     """The guild's roles, highest first, without @everyone and integration roles."""
-    return _run(lambda db: {"roles": service.roles_of_guild(discord_directory(), guild_id)})
+    return _run(lambda db: {"roles": service.list_guild_roles(discord_directory(), guild_id)})
 
 
 @superadmin_blueprint.route("/update_officer_role/<int:org_id>", methods=["PUT"])
@@ -94,7 +95,7 @@ def update_officer_role(org_id):
 def add_organization(guild_id):
     """Add an org for a guild the bot is in, with default settings. 409 when the prefix or the guild is taken."""
     try:
-        guild = service.find_guild(discord_directory(), guild_id)
+        guild = service.get_guild(discord_directory(), guild_id)
     except ServiceError as error:
         return jsonify({"error": error.message}), error.status
     return _run(lambda db: {"message": f"Organization {service.add_organization(db, guild).name} added successfully!"})
@@ -167,7 +168,7 @@ def get_server():
 @superadmin_required
 def get_server_services():
     """Each container and host process on the server, from the host agent, with its owner."""
-    return _run(service.server_services)
+    return _run(server_services.list_services)
 
 
 @superadmin_blueprint.route("/server/services/<string:name>", methods=["PUT"])
@@ -176,7 +177,7 @@ def put_server_service(name):
     """Set who owns a service. Body: {"owner": "org", "organization_id": 1}, or {"owner": null} for the labels."""
     body = raw_json_body()
     actor = actor_name("superadmin")
-    return _run(lambda db: service.set_service_owner(db, name, body, actor))
+    return _run(lambda db: server_services.set_owner(db, name, body, actor))
 
 
 @superadmin_blueprint.route("/server/services/<string:name>/action", methods=["POST"])
@@ -185,14 +186,14 @@ def server_service_action(name):
     """Start, stop or restart a service on the server, if the runner's policy lists it. Body: {"action": "restart"}."""
     action = json_body().get("action")
     actor = actor_name("superadmin")
-    return _run(lambda db: service.service_action(db, name, action, actor))
+    return _run(lambda db: server_services.control(name, action, actor))
 
 
 @superadmin_blueprint.route("/server/services/<string:name>/logs", methods=["GET"])
 @superadmin_required
 def server_service_logs(name):
     lines = request.args.get("lines", 200, type=int)
-    return _run(lambda db: service.service_logs(db, name, lines))
+    return _run(lambda db: server_services.read_logs(name, lines))
 
 
 @superadmin_blueprint.route("/limits", methods=["GET"])
@@ -206,7 +207,7 @@ def get_limits():
 @superadmin_required
 def get_org_limits(org_id):
     """One org's limits, use and overrides."""
-    return _run(lambda db: service.org_limits(db, service.find_org(db, org_id)))
+    return _run(lambda db: service.org_limits(db, service.get_org(db, org_id)))
 
 
 @superadmin_blueprint.route("/limits/<int:org_id>", methods=["PUT"])
@@ -218,7 +219,7 @@ def put_org_limits(org_id):
     """
     changes = json_body().get("limits")
     actor = actor_name("superadmin")
-    return _run(lambda db: service.set_org_limits(db, service.find_org(db, org_id), changes, actor))
+    return _run(lambda db: service.set_org_limits(db, service.get_org(db, org_id), changes, actor))
 
 
 @superadmin_blueprint.route("/submodules", methods=["GET"])

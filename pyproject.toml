@@ -279,6 +279,7 @@ source_modules = [
     "modules.organizations.config",
     "modules.organizations.credentials",
     "modules.points.submodules.checkins.csv_import",
+    "modules.superadmin.server_services",
     "hosting.app_mcp",
     "hosting.shared",
     "hosting.templates",

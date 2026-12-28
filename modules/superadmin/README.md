@@ -9,7 +9,8 @@ Routes for the deployment's superadmins (`SYS_ADMIN` Discord ids), behind the da
 | `api.py` | Thin routes that read the request and call `service.py` or the module that owns the data: `/check`, `/dashboard`, `/orgs`, `/guild_roles/<guild_id>`, `/add_org/<guild_id>`, `/remove_org/<org_id>`, `/update_officer_role/<org_id>`, `/audit`, `/publishers`, `/errors`, `/server`, `/server/services`, `/server/services/<name>` (PUT), `/limits`, `/limits/<org_id>` (GET, PUT), `/shared-apps` and `/shared-apps/<name>` (GET, PUT, DELETE), `/shared-apps/<name>/deploy`, `/rollback`, `/pod`, `/secrets` (PUT), `/action`, `/logs`; `/server/services/<name>/action` and `/logs` |
 | `models.py` | `ServiceOwner`: the owner the superadmin set for a service |
 | `tools.py` | The `server.*` tools for superadmins: status, services, logs, control, the runner's named commands, and the opt-in shell |
-| `service.py` | The superadmin check, the dashboard (`dashboard()`: servers with no org, every org, an officer's orgs), server lookup and roles (`find_guild`, `roles_of_guild`), `set_officer_role()`, `change_errors()`, `add_organization()` (a new org through `organizations.service.create_organization`), `org_list()` (every org with its members, modules on, limits near, open errors and last audit time), `server()` (the server's health, the bot and the job queue), `server_services()` and `set_service_owner()` (the host agent's services and their owners) and each org's limits (`all_limits`, `org_limits`, `set_org_limits`) |
+| `service.py` | The superadmin check, the dashboard (`dashboard()`: servers with no org, every org, an officer's orgs), server lookup and roles (`get_guild`, `list_guild_roles`), `set_officer_role()`, `change_errors()`, `add_organization()` (a new org through `organizations.service.create_organization`), `list_orgs()` (every org with its members, modules on, limits near, open errors and last audit time), `delete_organization()`, `server()` (the server's health, the bot and the job queue) and each org's limits (`all_limits`, `org_limits`, `set_org_limits`) |
+| `server_services.py` | The host agent's services: `list_services()`, `set_owner()`, `control()` (start, stop, restart) and `read_logs()` |
 
 ## Surface
 
@@ -22,7 +23,7 @@ Routes for the deployment's superadmins (`SYS_ADMIN` Discord ids), behind the da
 
 ```mermaid
 flowchart LR
-  admin[dashboard /admin] --> dec[superadmin_required: SYS_ADMIN] --> route[api.py thin route] --> svc[service.py or owner module]
+  admin[dashboard /admin] --> dec[superadmin_required: SYS_ADMIN] --> route[api.py thin route] --> svc[service.py, server_services.py or owner module]
   svc --> orgs[(organizations)] & host[host agent: health, services] & limits[org limits]
 ```
 
