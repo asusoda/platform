@@ -12,7 +12,7 @@ TOKEN = "secret_notion_token_123"
 @pytest.fixture
 def soda_id(client, officer_headers):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def test_saved_secret_is_encrypted_and_never_returned(client, officer_headers, s
     listing = client.get(f"/api/organizations/{soda_id}/secrets", headers=officer_headers)
     assert listing.status_code == 200
     assert TOKEN not in listing.get_data(as_text=True)
-    [entry] = [s for s in listing.get_json()["secrets"] if s["name"] == "notion_api_key"]
+    [entry] = [secret for secret in listing.get_json()["secrets"] if secret["name"] == "notion_api_key"]
     assert entry["set"] is True
 
     from core import secrets

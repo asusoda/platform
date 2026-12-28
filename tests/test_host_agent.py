@@ -44,7 +44,10 @@ def test_size_reads_podman_sizes():
 def test_containers_with_owner_labels_caps_and_domains(monkeypatch):
     outputs = {"ps": json.dumps(PS), "stats": json.dumps(STATS)}
     monkeypatch.setattr(agent, "_run", lambda *args: outputs[args[1]])
-    found = {c["name"]: c for c in agent.containers("/srv/platform", 8_327_000_000, {8081: ["vault.example.org"]})}
+    found = {
+        container["name"]: container
+        for container in agent.containers("/srv/platform", 8_327_000_000, {8081: ["vault.example.org"]})
+    }
     assert found["soda-mcp"]["platform"] is True and found["soda-mcp"]["memory_limit"] == 805_300_000
     assert found["soda-mcp"]["cpu_percent"] == 0.81
     # The host's memory is no cap
@@ -82,7 +85,7 @@ def test_write_does_not_follow_a_planted_symlink(tmp_path):
     assert not (data / "host.json").is_symlink()
     assert json.loads((data / "host.json").read_text()) == {"version": 1}
     assert (data / "host.json").stat().st_mode & 0o777 == 0o644
-    assert sorted(p.name for p in data.iterdir()) == ["host.json", "host.tmp"]
+    assert sorted(path.name for path in data.iterdir()) == ["host.json", "host.tmp"]
 
 
 def test_write_skips_a_directory_at_the_path(tmp_path):
@@ -90,7 +93,7 @@ def test_write_skips_a_directory_at_the_path(tmp_path):
     (data / "host.json").mkdir(parents=True)
     agent.write(data / "host.json", {"version": 1})
     assert (data / "host.json").is_dir()
-    assert [p.name for p in data.iterdir()] == ["host.json"]
+    assert [path.name for path in data.iterdir()] == ["host.json"]
 
 
 def test_old_temporary_files_are_removed_and_links_not_followed(tmp_path):

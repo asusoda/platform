@@ -62,7 +62,7 @@ class FakeBot:
         return [{"id": "1001", "name": "SoDA", "icon_url": None}, {"id": "1003", "name": "New Club", "icon_url": None}]
 
     def get_guild(self, guild_id):
-        return next((g for g in self.list_guilds() if g["id"] == str(guild_id)), None)
+        return next((guild for guild in self.list_guilds() if guild["id"] == str(guild_id)), None)
 
     def get_guild_roles(self, guild_id):
         return [
@@ -198,8 +198,8 @@ def run_queued_jobs(concurrency: int = 1) -> None:
             install_signal_handlers=False,
             listen_notify=False,
         )
-        with db_connect.engine.connect() as conn:
-            if not conn.execute(due).scalar():
+        with db_connect.engine.connect() as connection:
+            if not connection.execute(due).scalar():
                 return
     raise AssertionError("Jobs are still queued after 20 worker runs")
 
@@ -209,8 +209,8 @@ def clear_queue() -> None:
 
     from core.db import db_connect
 
-    with db_connect.engine.begin() as conn:
-        conn.execute(text("DELETE FROM procrastinate_jobs"))
+    with db_connect.engine.begin() as connection:
+        connection.execute(text("DELETE FROM procrastinate_jobs"))
 
 
 @pytest.fixture
@@ -295,14 +295,14 @@ def discord_problems(payload: dict) -> list[str]:
         fields = embed.get("fields", [])
         texts = [embed[key] for key in ("title", "description") if key in embed]
         texts += [embed["footer"]["text"]] if "footer" in embed else []
-        texts += [f["name"] for f in fields] + [f["value"] for f in fields]
+        texts += [field["name"] for field in fields] + [field["value"] for field in fields]
         if any(value == "" for value in texts) or embed.get("url") == "":
             problems.append("empty string")
         limits = [("title", 256), ("description", 4096)]
         problems += [key for key, most in limits if len(embed.get(key, "")) > most]
-        if len(fields) > 25 or any(len(f["name"]) > 256 or len(f["value"]) > 1024 for f in fields):
+        if len(fields) > 25 or any(len(field["name"]) > 256 or len(field["value"]) > 1024 for field in fields):
             problems.append("fields")
-        if len(embed.get("footer", {}).get("text", "")) > 2048 or sum(len(t) for t in texts) > 6000:
+        if len(embed.get("footer", {}).get("text", "")) > 2048 or sum(len(text) for text in texts) > 6000:
             problems.append("size")
         if "timestamp" in embed:
             try:
@@ -402,7 +402,7 @@ def clean_submodules(app):
     from modules.organizations.models import Organization
 
     db = db_connect.SessionLocal()
-    shared = [s.id for s in db.query(KnowledgeSource.id).filter(KnowledgeSource.submodule_id.isnot(None))]
+    shared = [id.id for id in db.query(KnowledgeSource.id).filter(KnowledgeSource.submodule_id.isnot(None))]
     if shared:
         db.query(KnowledgeChunk).filter(KnowledgeChunk.source_id.in_(shared)).delete(synchronize_session=False)
         db.query(KnowledgeVersion).filter(KnowledgeVersion.source_id.in_(shared)).delete(synchronize_session=False)

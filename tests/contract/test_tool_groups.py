@@ -10,7 +10,7 @@ BASE = "/api/dashboard/soda/tool-groups"
 @pytest.fixture
 def token_for(client, officer_headers, restore_soda_config):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    soda_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    soda_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
 
     def issue(*scopes):
         body = {"name": "groups-agent", "kind": "agent", "scopes": list(scopes)}
@@ -30,7 +30,7 @@ def _allow(client, officer_headers, groups):
 def test_the_listing_names_every_group_with_its_layer(client, officer_headers, restore_soda_config):
     body = client.get(BASE, headers=officer_headers).get_json()
     assert body["allowed"] is None
-    groups = {g["key"]: g for g in body["groups"]}
+    groups = {group["key"]: group for group in body["groups"]}
     assert groups["org"]["layer"] == "base" and groups["org"]["tools"] > 0
     assert groups["points"]["layer"] == "module"
     assert groups["github"] == {"key": "github", "layer": "service", "tools": None}
@@ -42,21 +42,21 @@ def test_a_group_the_org_does_not_allow_is_hidden_and_404(client, officer_header
 
     assert _allow(client, officer_headers, ["org"])["allowed"] == ["org"]
     names = every_name(client, headers)
-    assert "org.info" in names and not any(n.startswith("points.") for n in names)
+    assert "org.info" in names and not any(name.startswith("points.") for name in names)
     assert client.post("/api/tools/points.leaderboard", json={}, headers=headers).status_code == 404
     through_gateway = client.post(
         "/api/tools/modules.call", json={"tool": "points.leaderboard", "arguments": {}}, headers=headers
     )
     assert through_gateway.status_code == 404
     modules = client.post("/api/tools/modules.list", json={}, headers=headers).get_json()["result"]["modules"]
-    assert "points" not in {m["name"] for m in modules}
+    assert "points" not in {module["name"] for module in modules}
 
     batch = client.post(
         "/api/tools/batch",
         json={"calls": [{"tool": "org.info"}, {"tool": "points.leaderboard"}]},
         headers=headers,
     ).get_json()["result"]["results"]
-    assert [r["status"] for r in batch] == [200, 404]
+    assert [result["status"] for result in batch] == [200, 404]
 
     _allow(client, officer_headers, None)
     assert client.post("/api/tools/points.leaderboard", json={}, headers=headers).status_code == 200
@@ -118,7 +118,7 @@ def test_a_rate_class_limit_returns_429(client, token_for, monkeypatch, clear_to
 
 def test_mcp_annotations_follow_the_row(client, token_for):
     headers = token_for("secrets:manage")
-    listed = {t["name"]: t for t in client.get("/api/tools", headers=headers).get_json()["tools"]}
+    listed = {tool["name"]: tool for tool in client.get("/api/tools", headers=headers).get_json()["tools"]}
     assert listed["access.secrets"]["read_only"] is True
     assert listed["access.set_secret"]["read_only"] is False and listed["access.set_secret"]["confirm"] is True
     assert listed["access.secrets"]["group"] == "access" and listed["access.secrets"]["rate"] == "normal"

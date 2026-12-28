@@ -9,7 +9,7 @@ from flask import Flask, g, jsonify
 @pytest.fixture
 def soda_id(client, officer_headers):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 def _issue(client, headers, org_id, **body):
@@ -30,7 +30,7 @@ def test_issue_list_whoami_revoke(client, officer_headers, soda_id):
 
     listing = client.get(f"/api/organizations/{soda_id}/tokens", headers=officer_headers).get_json()
     assert token not in str(listing)
-    assert any(t["id"] == body["id"] for t in listing["tokens"])
+    assert any(token["id"] == body["id"] for token in listing["tokens"])
     assert "calendar:read" in listing["scopes"]
 
     whoami = client.get("/api/auth/machine/whoami", headers=_bearer(token))
@@ -44,11 +44,11 @@ def test_issue_list_whoami_revoke(client, officer_headers, soda_id):
 
 def test_the_list_groups_scopes_and_has_presets(client, officer_headers, soda_id):
     listing = client.get(f"/api/organizations/{soda_id}/tokens", headers=officer_headers).get_json()
-    owned = {s for i in listing["integrations"] for s in i["scopes"]}
-    grouped = [s for group in listing["groups"] for s in group["scopes"]]
+    owned = {scope for i in listing["integrations"] for scope in i["scopes"]}
+    grouped = [scope for group in listing["groups"] for scope in group["scopes"]]
     assert sorted(grouped) == sorted(set(listing["scopes"]) - owned)
-    assert listing["groups"][0]["title"] == "Org" and "Other" not in [g["title"] for g in listing["groups"]]
-    presets = {p["key"]: set(p["scopes"]) for p in listing["presets"]}
+    assert listing["groups"][0]["title"] == "Org" and "Other" not in [group["title"] for group in listing["groups"]]
+    presets = {preset["key"]: set(preset["scopes"]) for preset in listing["presets"]}
     assert set(presets) == {"read", "write", "all"}
     assert "tokens:manage" in listing["admin"]
     assert not presets["write"] & set(listing["admin"])
@@ -61,7 +61,7 @@ def test_only_the_hash_is_stored(client, officer_headers, soda_id):
     token = _issue(client, officer_headers, soda_id).get_json()["token"]
     with db_connect.SessionLocal() as db:
         rows = db.query(MachineToken).all()
-        assert all(token not in (r.token_hash, r.display) for r in rows)
+        assert all(token not in (row.token_hash, row.display) for row in rows)
 
 
 @pytest.mark.parametrize(

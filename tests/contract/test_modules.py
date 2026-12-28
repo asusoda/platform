@@ -9,7 +9,7 @@ from tests.contract.tool_names import every_name
 
 def _soda_id(client, officer_headers):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def test_modules_are_on_by_default(client, officer_headers, soda_id):
     response = client.get(f"/api/organizations/{soda_id}/modules", headers=officer_headers)
     assert response.status_code == 200
     rows = response.get_json()["modules"]
-    assert {m["name"]: m["enabled"] for m in rows} == {
+    assert {module["name"]: module["enabled"] for module in rows} == {
         "points": True,
         "calendar": True,
         "godfather": True,
@@ -41,9 +41,9 @@ def test_modules_are_on_by_default(client, officer_headers, soda_id):
         "feeds.jobs": True,
         "feeds.hackathons": True,
     }
-    store = next(m for m in rows if m["name"] == "points.store")
+    store = next(module for module in rows if module["name"] == "points.store")
     assert store["parent"] == "points" and store["shared"] is False
-    asu = next(m for m in rows if m["name"] == "knowledge.asu")
+    asu = next(module for module in rows if module["name"] == "knowledge.asu")
     assert asu["parent"] == "knowledge" and asu["shared"] is True
 
 
@@ -62,11 +62,11 @@ def test_turned_off_module_returns_404(client, officer_headers, soda_id):
 def test_a_sub_module_is_off_while_its_module_is_off(client, officer_headers, soda_id):
     switch = f"/api/organizations/{soda_id}/modules"
     response = client.put(switch, json={"modules": {"points": False}}, headers=officer_headers)
-    states = {m["name"]: m["enabled"] for m in response.get_json()["modules"]}
+    states = {module["name"]: module["enabled"] for module in response.get_json()["modules"]}
     assert states["points.store"] is False and states["points.leaderboard"] is False
     assert client.get("/api/storefront/soda/products").status_code == 404
     response = client.put(switch, json={"modules": {"points": True}}, headers=officer_headers)
-    states = {m["name"]: m["enabled"] for m in response.get_json()["modules"]}
+    states = {module["name"]: module["enabled"] for module in response.get_json()["modules"]}
     assert states["points.store"] is True
     assert client.get("/api/storefront/soda/products").status_code == 200
 
@@ -94,7 +94,7 @@ def test_a_legacy_key_sets_the_new_key(client, officer_headers, soda_id, legacy,
         f"/api/organizations/{soda_id}/modules", json={"modules": {legacy: False}}, headers=officer_headers
     )
     assert response.status_code == 200
-    states = {m["name"]: m["enabled"] for m in response.get_json()["modules"]}
+    states = {module["name"]: module["enabled"] for module in response.get_json()["modules"]}
     assert legacy not in states and states[key] is False
     with db_connect.SessionLocal() as db:
         org = db.get(Organization, soda_id)
@@ -132,7 +132,7 @@ def test_settings_update_keeps_module_switches(client, officer_headers, soda_id)
     client.put(f"/api/organizations/{soda_id}/modules", json={"modules": {"calendar": False}}, headers=officer_headers)
     client.put(f"/api/organizations/{soda_id}/settings", json={"config": {"theme": "dark"}}, headers=officer_headers)
     modules = client.get(f"/api/organizations/{soda_id}/modules", headers=officer_headers).get_json()["modules"]
-    assert {m["name"]: m["enabled"] for m in modules}["calendar"] is False
+    assert {module["name"]: module["enabled"] for module in modules}["calendar"] is False
 
 
 @pytest.mark.parametrize(
@@ -156,22 +156,22 @@ def test_module_catalog_lists_every_module_but_core(client, officer_headers, sod
     assert response.status_code == 200
     body = response.get_json()
     assert CORE not in body["categories"]
-    found = {m["name"]: m for m in body["modules"]}
+    found = {module["name"]: module for module in body["modules"]}
     listed = {name for category, names in CATEGORIES.items() if category != CORE for name in names}
     assert set(found) == listed
     assert set(CATALOG) - set(CATEGORIES[CORE]) <= listed
     assert found["feeds"]["enabled"] is False and found["feeds"]["switchable"] is True
     assert found["points"]["enabled"] is True
-    assert [s["key"] for s in found["points"]["submodules"]] == [
+    assert [submodule["key"] for submodule in found["points"]["submodules"]] == [
         "points.leaderboard",
         "points.checkins",
         "points.store",
     ]
-    assert all(s["enabled"] for s in found["points"]["submodules"])
+    assert all(submodule["enabled"] for submodule in found["points"]["submodules"])
     assert found["knowledge"]["switchable"] is True and found["knowledge"]["enabled"] is True
-    assert [p["name"] for p in found["knowledge"]["shared_content"]] == ["asu"]
-    assert [p["key"] for p in found["feeds"]["shared_content"]] == ["feeds.jobs", "feeds.hackathons"]
-    assert [s["key"] for s in found["knowledge"]["submodules"]] == [
+    assert [content["name"] for content in found["knowledge"]["shared_content"]] == ["asu"]
+    assert [content["key"] for content in found["feeds"]["shared_content"]] == ["feeds.jobs", "feeds.hackathons"]
+    assert [submodule["key"] for submodule in found["knowledge"]["submodules"]] == [
         "knowledge.asu",
         "knowledge.web",
         "knowledge.asu_signin",

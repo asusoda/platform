@@ -60,7 +60,7 @@ class FakeSession:
 def orgs(client, officer_headers, monkeypatch):
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     listed = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return {o["prefix"]: o["id"] for o in listed}
+    return {org["prefix"]: org["id"] for org in listed}
 
 
 def _save(client, officer_headers, key, fields):

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Copied from their source with a LICENSE file, so not edited here
 THIRD_PARTY = tuple(
-    f"{p.parent.relative_to(ROOT).as_posix()}/" for p in sorted((ROOT / ".agents" / "skills").glob("*/LICENSE"))
+    f"{path.parent.relative_to(ROOT).as_posix()}/" for path in sorted((ROOT / ".agents" / "skills").glob("*/LICENSE"))
 )
 SKIPPED = ("tests/contract/asu_fixtures/", *THIRD_PARTY)
 
@@ -59,11 +59,13 @@ def _git_files(*patterns: str) -> list[str]:
     result = subprocess.run(
         ["git", "ls-files", "--", *patterns], cwd=ROOT, capture_output=True, text=True, check=True, timeout=60
     )
-    return sorted(f for f in result.stdout.splitlines() if not f.startswith(SKIPPED) and (ROOT / f).is_file())
+    return sorted(
+        name for name in result.stdout.splitlines() if not name.startswith(SKIPPED) and (ROOT / name).is_file()
+    )
 
 
 DOCS = _git_files("*.md", "*.mdx")
-MARKDOWN = [f for f in DOCS if f.endswith(".md")]
+MARKDOWN = [doc for doc in DOCS if doc.endswith(".md")]
 
 
 @cache
@@ -71,18 +73,18 @@ def _lines(file: str) -> list[tuple[int, str, str | None]]:
     """Each line of a doc with its number and the language of its fenced block, or None outside one."""
     out = []
     fence, lang = None, None
-    for n, line in enumerate((ROOT / file).read_text().splitlines(), 1):
+    for number, line in enumerate((ROOT / file).read_text().splitlines(), 1):
         opener = FENCE.match(line)
         if fence:
             if opener and opener.group(1).startswith(fence) and not line.strip()[len(fence) :].strip():
                 fence = None
-            out.append((n, line, lang))
+            out.append((number, line, lang))
             continue
         if opener:
             fence, lang = opener.group(1), line.strip()[len(opener.group(1)) :].strip()
-            out.append((n, line, lang))
+            out.append((number, line, lang))
             continue
-        out.append((n, line, None))
+        out.append((number, line, None))
     return out
 
 
@@ -99,21 +101,21 @@ def _without_comments(line: str) -> str:
 
 def _prose(file: str):
     """The lines outside fenced code, with code spans and HTML comments removed."""
-    for n, line, lang in _lines(file):
+    for number, line, lang in _lines(file):
         if lang is None:
-            yield n, CODE_SPAN.sub("", _without_comments(line))
+            yield number, CODE_SPAN.sub("", _without_comments(line))
 
 
 def _code(file: str):
     """The code spans of a doc, and its fenced lines outside diagrams with shell comments removed."""
-    for n, line, lang in _lines(file):
+    for number, line, lang in _lines(file):
         if lang == "mermaid":
             continue
         if lang is not None:
-            yield n, re.sub(r"(^|\s)#.*", "", line)
+            yield number, re.sub(r"(^|\s)#.*", "", line)
         else:
             for match in CODE_SPAN.finditer(line):
-                yield n, match.group(2)
+                yield number, match.group(2)
 
 
 def _slug(heading: str) -> str:
@@ -198,42 +200,42 @@ def _redirects() -> dict[str, str]:
 def test_links_resolve(file):
     """Each relative link names a file, and each anchor a heading of that file."""
     problems = []
-    for n, line in _prose_with_links(file):
+    for number, line in _prose_with_links(file):
         for target in LINK.findall(line):
             if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I):
                 continue
             if file.endswith(".mdx"):
                 route = target.split("#")[0].rstrip("/")
                 if route.startswith("/docs") and route not in _site_routes():
-                    problems.append(f"{file}:{n}: {target} is not a page of the site")
+                    problems.append(f"{file}:{number}: {target} is not a page of the site")
                 continue
             if target.startswith("/"):
-                problems.append(f"{file}:{n}: {target} is an absolute link; use a relative path")
+                problems.append(f"{file}:{number}: {target} is an absolute link; use a relative path")
                 continue
             rel, _, anchor = target.partition("#")
             dest = (ROOT / file).parent / rel if rel else ROOT / file
             if not dest.exists():
-                problems.append(f"{file}:{n}: {target} does not exist")
+                problems.append(f"{file}:{number}: {target} does not exist")
                 continue
             if anchor and dest.suffix == ".md":
                 dest_file = dest.resolve().relative_to(ROOT).as_posix()
                 if anchor not in _anchors(dest_file):
-                    problems.append(f"{file}:{n}: {dest_file} has no heading for #{anchor}")
+                    problems.append(f"{file}:{number}: {dest_file} has no heading for #{anchor}")
     assert not problems, "\n".join(problems)
 
 
 def _prose_with_links(file: str):
     """The lines outside fenced code, with code spans removed but link targets kept."""
-    for n, line, lang in _lines(file):
+    for number, line, lang in _lines(file):
         if lang is None:
-            yield n, CODE_SPAN.sub("code", _without_comments(line))
+            yield number, CODE_SPAN.sub("code", _without_comments(line))
 
 
 @pytest.mark.parametrize("file", DOCS)
 def test_backticked_paths_exist(file):
     """Each repo path in a code span names a file or folder. Paths with a placeholder are skipped."""
     problems = []
-    for n, line, lang in _lines(file):
+    for number, line, lang in _lines(file):
         if lang is not None:
             continue
         for match in CODE_SPAN.finditer(line):
@@ -242,7 +244,7 @@ def test_backticked_paths_exist(file):
                 continue
             path = re.split(r"[#:]", span)[0].rstrip(".,")
             if not (ROOT / path).exists():
-                problems.append(f"{file}:{n}: `{span}` does not exist")
+                problems.append(f"{file}:{number}: `{span}` does not exist")
     assert not problems, "\n".join(problems)
 
 
@@ -251,39 +253,39 @@ def test_make_and_flask_commands_exist(file):
     """Each make target is in the Makefile, and each flask command, switch and job is real."""
     problems = []
     commands = _flask_commands()
-    for n, code in _code(file):
+    for number, code in _code(file):
         for group in MAKE.findall(code):
             for target in re.split(r"\s*\|\s*", group):
                 if target not in _make_targets():
-                    problems.append(f"{file}:{n}: make {target} is not a target in the Makefile")
+                    problems.append(f"{file}:{number}: make {target} is not a target in the Makefile")
         for groups, command, rest in FLASK.findall(code):
             for group in groups.split("|"):
                 if group in FLASK_BUILTINS:
                     continue
                 if group not in commands:
-                    problems.append(f"{file}:{n}: flask --app main {group} is not a group in modules/cli.py")
+                    problems.append(f"{file}:{number}: flask --app main {group} is not a group in modules/cli.py")
                 elif command and command not in commands[group]:
-                    problems.append(f"{file}:{n}: flask --app main {group} {command} is not in modules/cli.py")
+                    problems.append(f"{file}:{number}: flask --app main {group} {command} is not in modules/cli.py")
             for switches in re.findall(r"--(?:on|off)[ =]+([\w.,]+)", rest):
                 for key in switches.split(","):
                     if key not in _switch_keys():
-                        problems.append(f"{file}:{n}: {key} is not a module or sub-module switch")
+                        problems.append(f"{file}:{number}: {key} is not a module or sub-module switch")
             if command == "run":
                 job = rest.split()[0] if rest.split() else ""
                 if job and not PLACEHOLDER.search(job) and job not in _job_names():
-                    problems.append(f"{file}:{n}: {job} is not a registered job")
+                    problems.append(f"{file}:{number}: {job} is not a registered job")
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("file", [f for f in MARKDOWN if f != GLOSSARY])
+@pytest.mark.parametrize("file", [doc for doc in MARKDOWN if doc != GLOSSARY])
 def test_no_retired_names(file):
     """Prose uses the glossary terms of the technical-writing skill. Code, paths and links keep their names."""
     problems = []
-    for n, line in _prose(file):
+    for number, line in _prose(file):
         text = re.sub(r"\]\([^)]*\)", "]", line)
         for pattern, use in RETIRED.items():
             for match in re.finditer(pattern, text):
-                problems.append(f"{file}:{n}: '{match.group(0)}' is retired; write '{use}'")
+                problems.append(f"{file}:{number}: '{match.group(0)}' is retired; write '{use}'")
     assert not problems, "\n".join(problems)
 
 
@@ -311,7 +313,7 @@ def test_dashboard_docs_links_are_site_pages():
     """Each `docs:` path in the dashboard page registry opens a page of the site."""
     source = (ROOT / "dashboard" / "src" / "pages" / "registry.tsx").read_text()
     routes = _site_routes()
-    missing = sorted({p for p in re.findall(r"docs: '([^'#]+)", source) if f"/docs/{p}" not in routes})
+    missing = sorted({page for page in re.findall(r"docs: '([^'#]+)", source) if f"/docs/{page}" not in routes})
     assert not missing, f"dashboard/src/pages/registry.tsx links docs pages that the site does not have: {missing}"
 
 

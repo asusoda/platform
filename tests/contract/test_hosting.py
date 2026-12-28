@@ -92,7 +92,7 @@ def test_providers_say_whether_the_org_configured_them(client, officer_headers, 
     assert {"name": "runpod", "title": "RunPod", "integration": "runpod", "configured": False} in before
     runpod_key("rp-test")
     after = client.get(url, headers=officer_headers).get_json()["providers"]
-    assert next(p for p in after if p["name"] == "runpod")["configured"] is True
+    assert next(pod for pod in after if pod["name"] == "runpod")["configured"] is True
 
 
 def test_a_pod_runs_on_the_provider_it_names(client, officer_headers, fakecloud):
@@ -105,7 +105,7 @@ def test_a_pod_runs_on_the_provider_it_names(client, officer_headers, fakecloud)
     assert fakecloud.pods.calls[0][0] == "create"
 
     listed = client.get("/api/compute/soda/pods", headers=officer_headers).get_json()["pods"]
-    assert [(p["id"], p["provider"], p["status"]) for p in listed] == [("pod1", "fakecloud", "RUNNING")]
+    assert [(pod["id"], pod["provider"], pod["status"]) for pod in listed] == [("pod1", "fakecloud", "RUNNING")]
     client.post("/api/compute/soda/pods/pod1/action", json={"action": "stop"}, headers=officer_headers)
     assert fakecloud.pods.calls[-1] == ("stop", "pod1")
 

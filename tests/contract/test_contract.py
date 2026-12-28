@@ -112,7 +112,7 @@ def load_snapshots():
 _recorded = {}
 
 
-@pytest.mark.parametrize(("case", "caller", "method", "path", "auth", "body"), CASES, ids=[c[0] for c in CASES])
+@pytest.mark.parametrize(("case", "caller", "method", "path", "auth", "body"), CASES, ids=[case[0] for case in CASES])
 def test_contract(client, member_client, officer_headers, clerk_headers, case, caller, method, path, auth, body):
     response = call(client, member_client, officer_headers, clerk_headers, method, path, auth, body)
     payload = response.get_json(silent=True)

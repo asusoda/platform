@@ -124,7 +124,7 @@ class FakeNotion:
     def missing_properties(self, data_source_id):
         from modules.calendar.events import PROPERTIES
 
-        return [p for p in PROPERTIES if p.name in ("Date", "Location")]
+        return [prop for prop in PROPERTIES if prop.name in ("Date", "Location")]
 
     def fetch_events(self, *args, **kwargs):
         raise AssertionError("A sync with a missing required property must not read the pages")
@@ -229,7 +229,7 @@ def test_event_reaches_discord_and_the_log(event, destination, sent, monkeypatch
         saved = db.query(events.Notification).filter_by(organization_id=org_id, event=event).all()
         assert len(saved) == 1 and saved[0].title == embed["title"]
         rows = db.query(Delivery).filter_by(organization_id=org_id, source="event", ref=event).all()
-        assert [(r.destination_id, r.status, r.error) for r in rows] == [(destination, "sent", None)]
+        assert [(row.destination_id, row.status, row.error) for row in rows] == [(destination, "sent", None)]
         hook = db.get(Destination, destination)
         assert hook is not None and hook.last_sent_at is not None and hook.last_error is None
 

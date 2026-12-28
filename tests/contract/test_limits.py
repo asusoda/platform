@@ -214,7 +214,7 @@ def test_mcp_calls_per_minute(client, officer_headers, db, clean_limits):
     assert client.post("/api/tools/org.info", headers=headers).status_code == 200
     batch = {"calls": [{"tool": "org.info"}, {"tool": "org.settings"}]}
     results = client.post("/api/tools/batch", json=batch, headers=headers).get_json()["result"]["results"]
-    assert [r["status"] for r in results] == [200, 429]
+    assert [result["status"] for result in results] == [200, 429]
     assert client.post("/api/tools/org.info", headers=headers).status_code == 429
 
 
@@ -231,15 +231,15 @@ def test_org_limits_tool_and_officer_route_show_modules_that_are_on(client, offi
     assert tool == route
     keys = {row["key"] for row in route}
     assert "mcp.calls_per_minute" in keys and all(row["enabled"] for row in route)
-    row = next(r for r in route if r["key"] == "uptime.monitors")
+    row = next(row for row in route if row["key"] == "uptime.monitors")
     assert row["value"] == 50 and row["override"] is False and row["window"] is None and isinstance(row["used"], int)
 
 
 def test_superadmin_reads_and_sets_limits(client, superadmin, officer_headers, clean_limits):
     ais = _org_id("ais")
     everything = client.get("/api/superadmin/limits", headers=superadmin).get_json()
-    assert {"knowledge.sources", "godfather.pods", "runpod.apps"} <= {c["key"] for c in everything["catalog"]}
-    assert {o["org"]["prefix"] for o in everything["orgs"]} >= {"soda", "ais"}
+    assert {"knowledge.sources", "godfather.pods", "runpod.apps"} <= {entry["key"] for entry in everything["catalog"]}
+    assert {org["org"]["prefix"] for org in everything["orgs"]} >= {"soda", "ais"}
 
     changed = client.put(
         f"/api/superadmin/limits/{ais}",
@@ -251,7 +251,7 @@ def test_superadmin_reads_and_sets_limits(client, superadmin, officer_headers, c
     by_key = {row["key"]: row for row in body["limits"]}
     assert by_key["godfather.pods"]["value"] == 0 and by_key["godfather.pods"]["override"] is True
     assert by_key["knowledge.sources"]["value"] is None
-    assert {o["key"] for o in body["overrides"]} == {"godfather.pods", "knowledge.sources"}
+    assert {override["key"] for override in body["overrides"]} == {"godfather.pods", "knowledge.sources"}
     assert body["overrides"][0]["updated_by"] == f"superadmin:{SUPERADMIN_ID}"
 
     assert (
@@ -331,13 +331,13 @@ def test_crawl_batch_is_fair_and_skips_orgs(db):
     db.commit()
     try:
         others = {
-            cast(int, s.organization_id)
-            for s in db.query(KnowledgeSource).filter(~KnowledgeSource.key.like(f"{tag}%")).all()
+            cast(int, source.organization_id)
+            for source in db.query(KnowledgeSource).filter(~KnowledgeSource.key.like(f"{tag}%")).all()
         } - {soda, ais}
-        batch = [s for s in crawl.due(db, limit=4, skip=others) if str(s.key).startswith(tag)]
-        assert [s.organization_id for s in batch][:4].count(ais) == 2
+        batch = [source for source in crawl.due(db, limit=4, skip=others) if str(source.key).startswith(tag)]
+        assert [source.organization_id for source in batch][:4].count(ais) == 2
         alone = crawl.due(db, limit=50, skip=others | {soda})
-        assert all(s.organization_id != soda for s in alone)
+        assert all(source.organization_id != soda for source in alone)
     finally:
         db.query(KnowledgeSource).filter(KnowledgeSource.key.like(f"{tag}%")).delete(synchronize_session=False)
         db.commit()
@@ -362,16 +362,16 @@ def test_limits_say_who_pays(client, officer_headers, clean_limits):
         limits.declare("test.bad", "test", "Bad", 1, window="day", paid_by="shared")
 
     modules = client.get("/api/dashboard/soda/modules", headers=officer_headers).get_json()["modules"]
-    knowledge = next(m for m in modules if m["name"] == "knowledge")
+    knowledge = next(module for module in modules if module["name"] == "knowledge")
     assert {"key": "knowledge.sources", "label": "Sources", "window": None, "paid_by": "org"} in knowledge["limits"]
 
 
 def test_submodule_parts_say_who_pays(client, officer_headers):
     listed = client.get("/api/dashboard/soda/submodules", headers=officer_headers).get_json()["submodules"]
-    asu = next(s for s in listed if s["name"] == "asu")
-    jobs = next(s for s in listed if s["key"] == "feeds.jobs")
-    assert {p["kind"]: p["paid_by"] for p in asu["parts"]} == {"pages": "shared", "queries": "org"}
-    assert {p["kind"]: p["paid_by"] for p in jobs["parts"]} == {"feeds": "org"}
+    asu = next(submodule for submodule in listed if submodule["name"] == "asu")
+    jobs = next(submodule for submodule in listed if submodule["key"] == "feeds.jobs")
+    assert {part["kind"]: part["paid_by"] for part in asu["parts"]} == {"pages": "shared", "queries": "org"}
+    assert {part["kind"]: part["paid_by"] for part in jobs["parts"]} == {"feeds": "org"}
     assert asu["modules"] == ["knowledge"] and jobs["modules"] == ["feeds"]
 
 
@@ -382,7 +382,7 @@ def test_shared_keys_say_which_limits_they_count_against(client, officer_headers
     found = client.get("/api/dashboard/soda/integrations", headers=officer_headers).get_json()["integrations"]
     embeddings = next(i for i in found if i["key"] == "embeddings")
     assert embeddings["source"] == "deployment"
-    assert [m["key"] for m in embeddings["metered_by"]] == [EMBEDDINGS_LIMIT]
+    assert [limit["key"] for limit in embeddings["metered_by"]] == [EMBEDDINGS_LIMIT]
     monkeypatch.delenv("EMBEDDINGS_URL")
     found = client.get("/api/dashboard/soda/integrations", headers=officer_headers).get_json()["integrations"]
     assert next(i for i in found if i["key"] == "embeddings")["metered_by"] == []

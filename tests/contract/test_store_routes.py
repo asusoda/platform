@@ -45,7 +45,9 @@ def test_product_create_update_delete(client, officer_headers, remove_route_prod
 
     status, body = _json(client.put(f"{base}/{product_id}", json={"stock": 0}, headers=officer_headers))
     assert (status, body["message"], body["product"]["stock"]) == (200, "Product updated successfully", 0)
-    assert all(p["id"] != product_id for p in client.get("/api/storefront/soda/store").get_json()["products"])
+    assert all(
+        product["id"] != product_id for product in client.get("/api/storefront/soda/store").get_json()["products"]
+    )
 
     deleted = _json(client.delete(f"{base}/{product_id}", headers=officer_headers))
     assert deleted == (200, {"message": "Product deleted successfully"})
@@ -132,7 +134,9 @@ def test_public_store(client):
     assert status == 200
     assert set(body) == {"organization", "products"}
     assert set(body["organization"]) == {"name", "prefix", "description"}
-    assert all(set(p) == {"id", "name", "description", "price", "stock", "image_url"} for p in body["products"])
+    assert all(
+        set(product) == {"id", "name", "description", "price", "stock", "image_url"} for product in body["products"]
+    )
 
 
 def test_member_points(member_client):
@@ -140,7 +144,7 @@ def test_member_points(member_client):
     assert status == 200
     assert body["email"] == MEMBER_EMAIL
     assert isinstance(body["total_points"], int | float)
-    assert all(set(p) == {"points", "event", "timestamp", "awarded_by"} for p in body["points_breakdown"])
+    assert all(set(entry) == {"points", "event", "timestamp", "awarded_by"} for entry in body["points_breakdown"])
     assert _json(member_client.get("/api/storefront/soda/members/orders/999999")) == (404, {"error": "Order not found"})
 
 

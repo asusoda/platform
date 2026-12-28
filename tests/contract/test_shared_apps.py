@@ -124,7 +124,7 @@ def test_the_superadmin_deploys_a_shared_app_owned_by_no_org(client, superadmin,
     assert "/srv/shared/vault:/data:rw" in info["Mounts"]
 
     listed = client.get(ADMIN, headers=superadmin).get_json()["apps"]
-    assert [(a["name"], a["provider"], a["current_tag"]) for a in listed] == [("vault", "server", "1.32.0")]
+    assert [(app["name"], app["provider"], app["current_tag"]) for app in listed] == [("vault", "server", "1.32.0")]
     detail = client.get(f"{ADMIN}/vault", headers=superadmin).get_json()
     assert detail["secrets"] == ["admin_token"] and vault.token not in str(detail)
     assert client.get(f"{ADMIN}/vault/pod", headers=superadmin).get_json()["pod"]["shared"] is True
@@ -137,7 +137,7 @@ def test_an_org_subscribes_and_its_officers_are_invited(client, superadmin, offi
     _deploy(client, superadmin, vault)
     base = "/api/dashboard/soda/shared-apps"
     listed = client.get(base, headers=officer_headers).get_json()["apps"]
-    assert [(a["name"], a["access"], a["subscribed"]) for a in listed] == [("vault", "vaultwarden", False)]
+    assert [(app["name"], app["access"], app["subscribed"]) for app in listed] == [("vault", "vaultwarden", False)]
 
     emails = {"emails": ["Ada@Example.org", "grace@example.org"]}
     subscribed = client.put(f"{base}/vault/subscription", json=emails, headers=officer_headers)
@@ -214,7 +214,7 @@ def test_an_agent_lists_and_subscribes_with_tools(client, superadmin, runner, va
     _deploy(client, superadmin, vault)
     reader, manager = _issue("submodules:read"), _issue("submodules:manage")
     listed = _call(client, reader, "hosting.shared").get_json()["result"]["apps"]
-    assert [a["name"] for a in listed] == ["vault"]
+    assert [app["name"] for app in listed] == ["vault"]
     unconfirmed = _call(client, manager, "hosting.subscribe_shared", name="vault", emails=["ada@example.org"])
     assert unconfirmed.get_json()["result"].get("confirm_required") and vault.invited == []
     done = _call(client, manager, "hosting.subscribe_shared", name="vault", emails=["ada@example.org"], confirm=True)
@@ -222,7 +222,7 @@ def test_an_agent_lists_and_subscribes_with_tools(client, superadmin, runner, va
 
 
 def test_a_shared_app_without_access_is_the_deployments_own(client, superadmin, officer_headers, runner, cleanup):
-    internal = {k: v for k, v in VAULT.items() if k not in ("access", "secret_env")}
+    internal = {key: value for key, value in VAULT.items() if key not in ("access", "secret_env")}
     assert client.put(f"{ADMIN}/embeddings", json={"manifest": internal}, headers=superadmin).status_code == 200
     assert client.post(f"{ADMIN}/embeddings/deploy", json={"tag": "1"}, headers=superadmin).status_code == 202
     assert client.get("/api/dashboard/soda/shared-apps", headers=officer_headers).get_json() == {"apps": []}

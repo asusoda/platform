@@ -179,7 +179,7 @@ def test_org_list_needs_no_bot(client, monkeypatch, app):
     monkeypatch.setattr(app, "discord_directory", Guilds(ready=False))
     response = client.get("/api/superadmin/orgs", headers=headers_for(SUPERADMIN_ID))
     assert response.status_code == 200, response.get_json()
-    soda = next(o for o in response.get_json()["orgs"] if o["prefix"] == "soda")
+    soda = next(org for org in response.get_json()["orgs"] if org["prefix"] == "soda")
     assert {"members", "modules_on", "near", "open_errors", "last_activity", "officer_role_id"} <= set(soda)
     assert soda["members"] > 0
     assert "config" not in soda
@@ -260,7 +260,7 @@ def _fill_every_org_table(db, org_id: int, prefix: str, shared: dict[str, dict])
         if table.name in POD_TABLES or table.name == "organizations":
             continue
         parents = {fk.column.table.name for fk in table.foreign_keys} - {"organizations"}
-        if not any(_org_fk(c) for c in table.columns) and not parents & set(ids):
+        if not any(_org_fk(column) for column in table.columns) and not parents & set(ids):
             continue
         for parent in parents - set(ids) - set(shared):
             parent_table = Base.metadata.tables[parent]
@@ -309,8 +309,8 @@ def test_remove_org_deletes_a_row_in_every_org_table(client, monkeypatch):
             table = Base.metadata.tables[name]
             pk = list(table.primary_key.columns)[0]
             row_id = row[pk.name]
-            org_columns = [c for c in table.columns if _org_fk(c)]
-            if org_columns and all(fk.ondelete == "SET NULL" for c in org_columns for fk in c.foreign_keys):
+            org_columns = [column for column in table.columns if _org_fk(column)]
+            if org_columns and all(fk.ondelete == "SET NULL" for column in org_columns for fk in column.foreign_keys):
                 left = db.execute(select(*org_columns).where(pk == row_id)).one()
                 assert all(value is None for value in left), name
             else:

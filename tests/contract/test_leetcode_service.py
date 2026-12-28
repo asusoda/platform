@@ -231,8 +231,10 @@ def test_each_org_gets_its_own_post_and_member_only_announcements(db, daily_env,
     result = daily.verify(db, _at(12), lambda name: history[name], send, lambda guild, user: (guild, user) in members)
     assert result == {"checked": 2, "verified": 2}
     replies = [(channel, payload["content"]) for channel, payload in sent[2:]]
-    assert sorted(c for c, _ in replies) == ["555", "555", "999999"]
-    assert [text for c, text in replies if c == "999999"] == ["✅ <@1> solved today's challenge as **alice_lc**!"]
+    assert sorted(channel_id for channel_id, _ in replies) == ["555", "555", "999999"]
+    assert [text for channel_id, text in replies if channel_id == "999999"] == [
+        "✅ <@1> solved today's challenge as **alice_lc**!"
+    ]
 
 
 def test_turning_leetcode_off_stops_the_orgs_post(db, daily_env, client, officer_headers, soda, monkeypatch):
@@ -271,12 +273,15 @@ def test_an_orgs_daily_post_is_logged_and_a_failure_is_logged_once_a_day(
     sent.wait()
 
     log = client.get("/api/dashboard/soda/alerts/deliveries?source=leetcode", headers=officer_headers).get_json()
-    rows = [(d["ref"], d["status"], d["error"], d["message_url"]) for d in log["deliveries"]]
+    rows = [
+        (delivery["ref"], delivery["status"], delivery["error"], delivery["message_url"])
+        for delivery in log["deliveries"]
+    ]
     assert rows == [
         (scope, "sent", None, f"https://discord.com/channels/{soda.guild_id}/999999/1001"),
         (scope, "failed", "DiscordUnavailable: Missing Access", None),
     ]
     notes = db.query(events.Notification).filter_by(organization_id=soda.id, event="leetcode.post_failed").all()
-    assert [n.title for n in notes] == ["The daily LeetCode post failed"]
+    assert [note.title for note in notes] == ["The daily LeetCode post failed"]
     db.query(events.Notification).filter_by(event="leetcode.post_failed").delete()
     db.commit()

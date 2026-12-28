@@ -17,9 +17,9 @@ def _game(name: str, version: int) -> dict:
 
 def _seed(url: str, games_on: dict[int, bool]) -> None:
     engine = sa.create_engine(url)
-    with engine.begin() as conn:
+    with engine.begin() as connection:
         for org_id, on in games_on.items():
-            conn.execute(
+            connection.execute(
                 sa.text(
                     "INSERT INTO organizations (id, name, prefix, guild_id, is_active, config) "
                     "VALUES (:id, :name, :prefix, :guild, :active, :config)"
@@ -34,7 +34,7 @@ def _seed(url: str, games_on: dict[int, bool]) -> None:
                 },
             )
         games = sa.table("jeopardy_game", sa.column("id"), sa.column("name"), sa.column("data", sa.JSON))
-        conn.execute(
+        connection.execute(
             games.insert(),
             [
                 {"id": 1, "name": "Trivia", "data": _game("Trivia", 1)},
@@ -42,17 +42,17 @@ def _seed(url: str, games_on: dict[int, bool]) -> None:
                 {"id": 3, "name": "Trivia", "data": _game("Trivia", 2)},
             ],
         )
-        conn.execute(sa.text("INSERT INTO active_game (id, name) VALUES (1, 'Trivia')"))
+        connection.execute(sa.text("INSERT INTO active_game (id, name) VALUES (1, 'Trivia')"))
     engine.dispose()
 
 
 def _games(url: str) -> list[tuple]:
     engine = sa.create_engine(url)
     try:
-        with engine.connect() as conn:
-            columns = {c["name"] for c in sa.inspect(conn).get_columns("jeopardy_game")}
+        with engine.connect() as connection:
+            columns = {column["name"] for column in sa.inspect(connection).get_columns("jeopardy_game")}
             org = "organization_id" if "organization_id" in columns else "NULL"
-            rows = conn.execute(sa.text(f"SELECT {org}, name, data FROM jeopardy_game ORDER BY 1, 2")).all()
+            rows = connection.execute(sa.text(f"SELECT {org}, name, data FROM jeopardy_game ORDER BY 1, 2")).all()
             found = []
             for org_id, name, data in rows:
                 data = data if isinstance(data, dict) else json.loads(data)
@@ -65,9 +65,9 @@ def _games(url: str) -> list[tuple]:
 def _active_columns(url: str) -> set[str]:
     engine = sa.create_engine(url)
     try:
-        with engine.connect() as conn:
-            assert conn.execute(sa.text("SELECT count(*) FROM active_game")).scalar() == 0
-            return {c["name"] for c in sa.inspect(conn).get_columns("active_game")}
+        with engine.connect() as connection:
+            assert connection.execute(sa.text("SELECT count(*) FROM active_game")).scalar() == 0
+            return {column["name"] for column in sa.inspect(connection).get_columns("active_game")}
     finally:
         engine.dispose()
 

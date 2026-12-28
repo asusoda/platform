@@ -6,7 +6,7 @@ import pytest
 @pytest.fixture
 def token_for(client, officer_headers, restore_soda_config):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    soda_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    soda_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
 
     def issue(*scopes):
         body = {"name": "test-agent", "kind": "agent", "scopes": list(scopes)}
@@ -22,7 +22,7 @@ def _call(client, headers, tool, /, **arguments):
 
 
 def _listed(client, headers):
-    return [t["name"] for t in client.get("/api/tools", headers=headers).get_json()["tools"]]
+    return [tool["name"] for tool in client.get("/api/tools", headers=headers).get_json()["tools"]]
 
 
 def test_the_list_holds_base_tools_and_gateways(client, token_for):
@@ -64,7 +64,7 @@ def test_modules_list_skill_tools_and_call(client, token_for):
     skill = _call(client, headers, "modules.skill", name="points").get_json()["result"]
     assert skill["skill"].startswith("---\nname: points")
     tools = _call(client, headers, "modules.tools", name="points").get_json()["result"]["tools"]
-    assert [t["name"] for t in tools] == ["points.leaderboard"]
+    assert [tool["name"] for tool in tools] == ["points.leaderboard"]
     called = _call(client, headers, "modules.call", tool="points.leaderboard", arguments={"limit": 3})
     assert called.status_code == 200
     assert "leaderboard" in called.get_json()["result"]
@@ -97,5 +97,5 @@ def test_the_inner_call_is_audited(client, token_for):
     headers = token_for("points:read")
     _call(client, headers, "modules.call", tool="points.leaderboard", arguments={})
     with db_connect.SessionLocal() as db:
-        actions = [e.action for e in db.query(AuditEntry).order_by(AuditEntry.id.desc()).limit(2)]
+        actions = [entry.action for entry in db.query(AuditEntry).order_by(AuditEntry.id.desc()).limit(2)]
     assert actions == ["tool modules.call", "tool points.leaderboard"]

@@ -94,6 +94,11 @@ def _integration_status(db, org_id: int, integration: Integration, saved: dict[s
     fields = [_field_status(db, org_id, field, saved.get(field.name, {})) for field in integration.fields]
     org_set = _org_set(integration, {field["name"] for field in fields if field["set"]})
     uses_default = not org_set and integration.has_default()
+    source = None
+    if org_set:
+        source = "org"
+    elif uses_default:
+        source = "deployment"
     return {
         "key": integration.key,
         "title": integration.title,
@@ -101,7 +106,7 @@ def _integration_status(db, org_id: int, integration: Integration, saved: dict[s
         "docs": integration.docs,
         "fields": fields,
         "editable": bool(fields),
-        "source": "org" if org_set else "deployment" if uses_default else None,
+        "source": source,
         # With the deployment's keys, the org's use counts against these limits
         "metered_by": limits.metering(integration.key) if uses_default else [],
         "testable": integration.test is not None,

@@ -57,8 +57,8 @@ def _old_on(config: dict | None, feature: str) -> bool:
 def _read(url: str) -> dict[int, dict | None]:
     engine = sa.create_engine(url)
     try:
-        with engine.connect() as conn:
-            return dict(conn.execute(sa.select(organizations.c.id, organizations.c.config)).all())
+        with engine.connect() as connection:
+            return dict(connection.execute(sa.select(organizations.c.id, organizations.c.config)).all())
     finally:
         engine.dispose()
 
@@ -70,8 +70,8 @@ def test_every_old_feature_keeps_its_switch_and_comes_back(fresh_database):
     _alembic(fresh_database, "upgrade", BEFORE)
     before = dict(enumerate(_configs(), start=1))
     engine = sa.create_engine(fresh_database)
-    with engine.begin() as conn:
-        conn.execute(
+    with engine.begin() as connection:
+        connection.execute(
             organizations.insert(),
             [
                 {"id": i, "name": f"Org {i}", "prefix": f"org{i}", "guild_id": str(1000 + i), "is_active": True}
@@ -100,8 +100,8 @@ def test_every_old_feature_keeps_its_switch_and_comes_back(fresh_database):
         assert not set(modules) & {"runpod", "storefront", "leetcode", "games"}
         assert {"bot.leetcode", "bot.games", "points.leaderboard", "points.checkins", "points.store"} <= set(modules)
         # Other config stays
-        assert {k: v for k, v in (after[org_id] or {}).items() if k != "modules"} == {
-            k: v for k, v in (config or {}).items() if k != "modules"
+        assert {key: value for key, value in (after[org_id] or {}).items() if key != "modules"} == {
+            key: value for key, value in (config or {}).items() if key != "modules"
         }
 
     _alembic(fresh_database, "downgrade", BEFORE)

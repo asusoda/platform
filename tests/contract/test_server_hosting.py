@@ -71,7 +71,7 @@ def _check_deployments():
 
 def test_this_server_is_a_provider_when_the_runner_is_there(client, officer_headers, runner):
     providers = client.get("/api/dashboard/soda/hosting/providers", headers=officer_headers).get_json()["providers"]
-    found = {p["name"]: p for p in providers}
+    found = {provider["name"]: provider for provider in providers}
     assert found["server"]["title"] == "This server" and found["server"]["configured"] is True
 
 
@@ -92,7 +92,7 @@ def test_an_app_deploys_to_a_capped_container_and_becomes_healthy(client, office
     assert info["HostConfig"]["Memory"] == 256 * 1024 * 1024
     assert info["Config"]["Image"] == "docker.io/vaultwarden/server:1.32.0"
     # Published only on localhost and the podman gateway, never on a public address
-    assert [b["HostIp"] for b in info["HostConfig"]["PortBindings"]["80/tcp"]] == ["127.0.0.1", "10.88.0.1"]
+    assert [binding["HostIp"] for binding in info["HostConfig"]["PortBindings"]["80/tcp"]] == ["127.0.0.1", "10.88.0.1"]
     assert "/var/www/vaultwarden/data:/data:rw" in info["Mounts"]
     assert info["Config"]["Labels"]["platform.org"] == "soda"
 
@@ -129,7 +129,7 @@ def test_manifest_fields_must_fit_the_provider(client, officer_headers, runner, 
         base, json={"manifest": {**VAULT, "gpu": {"id": "A40"}}, "provider": "server"}, headers=officer_headers
     )
     assert gpu.status_code == 400 and "gpu" in gpu.get_json()["error"]
-    no_memory = {k: v for k, v in VAULT.items() if k != "memory"}
+    no_memory = {key: value for key, value in VAULT.items() if key != "memory"}
     missing = client.put(base, json={"manifest": no_memory, "provider": "server"}, headers=officer_headers)
     assert missing.status_code == 400 and "memory" in missing.get_json()["error"]
     on_runpod = client.put(base, json={"manifest": {**MANIFEST, "command": ["serve"]}}, headers=officer_headers)

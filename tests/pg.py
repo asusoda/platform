@@ -31,15 +31,15 @@ def create(url: str) -> str:
     name = _name(url)
     admin = _admin(url)
     try:
-        with admin.connect() as conn:
-            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-            conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
+        with admin.connect() as connection:
+            connection.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            connection.execute(sa.text(f'CREATE DATABASE "{name}"'))
     finally:
         admin.dispose()
     engine = sa.create_engine(url)
     try:
-        with engine.begin() as conn:
-            conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
+        with engine.begin() as connection:
+            connection.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
     finally:
         engine.dispose()
     return url
@@ -48,8 +48,8 @@ def create(url: str) -> str:
 def drop(url: str) -> None:
     admin = _admin(url)
     try:
-        with admin.connect() as conn:
-            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{_name(url)}" WITH (FORCE)'))
+        with admin.connect() as connection:
+            connection.execute(sa.text(f'DROP DATABASE IF EXISTS "{_name(url)}" WITH (FORCE)'))
     finally:
         admin.dispose()
 

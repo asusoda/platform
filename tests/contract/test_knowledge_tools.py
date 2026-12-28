@@ -30,8 +30,8 @@ def client_post(call, name, /, **arguments):
 def _queued() -> list[tuple[str, dict]]:
     from sqlalchemy import text
 
-    with db_connect.engine.connect() as conn:
-        rows = conn.execute(text("SELECT task_name, args FROM procrastinate_jobs ORDER BY id")).all()
+    with db_connect.engine.connect() as connection:
+        rows = connection.execute(text("SELECT task_name, args FROM procrastinate_jobs ORDER BY id")).all()
     return [(str(name), dict(args)) for name, args in rows]
 
 
@@ -62,7 +62,7 @@ def test_reindex_and_reembed_queue_their_jobs(call):
     assert _queued()[-1][0] == "knowledge.reindex"
 
     status = call("knowledge.embeddings")
-    assert status["model"] is None and status["passages"] == sum(m["passages"] for m in status["models"])
+    assert status["model"] is None and status["passages"] == sum(model["passages"] for model in status["models"])
     response = client_post(call, "knowledge.reembed", confirm=True)
     assert response.status_code == 400 and response.get_json() == {"error": "Set an embedding service first"}
 
@@ -73,7 +73,7 @@ def test_the_shared_submodules_are_listed_and_synced(call, clean_submodules, mon
     started = []
     monkeypatch.setattr(crawl, "start_crawl_due", lambda: started.append(True))
     listed = call("knowledge.submodules")["submodules"]
-    assert "asu" in [s["name"] for s in listed]
+    assert "asu" in [entry["name"] for entry in listed]
     counts = call("knowledge.sync_submodule", name="asu")
     assert counts["subscribed"] is True and counts["added"] > 0
     assert started

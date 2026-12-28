@@ -92,9 +92,9 @@ VAULTWARDEN = {
 def test_every_template_loads_and_lists_its_inputs(client, reader):
     response = client.get("/api/apps/templates", headers=reader)
     assert response.status_code == 200
-    listed = {t["name"]: t for t in response.get_json()["templates"]}
+    listed = {template["name"]: template for template in response.get_json()["templates"]}
     assert "vaultwarden" in listed
-    folders = {p.parent.name for p in templates.ROOT.glob(f"*/{templates.FILE}")}
+    folders = {path.parent.name for path in templates.ROOT.glob(f"*/{templates.FILE}")}
     assert set(listed) == folders
     for name in folders:
         assert (templates.ROOT / name / "README.md").exists(), f"{name} has no README.md"
@@ -107,7 +107,10 @@ def test_every_template_loads_and_lists_its_inputs(client, reader):
 
 
 def test_a_template_can_take_the_image_as_an_input(client, reader, own_image):
-    listed = {t["name"]: t for t in client.get("/api/apps/templates", headers=reader).get_json()["templates"]}
+    listed = {
+        template["name"]: template
+        for template in client.get("/api/apps/templates", headers=reader).get_json()["templates"]
+    }
     own = listed["own-image"]
     assert "image" not in own["manifest"] and own["tag"] is None
     assert {i["key"] for i in own["inputs"]} >= {"image", "API_URL", "BOT_TOKEN"}
@@ -214,7 +217,10 @@ def test_a_bad_template_file_fails_on_load(tmp_path: Path):
 
 
 def test_hermes_template_runs_the_gateway_with_its_data_on_a_volume(client, reader):
-    listed = {t["name"]: t for t in client.get("/api/apps/templates", headers=reader).get_json()["templates"]}
+    listed = {
+        template["name"]: template
+        for template in client.get("/api/apps/templates", headers=reader).get_json()["templates"]
+    }
     hermes = listed["hermes"]
     manifest = hermes["manifest"]
     assert manifest["image"] == "mirror.gcr.io/nousresearch/hermes-agent" and manifest["args"] == "gateway run"

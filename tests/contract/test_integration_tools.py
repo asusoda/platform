@@ -77,7 +77,7 @@ def github(monkeypatch):
 def soda(client, officer_headers, monkeypatch):
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    org_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    org_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
     saved = client.put(
         "/api/dashboard/soda/integrations/github",
         json={"fields": {"github_token": GITHUB_KEY}},
@@ -113,7 +113,7 @@ def test_scopes_pick_read_and_write_tools(client, officer_headers, soda, github)
         "guide",
     ]
     listed = every_tool(client, writer)
-    create = next(t for t in listed if t["name"] == "github.create_issue")
+    create = next(tool for tool in listed if tool["name"] == "github.create_issue")
     assert (
         create["confirm"] is True and create["read_only"] is False and "confirm" in create["input_schema"]["properties"]
     )
@@ -127,7 +127,7 @@ def test_calls_pass_through_and_writes_need_confirm(client, officer_headers, sod
     args = {"owner": "ais", "repo": "bedrock", "title": "Bug"}
     pending = client.post("/api/tools/github.create_issue", json=args, headers=headers).get_json()["result"]
     assert pending["confirm_required"] is True
-    assert [c["name"] for c in github] == ["list_issues"]
+    assert [call["name"] for call in github] == ["list_issues"]
     done = client.post("/api/tools/github.create_issue", json={**args, "confirm": True}, headers=headers)
     assert done.status_code == 200 and github[-1] == {"name": "create_issue", "arguments": args}
 
@@ -153,7 +153,7 @@ def test_repo_and_tool_limits(client, officer_headers, soda, github):
 
 def test_no_tools_without_the_org_key(client, officer_headers, github):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    ais = next(o["id"] for o in orgs if o["prefix"] == "ais")
+    ais = next(org["id"] for org in orgs if org["prefix"] == "ais")
     headers = _token(client, officer_headers, ais, ["github:read"])
     assert _names(client, headers) == []
     assert client.post("/api/tools/github.list_issues", json={}, headers=headers).status_code == 404
@@ -162,7 +162,7 @@ def test_no_tools_without_the_org_key(client, officer_headers, github):
 def test_token_list_groups_integration_scopes(client, officer_headers, soda):
     body = client.get(f"/api/organizations/{soda}/tokens", headers=officer_headers).get_json()
     github = next(i for i in body["integrations"] if i["key"] == "github")
-    assert {k: v for k, v in github.items() if k != "used_by"} == {
+    assert {key: value for key, value in github.items() if key != "used_by"} == {
         "key": "github",
         "title": "GitHub",
         "connected": True,
@@ -268,7 +268,7 @@ def test_file_writes_never_go_to_the_default_branch(client, writer, github):
     assert _write(client, writer, "push_files", branch="main").status_code == 403
     assert _write(client, writer, "push_files").status_code == 400
     assert _write(client, writer, "push_files", branch="fix-footer").status_code == 200
-    assert [c["name"] for c in github] == ["push_files"]
+    assert [call["name"] for call in github] == ["push_files"]
 
 
 def test_merge_waits_for_green_checks(client, writer, github, rest):

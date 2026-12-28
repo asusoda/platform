@@ -84,7 +84,7 @@ def _orgs() -> list[dict]:
     found = []
     kinds = [(), ("github_jobs",), ("hackathons",), KINDS]
     for values in itertools.product((None, True, False), repeat=len(OLD_SWITCHES)):
-        modules = {k: v for k, v in zip(OLD_SWITCHES, values, strict=True) if v is not None}
+        modules = {name: value for name, value in zip(OLD_SWITCHES, values, strict=True) if value is not None}
         for asu, careers, signed_in, feed_kinds in itertools.product(
             (False, True), (False, True), (False, True), kinds
         ):
@@ -146,8 +146,8 @@ def _seed(url: str, orgs: list[dict]) -> int:
     """Insert the orgs, the asu and careers rows with their subscriptions, and one shared asu page. Returns the
     id of the asu row."""
     engine = sa.create_engine(url)
-    with engine.begin() as conn:
-        conn.execute(
+    with engine.begin() as connection:
+        connection.execute(
             organizations.insert(),
             [
                 {"id": i, "name": f"Org {i}", "prefix": f"org{i}", "guild_id": str(1000 + i), "is_active": True}
@@ -155,7 +155,7 @@ def _seed(url: str, orgs: list[dict]) -> int:
                 for i, org in enumerate(orgs, start=1)
             ],
         )
-        conn.execute(
+        connection.execute(
             rows.insert(),
             [
                 {"id": 7, "key": "asu", "title": "Arizona State University"}
@@ -166,17 +166,20 @@ def _seed(url: str, orgs: list[dict]) -> int:
         )
         subs = [(i, 7) for i, org in enumerate(orgs, start=1) if org["asu"]]
         subs += [(i, 9) for i, org in enumerate(orgs, start=1) if org["careers"]]
-        conn.execute(
+        connection.execute(
             subscriptions.insert(),
-            [{"organization_id": o, "submodule_id": r, "created_by": "officer", "created_at": NOW} for o, r in subs],
+            [
+                {"organization_id": org_id, "submodule_id": row, "created_by": "officer", "created_at": NOW}
+                for org_id, row in subs
+            ],
         )
         signed = [i for i, org in enumerate(orgs, start=1) if org["signed_in"]]
-        conn.execute(
+        connection.execute(
             secrets.insert(),
             [{"organization_id": i, "name": "asu_session", "ciphertext": "x", "updated_at": NOW} for i in signed],
         )
         made = [(i, kind) for i, org in enumerate(orgs, start=1) for kind in org["kinds"]]
-        conn.execute(
+        connection.execute(
             feeds.insert(),
             [
                 {"organization_id": i, "key": kind.replace("_", "-"), "kind": kind, "config": {}, "every_hours": 3}
@@ -184,7 +187,7 @@ def _seed(url: str, orgs: list[dict]) -> int:
                 for i, kind in made
             ],
         )
-        conn.execute(
+        connection.execute(
             sources.insert().values(id="s1", submodule_id=7, key="asu/library_hours", category="library"),
             {"public": False, "enabled": True, "created_at": NOW, "updated_at": NOW},
         )
@@ -195,16 +198,16 @@ def _seed(url: str, orgs: list[dict]) -> int:
 def _read(url: str) -> tuple[dict[int, dict], dict[int, set[str]], dict[str, int], list[tuple]]:
     engine = sa.create_engine(url)
     try:
-        with engine.connect() as conn:
-            configs = dict(conn.execute(sa.select(organizations.c.id, organizations.c.config)).all())
+        with engine.connect() as connection:
+            configs = dict(connection.execute(sa.select(organizations.c.id, organizations.c.config)).all())
             subscribed: dict[int, set[str]] = {}
             query = sa.select(subscriptions.c.organization_id, rows.c.key).join(
                 rows, rows.c.id == subscriptions.c.submodule_id
             )
-            for org_id, key in conn.execute(query).all():
+            for org_id, key in connection.execute(query).all():
                 subscribed.setdefault(org_id, set()).add(key)
-            keys = {key: row_id for row_id, key in conn.execute(sa.select(rows.c.id, rows.c.key)).all()}
-            shared = [tuple(r) for r in conn.execute(sa.select(sources.c.key, sources.c.submodule_id)).all()]
+            keys = {key: row_id for row_id, key in connection.execute(sa.select(rows.c.id, rows.c.key)).all()}
+            shared = [tuple(row) for row in connection.execute(sa.select(sources.c.key, sources.c.submodule_id)).all()]
             return configs, subscribed, keys, shared
     finally:
         engine.dispose()
@@ -230,7 +233,7 @@ def test_every_org_keeps_what_it_searches_runs_and_signs_in_with(fresh_database)
         # Presets are the same, or more for the kinds the org already has feeds of
         assert before["presets"] <= after["presets"], case
         extra = after["presets"] - before["presets"]
-        assert extra <= set().union(*(KIND_PRESETS[k] for k in org["kinds"])), case
+        assert extra <= set().union(*(KIND_PRESETS[kind] for kind in org["kinds"])), case
         # Each shared switch that is on has its subscription row, and the other config stays
         for key in ("knowledge.asu", "feeds.jobs", "feeds.hackathons"):
             assert ((configs[i] or {})["modules"][key] is True) == (key in subscribed.get(i, set())), (key, *case)

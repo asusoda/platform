@@ -30,7 +30,7 @@ def test_confirm_tools_change_nothing_until_confirmed(client, restore_soda_confi
     assert info["modules"]["feeds"] is True
 
     done = _call(client, headers, "modules.set", modules={"feeds": False}, confirm=True).get_json()["result"]
-    assert {m["name"]: m["enabled"] for m in done["modules"]}["feeds"] is False
+    assert {module["name"]: module["enabled"] for module in done["modules"]}["feeds"] is False
     assert _call(client, headers, "org.info").get_json()["result"]["modules"]["feeds"] is False
 
 
@@ -85,12 +85,12 @@ def test_knowledge_document_round_trip(client):
     added = _call(client, headers, "knowledge.add_document", name="faq.md", content="# FAQ\n\nMeetings are on Friday.")
     assert added.status_code == 200, added.get_json()
     assert added.get_json()["result"]["indexed"] == 1
-    keys = [s["key"] for s in _call(client, headers, "knowledge.sources").get_json()["result"]["sources"]]
+    keys = [source["key"] for source in _call(client, headers, "knowledge.sources").get_json()["result"]["sources"]]
     assert "agent/faq.md" in keys
     pending = _call(client, headers, "knowledge.delete_source", key="agent/faq.md").get_json()["result"]
     assert pending["confirm_required"] is True
     assert _call(client, headers, "knowledge.delete_source", key="agent/faq.md", confirm=True).status_code == 200
-    keys = [s["key"] for s in _call(client, headers, "knowledge.sources").get_json()["result"]["sources"]]
+    keys = [source["key"] for source in _call(client, headers, "knowledge.sources").get_json()["result"]["sources"]]
     assert "agent/faq.md" not in keys
 
 

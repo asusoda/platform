@@ -35,7 +35,7 @@ def test_checkout_price_mismatch_only_logs_in_report_mode(client, clerk_headers,
     with caplog.at_level(logging.WARNING, logger="access"):
         response = _checkout(client, clerk_headers, price=1, total=1)
     assert response.status_code == 201
-    assert any("reason=checkout_price_mismatch" in r.getMessage() for r in caplog.records)
+    assert any("reason=checkout_price_mismatch" in record.getMessage() for record in caplog.records)
 
 
 def test_checkout_quantity_must_be_positive(client, clerk_headers):

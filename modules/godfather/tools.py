@@ -59,16 +59,6 @@ def godfather_pod_members(db, org, caller, pod_id: str):
     return members.pod_members(db, org.id, pod_id)
 
 
-def _object(properties: dict, required: tuple[str, ...] = (), **extra) -> dict:
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": list(required),
-        "additionalProperties": False,
-        **extra,
-    }
-
-
 @tool(
     "godfather.create_pod",
     description=(
@@ -78,7 +68,7 @@ def _object(properties: dict, required: tuple[str, ...] = (), **extra) -> dict:
     ),
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object(
+    input_schema=object_schema(
         {
             "name": {"type": "string", "minLength": 1, "maxLength": 100},
             "image_name": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -108,9 +98,9 @@ def godfather_create_pod(db, org, caller, **data):
     description="Change who may connect to a pod: is_public, allowed_users (Discord ids), or both.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object(
+    input_schema=object_schema(
         {"pod_id": POD_ID, "is_public": {"type": "boolean"}, "allowed_users": DISCORD_IDS},
-        ("pod_id",),
+        required=["pod_id"],
         minProperties=2,
     ),
 )
@@ -123,7 +113,7 @@ def godfather_update_pod(db, org, caller, pod_id: str, **data):
     description="The SSH sessions open on a pod now, with the member of each.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID}, ("pod_id",)),
+    input_schema=object_schema({"pod_id": POD_ID}, required=["pod_id"]),
 )
 def godfather_connected(db, org, caller, pod_id: str):
     return members.connected_now(db, org.id, pod_id)
@@ -144,7 +134,7 @@ def godfather_settings(db, org, caller):
     description="Set the org's default pod image. null or an empty string goes back to the deployment's image.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_image": {"type": ["string", "null"], "maxLength": 200}}, ("pod_image",)),
+    input_schema=object_schema({"pod_image": {"type": ["string", "null"], "maxLength": 200}}, required=["pod_image"]),
 )
 def godfather_update_settings(db, org, caller, pod_image: str | None):
     data = {"pod_image": pod_image}
@@ -156,7 +146,7 @@ def godfather_update_settings(db, org, caller, pod_image: str | None):
     description="A pod's sessions: the times the schedule job starts and stops it.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID}, ("pod_id",)),
+    input_schema=object_schema({"pod_id": POD_ID}, required=["pod_id"]),
 )
 def godfather_sessions(db, org, caller, pod_id: str):
     return {"sessions": schedule.list_sessions(db, org.id, pod_id)}
@@ -170,14 +160,14 @@ def godfather_sessions(db, org, caller, pod_id: str):
     ),
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object(
+    input_schema=object_schema(
         {
             "pod_id": POD_ID,
             "start_at": {"type": "string", "maxLength": 40},
             "stop_at": {"type": "string", "maxLength": 40},
             "title": {"type": "string", "maxLength": 200},
         },
-        ("pod_id", "start_at", "stop_at"),
+        required=["pod_id", "start_at", "stop_at"],
     ),
 )
 def godfather_add_session(db, org, caller, pod_id: str, **data):
@@ -189,7 +179,9 @@ def godfather_add_session(db, org, caller, pod_id: str, **data):
     description="Remove a session. If the session has started, the next schedule run stops the pod.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID, "session_id": {"type": "integer"}}, ("pod_id", "session_id")),
+    input_schema=object_schema(
+        {"pod_id": POD_ID, "session_id": {"type": "integer"}}, required=["pod_id", "session_id"]
+    ),
 )
 def godfather_delete_session(db, org, caller, pod_id: str, session_id: int):
     schedule.delete_session(db, org.id, pod_id, session_id)
@@ -201,7 +193,7 @@ def godfather_delete_session(db, org, caller, pod_id: str, session_id: int):
     description="The files in a folder of a running pod, as root. path defaults to /workspace.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id",)),
+    input_schema=object_schema({"pod_id": POD_ID, "path": PATH}, required=["pod_id"]),
 )
 def godfather_list_files(db, org, caller, pod_id: str, path: str = "/workspace"):
     with connections.pod_files(db, org.id, pod_id) as pod:
@@ -213,7 +205,7 @@ def godfather_list_files(db, org, caller, pod_id: str, path: str = "/workspace")
     description=f"The text of a file on a running pod, up to {files.MAX_READ_BYTES} bytes.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id", "path")),
+    input_schema=object_schema({"pod_id": POD_ID, "path": PATH}, required=["pod_id", "path"]),
 )
 def godfather_read_file(db, org, caller, pod_id: str, path: str):
     with connections.pod_files(db, org.id, pod_id) as pod:
@@ -225,9 +217,9 @@ def godfather_read_file(db, org, caller, pod_id: str, path: str):
     description="Write a text file on a running pod. It replaces a file with that path.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object(
+    input_schema=object_schema(
         {"pod_id": POD_ID, "path": PATH, "content": {"type": "string", "maxLength": files.MAX_READ_BYTES}},
-        ("pod_id", "path", "content"),
+        required=["pod_id", "path", "content"],
     ),
 )
 def godfather_write_file(db, org, caller, pod_id: str, path: str, content: str):
@@ -241,7 +233,7 @@ def godfather_write_file(db, org, caller, pod_id: str, path: str, content: str):
     description="Make a folder on a running pod.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id", "path")),
+    input_schema=object_schema({"pod_id": POD_ID, "path": PATH}, required=["pod_id", "path"]),
 )
 def godfather_make_folder(db, org, caller, pod_id: str, path: str):
     with connections.pod_files(db, org.id, pod_id) as pod:
@@ -254,7 +246,9 @@ def godfather_make_folder(db, org, caller, pod_id: str, path: str):
     description="Rename or move a file or folder on a running pod.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID, "old_path": PATH, "new_path": PATH}, ("pod_id", "old_path", "new_path")),
+    input_schema=object_schema(
+        {"pod_id": POD_ID, "old_path": PATH, "new_path": PATH}, required=["pod_id", "old_path", "new_path"]
+    ),
 )
 def godfather_move_file(db, org, caller, pod_id: str, old_path: str, new_path: str):
     with connections.pod_files(db, org.id, pod_id) as pod:
@@ -267,7 +261,7 @@ def godfather_move_file(db, org, caller, pod_id: str, old_path: str, new_path: s
     description="Delete a file, or a folder and all it holds, on a running pod.",
     scope="godfather:manage",
     module="godfather",
-    input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id", "path")),
+    input_schema=object_schema({"pod_id": POD_ID, "path": PATH}, required=["pod_id", "path"]),
 )
 def godfather_delete_file(db, org, caller, pod_id: str, path: str):
     with connections.pod_files(db, org.id, pod_id) as pod:

@@ -381,7 +381,7 @@ def _find_layer(name: str) -> str:
 
 
 def _module_summary(name: str, specs: list[ToolSpec]) -> dict:
-    info = manifest.info(layers.find_module(name, specs))
+    info = manifest.find_info(layers.find_module(name, specs))
     return {
         "name": name,
         "tools": len(specs),

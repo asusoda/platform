@@ -75,7 +75,7 @@ def test_monitor_lifecycle(client, officer_headers, uptime):
 
     assert _create(client, officer_headers).status_code == 409
     listed = client.get(BASE, headers=officer_headers).get_json()["monitors"]
-    assert [m["name"] for m in listed] == ["Website"]
+    assert [monitor["name"] for monitor in listed] == ["Website"]
 
     paused = client.put(url, json={"enabled": False, "interval_minutes": 1}, headers=officer_headers)
     assert paused.status_code == 200
@@ -169,8 +169,8 @@ def test_state_changes_send_events(client, officer_headers, uptime, sent):
 
     with db_connect.SessionLocal() as db:
         saved = [
-            n.event
-            for n in db.query(events.Notification)
+            Notification.event
+            for Notification in db.query(events.Notification)
             .filter_by(organization_id=_soda_id())
             .filter(events.Notification.event.like("monitor.%"))
             .order_by(events.Notification.id)
@@ -178,12 +178,12 @@ def test_state_changes_send_events(client, officer_headers, uptime, sent):
     assert saved == ["monitor.down", "monitor.up"]
 
     notices = client.get("/api/dashboard/soda/notifications", headers=officer_headers).get_json()["notifications"]
-    down = next(n for n in notices if n["subject"] == "Monitor Website is down")
+    down = next(notice for notice in notices if notice["subject"] == "Monitor Website is down")
     assert down["module"] == "uptime" and down["link"] == "uptime" and down["level"] == "error"
 
     listed = client.get(BASE, headers=officer_headers).get_json()["monitors"][0]
     assert listed["state"] == "up"
-    assert [c["up"] for c in listed["recent"]] == [True, False, False, False, True]
+    assert [check["up"] for check in listed["recent"]] == [True, False, False, False, True]
     assert listed["recent"][1]["status_code"] == 503
     assert listed["recent"][3]["error"] == "No answer in 10 seconds"
 
@@ -227,7 +227,7 @@ def test_app_targets_use_the_health_url(client, officer_headers, uptime):
         db.commit()
 
     apps = client.get("/api/uptime/soda/targets", headers=officer_headers).get_json()["apps"]
-    by_name = {a["name"]: a["url"] for a in apps}
+    by_name = {app["name"]: app["url"] for app in apps}
     assert by_name["uptime-bot"] == "https://pod123-8080.proxy.runpod.net/healthz"
     assert by_name["uptime-site"] == "https://club.example.org"
 
@@ -245,7 +245,7 @@ def test_due_monitors_respect_the_switch(client, officer_headers, uptime, restor
     paused = _create(client, officer_headers, name="Paused").get_json()["monitor"]
     client.put(f"{BASE}/{paused['id']}", json={"enabled": False}, headers=officer_headers)
     with db_connect.SessionLocal() as db:
-        assert [m.name for m in checks.find_due(db, NOW)] == ["Website"]
+        assert [monitor.name for monitor in checks.find_due(db, NOW)] == ["Website"]
     client.put(f"/api/organizations/{_soda_id()}/modules", json={"modules": {"uptime": False}}, headers=officer_headers)
     with db_connect.SessionLocal() as db:
         assert checks.find_due(db, NOW) == []
@@ -261,7 +261,7 @@ def test_uptime_list_tool(client, uptime):
         value, _ = machine_tokens.issue(db, org_id=_soda_id(), name="uptime", kind="agent", scopes=["uptime:read"])
     headers = {"Authorization": f"Bearer {value}"}
     result = client.post("/api/tools/uptime.list", json={}, headers=headers).get_json()["result"]
-    assert [m["name"] for m in result["monitors"]] == ["Tool site"]
+    assert [monitor["name"] for monitor in result["monitors"]] == ["Tool site"]
     assert "recent" not in result["monitors"][0]
 
 

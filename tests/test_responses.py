@@ -33,7 +33,7 @@ def test_unhandled_error_hides_the_text_and_logs_it(caplog):
     assert "secret text" not in response.get_data(as_text=True)
     assert len(body["error_id"]) == 12
     assert body["error_id"] in body["error"]
-    logged = [r for r in caplog.records if body["error_id"] in r.getMessage()]
+    logged = [record for record in caplog.records if body["error_id"] in record.getMessage()]
     assert logged and logged[0].exc_info is not None
 
 

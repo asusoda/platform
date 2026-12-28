@@ -33,7 +33,7 @@ def test_overview_covers_every_module(client, officer_headers, clean):
     assert response.status_code == 200
     body = response.get_json()
     assert body["organization"]["prefix"] == "soda"
-    assert {m["name"] for m in body["modules"]} >= {"points", "godfather", "feeds"}
+    assert {module["name"] for module in body["modules"]} >= {"points", "godfather", "feeds"}
     assert set(body["sections"]) == {
         "members",
         "points",

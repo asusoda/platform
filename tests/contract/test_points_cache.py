@@ -27,8 +27,8 @@ def test_member_list_does_not_query_each_member(client, officer_headers, queries
     response = client.get(USERS, headers=officer_headers)
     assert response.status_code == 200
     assert response.get_json()["total_users"] >= 2
-    point_sums = [s for s in queries if "sum(points.points)" in s.lower()]
-    user_reads = [s for s in queries if s.lstrip().upper().startswith("SELECT") and "FROM users" in s]
+    point_sums = [query for query in queries if "sum(points.points)" in query.lower()]
+    user_reads = [query for query in queries if query.lstrip().upper().startswith("SELECT") and "FROM users" in query]
     assert len(point_sums) == 1
     assert len(user_reads) <= 2
 
@@ -56,7 +56,7 @@ def test_cached_read_answers_without_the_database(client, officer_headers, queri
     assert client.get(ENTRIES, headers=officer_headers).status_code == 200
     queries.clear()
     assert client.get(ENTRIES, headers=officer_headers).status_code == 200
-    assert not [s for s in queries if "FROM points" in s]
+    assert not [query for query in queries if "FROM points" in query]
 
 
 @pytest.fixture
@@ -73,11 +73,11 @@ def remove_cache_check_points(app):
 def test_a_write_drops_the_cached_lists(client, officer_headers, remove_cache_check_points):
     before = client.get(USERS, headers=officer_headers).get_json()
     entries_before = len(client.get(ENTRIES, headers=officer_headers).get_json())
-    alice = next(u for u in before["users"] if u["email"] == MEMBER_EMAIL)
+    alice = next(user for user in before["users"] if user["email"] == MEMBER_EMAIL)
     body = {"user_identifier": MEMBER_EMAIL, "points": 3, "event": "Cache check", "awarded_by_officer": "officer"}
     assert client.post("/api/points/soda/assign_points", json=body, headers=officer_headers).status_code < 300
     after = client.get(USERS, headers=officer_headers).get_json()
-    assert next(u for u in after["users"] if u["email"] == MEMBER_EMAIL)["points"] == alice["points"] + 3
+    assert next(user for user in after["users"] if user["email"] == MEMBER_EMAIL)["points"] == alice["points"] + 3
     assert len(client.get(ENTRIES, headers=officer_headers).get_json()) == entries_before + 1
 
 
@@ -103,7 +103,7 @@ def test_a_message_from_another_process_drops_the_cached_lists(client, officer_h
     queries.clear()
     assert cache.apply_message('["org", "soda"]') >= 1
     assert client.get(USERS, headers=officer_headers).status_code == 200
-    assert [s for s in queries if "sum(points.points)" in s.lower()]
+    assert [query for query in queries if "sum(points.points)" in query.lower()]
 
 
 @pytest.mark.parametrize("payload", ["not json", "{}", "[1, 2]", ""])
@@ -131,9 +131,9 @@ def _alice(client, officer_headers):
     entries = client.get(ENTRIES, headers=officer_headers).get_json()
     board = client.get(LEADERBOARD, headers=officer_headers).get_json()
     return (
-        next(u for u in users if u["email"] == MEMBER_EMAIL)["points"],
-        sum(e["points"] for e in entries if e.get("event") == "Cache check"),
-        next(e for e in board if e["identifier"] == MEMBER_EMAIL)["total_points"],
+        next(user for user in users if user["email"] == MEMBER_EMAIL)["points"],
+        sum(entry["points"] for entry in entries if entry.get("event") == "Cache check"),
+        next(entry for entry in board if entry["identifier"] == MEMBER_EMAIL)["total_points"],
     )
 
 
@@ -146,7 +146,7 @@ def _assign(client, officer_headers, points):
 
 def _entry_id(client, officer_headers):
     entries = client.get(ENTRIES, headers=officer_headers).get_json()
-    return next(e["id"] for e in entries if e.get("event") == "Cache check")
+    return next(entry["id"] for entry in entries if entry.get("event") == "Cache check")
 
 
 WRITES = {

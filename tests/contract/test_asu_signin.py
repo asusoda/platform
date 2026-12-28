@@ -67,7 +67,7 @@ def fake(monkeypatch):
 def soda(client, officer_headers, monkeypatch, clean_submodules):
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    org_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    org_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
     _subscription(org_id, True)
     yield org_id
     client.delete(BASE, headers=officer_headers)
@@ -112,7 +112,7 @@ def _token(client, officer_headers, org_id, scopes):
 
 
 def _tools(client, headers):
-    return [t["name"] for t in client.get("/api/tools", headers=headers).get_json()["tools"]]
+    return [tool["name"] for tool in client.get("/api/tools", headers=headers).get_json()["tools"]]
 
 
 def _page(name: str, url: str) -> Loaded:
@@ -225,8 +225,8 @@ def test_signed_in_results_are_not_indexed(client, officer_headers, soda, fake):
     headers = _token(client, officer_headers, soda, ["knowledge:read"])
     assert _query(client, headers, "clubs").status_code == 200
     with db_connect.SessionLocal() as db:
-        keys = [k for (k,) in db.query(KnowledgeSource.key).filter_by(organization_id=soda).all()]
-    assert not [k for k in keys if "clubs" in k or "sundevil" in k]
+        keys = [key for (key,) in db.query(KnowledgeSource.key).filter_by(organization_id=soda).all()]
+    assert not [key for key in keys if "clubs" in key or "sundevil" in key]
 
 
 def test_an_expired_session_gives_an_error_and_one_notification(client, officer_headers, soda, fake, sent):
@@ -250,7 +250,11 @@ def test_an_expired_session_gives_an_error_and_one_notification(client, officer_
         db.close()
         assert len(rows) == 1 and rows[0].color == events.AMBER
         notices = client.get("/api/dashboard/soda/notifications", headers=officer_headers).get_json()
-        expired = [n for n in notices["notifications"] if n["subject"] == "ASU sign-in expired"]
+        expired = [
+            notification
+            for notification in notices["notifications"]
+            if notification["subject"] == "ASU sign-in expired"
+        ]
         assert len(expired) == 1 and expired[0]["link"] == "explore?tab=shared"
         _sign_in(client, officer_headers)
         assert client.get(BASE, headers=officer_headers).get_json()["signed_in"] is True

@@ -79,7 +79,7 @@ def test_an_org_starts_stops_restarts_and_reads_logs(client, officer_headers, ru
     assert ("restart", f"app-soda--{name}") in runner.calls
     logs = client.get(f"{base}/logs?lines=50", headers=officer_headers).get_json()["logs"]
     assert f"app-soda--{name}" in logs and ("logs", "--tail", "50", f"app-soda--{name}") in [
-        c[1:] for c in runner.calls
+        call[1:] for call in runner.calls
     ]
     assert client.post(f"{base}/action", json={"action": "delete"}, headers=officer_headers).status_code == 400
 
@@ -180,7 +180,9 @@ def test_a_worker_with_no_port_is_healthy_while_it_runs(client, officer_headers,
     from core.db import db_connect
     from hosting import deploys
 
-    worker = {k: v for k, v in CRM_DB.items() if k not in ("alias", "health")} | {"health": {"running": True}}
+    worker = {key: value for key, value in CRM_DB.items() if key not in ("alias", "health")} | {
+        "health": {"running": True}
+    }
     name = _deployed(client, officer_headers, apps, worker)
     with db_connect.SessionLocal() as db:
         deploys.check_deployments(db)
@@ -199,7 +201,7 @@ def test_uptime_checks_a_this_server_app_through_its_health_check(client, office
         client,
         officer_headers,
         apps,
-        {k: v for k, v in CRM_DB.items() if k not in ("alias", "health")} | {"health": {"running": True}},
+        {key: value for key, value in CRM_DB.items() if key not in ("alias", "health")} | {"health": {"running": True}},
     )
     with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="soda").scalar()
@@ -221,7 +223,7 @@ def test_uptime_checks_a_this_server_app_through_its_health_check(client, office
             monitors.append(row)
         db.commit()
         results = checks.run_checks(db, monitors)
-        assert [r["up"] for r in results] == [True, True], results
+        assert [result["up"] for result in results] == [True, True], results
         assert ("health", "soda", web, 80, "/alive") in runner.calls
         runner.up = False
-        assert [r["up"] for r in checks.run_checks(db, monitors)] == [False, True]
+        assert [run_check["up"] for run_check in checks.run_checks(db, monitors)] == [False, True]

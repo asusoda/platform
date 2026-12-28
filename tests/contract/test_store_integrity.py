@@ -239,7 +239,7 @@ def test_an_old_pending_order_with_no_hold_cancels_with_no_refund(officer_header
     db.add(OrderItem(organization_id=1, order_id=order.id, product_id=mug, quantity=1, price_at_time=300))
     db.commit()
     listed = client.get("/api/storefront/soda/orders", headers=officer_headers).get_json()
-    assert next(o for o in listed if o["id"] == order.id)["points_held"] == 0
+    assert next(row for row in listed if row["id"] == order.id)["points_held"] == 0
     path = f"/api/storefront/soda/orders/{order.id}"
     assert client.put(path, json={"status": "cancelled"}, headers=officer_headers).status_code == 200
     assert _balance(db) == before
@@ -249,10 +249,10 @@ def test_the_order_list_shows_the_points_each_order_holds(member_client, officer
     held = _member_order(member_client, mug).get_json()["id"]
     cancelled = _member_order(member_client, mug).get_json()["id"]
     client.put(f"/api/storefront/soda/orders/{cancelled}", json={"status": "cancelled"}, headers=officer_headers)
-    listed = {o["id"]: o for o in client.get("/api/storefront/soda/orders", headers=officer_headers).get_json()}
+    listed = {row["id"]: row for row in client.get("/api/storefront/soda/orders", headers=officer_headers).get_json()}
     assert listed[held]["points_held"] == 300
     assert listed[cancelled]["points_held"] == 0
-    mine = {o["id"]: o for o in member_client.get("/api/storefront/soda/members/orders").get_json()}
+    mine = {row["id"]: row for row in member_client.get("/api/storefront/soda/members/orders").get_json()}
     assert mine[held]["points_held"] == 300
 
 
@@ -304,7 +304,7 @@ def test_global_leaderboard_groups_every_selected_column(client, app):
 
     statements = []
 
-    def record(conn, cursor, statement, parameters, context, executemany):
+    def record(connection, cursor, statement, parameters, context, executemany):
         statements.append(statement)
 
     event.listen(db_connect.engine, "before_cursor_execute", record)
@@ -312,7 +312,7 @@ def test_global_leaderboard_groups_every_selected_column(client, app):
         assert client.get("/api/public/leaderboard").status_code == 200
     finally:
         event.remove(db_connect.engine, "before_cursor_execute", record)
-    grouped = [s for s in statements if "GROUP BY" in s and "curr_sem_points" in s]
+    grouped = [statement for statement in statements if "GROUP BY" in statement and "curr_sem_points" in statement]
     assert grouped
     group_by = grouped[0].split("GROUP BY", 1)[1].split("ORDER BY", 1)[0]
     assert "users.id" in group_by
@@ -362,7 +362,7 @@ def test_two_orders_at_once_cannot_spend_the_same_points(app):
         products = [Product(organization_id=1, name=name, price=300, stock=5) for name in ("Cap", "Pin")]
         db.add_all([Points(user_id=dana.id, organization_id=1, points=300), *products])
         db.commit()
-        dana_id, product_ids = dana.id, [p.id for p in products]
+        dana_id, product_ids = dana.id, [product.id for product in products]
 
     results: list[str] = []
     ready = threading.Barrier(2)
@@ -376,8 +376,8 @@ def test_two_orders_at_once_cannot_spend_the_same_points(app):
             assert dana is not None
             service.place_order(db, 1, dana, items, priced, status="pending")
             results.append("placed")
-        except service.StoreError as e:
-            results.append(e.message)
+        except service.StoreError as error:
+            results.append(error.message)
         finally:
             db.close()
 
@@ -391,7 +391,7 @@ def test_two_orders_at_once_cannot_spend_the_same_points(app):
         assert sorted(results)[0].startswith("Insufficient points")
     finally:
         with db_connect.SessionLocal() as db:
-            order_ids = [o.id for o in db.query(Order.id).filter_by(user_id=dana_id)]
+            order_ids = [id.id for id in db.query(Order.id).filter_by(user_id=dana_id)]
             db.query(OrderItem).filter(OrderItem.order_id.in_(order_ids)).delete(synchronize_session=False)
             db.query(Order).filter(Order.id.in_(order_ids)).delete(synchronize_session=False)
             db.query(Points).filter_by(user_id=dana_id).delete()

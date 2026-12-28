@@ -95,8 +95,7 @@ class LeetCodeCog(commands.Cog):
         try:
             await fetch_recent_ac_submissions(username, limit=1)
         except RuntimeError as error:
-            msg = str(error)
-            if "not found" in msg.lower():
+            if "not found" in str(error).lower():
                 await ctx.followup.send(f"❌ LeetCode username `{username}` not found.", ephemeral=True)
             else:
                 logger.error("Failed to validate LeetCode handle '%s'", username, exc_info=True)
@@ -166,11 +165,11 @@ class LeetCodeCog(commands.Cog):
     @discord.slash_command(name="stats", description="Server-wide LeetCode stats")
     async def stats(self, ctx: discord.ApplicationContext):
         await ctx.defer()
-        s = self._get_server_stats()
+        stats = self._get_server_stats()
 
         embed = discord.Embed(title="📊 LeetCode Server Stats", color=0x00B8A3)
-        embed.add_field(name="Linked users", value=str(s["total_linked"]), inline=True)
-        embed.add_field(name="Active solvers", value=str(s["distinct_solvers"]), inline=True)
-        embed.add_field(name="Problems solved", value=str(s["total_solves"]), inline=True)
+        embed.add_field(name="Linked users", value=str(stats["total_linked"]), inline=True)
+        embed.add_field(name="Active solvers", value=str(stats["distinct_solvers"]), inline=True)
+        embed.add_field(name="Problems solved", value=str(stats["total_solves"]), inline=True)
         embed.timestamp = discord.utils.utcnow()
         await ctx.followup.send(embed=embed)

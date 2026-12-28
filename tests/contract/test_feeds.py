@@ -32,7 +32,7 @@ def test_job_table_parsing():
         "| NoLink | Intern | Tempe | none | Oct 07 |",
     )
     rows = jobs_table.parse(markdown)
-    assert [(r["company"], r["role"]) for r in rows] == [
+    assert [(row["company"], row["role"]) for row in rows] == [
         ("Acme", "Software Intern"),
         ("Acme", "Data Intern"),
         ("Closed Co", "ML Intern"),
@@ -186,10 +186,12 @@ def test_feed_lifecycle(client, officer_headers, alerts):
     assert _run()["posted"] == 0
     # A feed with the older webhook secret logs its posts with no destination
     log = client.get("/api/dashboard/soda/alerts/deliveries", headers=officer_headers).get_json()["deliveries"]
-    assert [(d["source"], d["destination_id"], d["status"]) for d in log] == [("feed", None, "sent")]
+    assert [(delivery["source"], delivery["destination_id"], delivery["status"]) for delivery in log] == [
+        ("feed", None, "sent")
+    ]
 
     listed = client.get("/api/feeds/soda/feeds", headers=officer_headers).get_json()["feeds"]
-    assert [(f["key"], f["posted"]) for f in listed] == [("internships", 1)]
+    assert [(feed["key"], feed["posted"]) for feed in listed] == [("internships", 1)]
 
     updated = _put(client, officer_headers, every_hours=6, webhook_url=None)
     assert updated.status_code == 200 and updated.get_json()["feed"]["every_hours"] == 6
@@ -223,7 +225,7 @@ def test_post_existing_and_failures(client, officer_headers, alerts, monkeypatch
 
     history = client.get("/api/feeds/soda/feeds/internships/history", headers=officer_headers).get_json()
     runs = history["runs"]
-    assert [(r["found"], r["posted"], r["error"]) for r in runs] == [
+    assert [(run["found"], run["posted"], run["error"]) for run in runs] == [
         (None, 0, "README unreachable"),
         (1, 1, None),
         (1, 0, "Discord refused the message with status 500"),
@@ -252,7 +254,7 @@ def test_an_item_another_run_claimed_is_not_posted_again(client, officer_headers
         alerts["sent"].append((url, json))
         with db_connect.SessionLocal() as other:
             feed_id = other.query(Feed.id).filter_by(key="internships").scalar()
-            known = {k for (k,) in other.query(FeedPost.item_key).filter_by(feed_id=feed_id)}
+            known = {item_key for (item_key,) in other.query(FeedPost.item_key).filter_by(feed_id=feed_id)}
             for item in listed:
                 if item.key not in known:
                     other.add(FeedPost(feed_id=feed_id, item_key=item.key, title=item.title, posted=True))
@@ -325,13 +327,13 @@ def test_due_feeds_respect_schedule_and_switch(client, officer_headers, alerts, 
     _put(client, officer_headers, key="paused", enabled=False)
     with db_connect.SessionLocal() as db:
         now = datetime.datetime(2026, 10, 8, 12)
-        assert [f.key for f in service.due(db, now)] == ["internships"]
+        assert [feed.key for feed in service.due(db, now)] == ["internships"]
         assert service.run_due(db, now) == {"ran": 1, "failed": 0}
         assert service.due(db, now + datetime.timedelta(hours=2)) == []
-        assert [f.key for f in service.due(db, now + datetime.timedelta(hours=3))] == ["internships"]
+        assert [feed.key for feed in service.due(db, now + datetime.timedelta(hours=3))] == ["internships"]
 
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    soda_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    soda_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
     client.put(f"/api/organizations/{soda_id}/modules", json={"modules": {"feeds": False}}, headers=officer_headers)
     assert client.get("/api/feeds/soda/feeds", headers=officer_headers).get_json()["feeds"] == []
     assert client.get("/api/feeds/soda/feeds/internships", headers=officer_headers).status_code == 404
@@ -388,9 +390,10 @@ def test_a_feed_posts_to_its_alert_destination(client, officer_headers, alerts, 
     assert alerts["sent"][0][0] == DESTINATION_URL
     # The post is logged, and the destination shows it on the Alerts page
     log = client.get("/api/dashboard/soda/alerts/deliveries", headers=officer_headers).get_json()["deliveries"]
-    assert [(d["source"], d["ref"], d["title"], d["status"], d["destination_id"]) for d in log] == [
-        ("feed", "internships", "New Job: Beta", "sent", destination)
-    ]
+    assert [
+        (delivery["source"], delivery["ref"], delivery["title"], delivery["status"], delivery["destination_id"])
+        for delivery in log
+    ] == [("feed", "internships", "New Job: Beta", "sent", destination)]
     hook = client.get("/api/dashboard/soda/alerts", headers=officer_headers).get_json()["webhooks"][0]
     assert hook["last_sent_at"] is not None and hook["last_error"] is None
     embed = alerts["sent"][0][1]["embeds"][0]

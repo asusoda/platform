@@ -49,7 +49,7 @@ def test_cpu_types_reads_the_pod_catalog(seen):
     calls, answers = seen
     answers.append(Answer(runpod_v2.load("cpu_types")))
     runpod_v2.check(runpod_v2.load("cpu_types"), "ListCpuTypesResponse")
-    assert [c["id"] for c in runpod.RunPodClient("key").cpu_types()] == ["cpu3c-2-4"]
+    assert [cpu_type["id"] for cpu_type in runpod.RunPodClient("key").cpu_types()] == ["cpu3c-2-4"]
     assert calls == [("GET", f"{BASE}/catalog/cpus?product=POD", None)]
 
 
@@ -61,8 +61,8 @@ def test_list_pods_reads_the_envelope_and_every_page(seen):
     second = {"pods": [runpod_v2.pod(id="second")], "pagination": {"nextCursor": None, "hasNextPage": False}}
     answers.extend([Answer(first), Answer(second)])
     pods = runpod.RunPodClient("key").list_pods()
-    assert [p["id"] for p in pods] == ["7h9k2m4n6p", "second"]
-    assert [c[1] for c in calls] == [f"{BASE}/pods", f"{BASE}/pods?cursor=c%2F2"]
+    assert [pod["id"] for pod in pods] == ["7h9k2m4n6p", "second"]
+    assert [call[1] for call in calls] == [f"{BASE}/pods", f"{BASE}/pods?cursor=c%2F2"]
 
 
 def test_start_stop_and_restart_post_an_action(seen):
@@ -71,7 +71,7 @@ def test_start_stop_and_restart_post_an_action(seen):
     client.start_pod("abc")
     client.stop_pod("abc")
     client.restart_pod("abc")
-    assert calls == [("POST", f"{BASE}/pods/abc/action", {"action": a}) for a in ("start", "stop", "restart")]
+    assert calls == [("POST", f"{BASE}/pods/abc/action", {"action": action}) for action in ("start", "stop", "restart")]
     runpod_v2.check(runpod_v2.load("pod_action_request"), "PodActionRequest")
     for _, _, body in calls:
         runpod_v2.check(body, "PodActionRequest")
@@ -91,7 +91,7 @@ def test_create_get_update_and_delete_paths(seen):
     assert client.delete_pod("7h9k2m4n6p") is None
     answers.append(Answer({"error": "pod not found"}, 404))
     assert client.get_pod("gone") is None
-    assert [(m, u) for m, u, _ in calls] == [
+    assert [(method, url) for method, url, _ in calls] == [
         ("POST", f"{BASE}/pods"),
         ("GET", f"{BASE}/pods/7h9k2m4n6p"),
         ("PATCH", f"{BASE}/pods/7h9k2m4n6p"),

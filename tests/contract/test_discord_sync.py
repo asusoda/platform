@@ -36,7 +36,7 @@ def _soda_members(client, officer_headers):
             .filter(UserOrganizationMembership.organization_id == 1, UserOrganizationMembership.is_active.is_(True))
             .all()
         )
-        return {u.discord_id: {"name": u.name, "username": u.username} for u in rows}
+        return {user.discord_id: {"name": user.name, "username": user.username} for user in rows}
 
 
 def test_dry_run_counts_and_changes_nothing(client, officer_headers, server):

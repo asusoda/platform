@@ -27,7 +27,7 @@ def _open(client, officer_headers):
 
 
 def _mine(body, marker):
-    return [e for e in body["errors"] if marker in e["message"]]
+    return [error for error in body["errors"] if marker in error["message"]]
 
 
 def test_errors_group_and_reopen(client, officer_headers):
@@ -55,8 +55,8 @@ def test_error_line_in_an_except_block_keeps_the_stack(client, officer_headers):
     try:
         try:
             {}[marker]
-        except KeyError as e:
-            logging.getLogger("tests.error_log").error(f"lookup failed: {e}")
+        except KeyError as error:
+            logging.getLogger("tests.error_log").error(f"lookup failed: {error}")
     finally:
         error_log.current_org.reset(token)
     group = _mine(_open(client, officer_headers), marker)[0]
@@ -107,7 +107,7 @@ def test_webhook_alerts_new_errors_once(client, officer_headers, sent):
     marker = uuid.uuid4().hex
     _raise(marker)
     _raise(marker)
-    mine = [p for p in sent if marker in p[1]["embeds"][0]["description"]]
+    mine = [post for post in sent if marker in post[1]["embeds"][0]["description"]]
     assert len(mine) == 1
     assert mine[0][0] == WEBHOOK
     assert mine[0][1]["allowed_mentions"] == {"parse": []}
@@ -122,7 +122,7 @@ def test_server_webhook_gets_every_org(sent, monkeypatch):
     marker = uuid.uuid4().hex
     _raise(marker, "soda")
     _raise(uuid.uuid4().hex, None)
-    assert [p[0] for p in sent] == [WEBHOOK, WEBHOOK]
+    assert [post[0] for post in sent] == [WEBHOOK, WEBHOOK]
     assert any(marker in payload["embeds"][0]["description"] for _, payload in sent)
     # At most SERVER_PER_HOUR an hour
     _raise(uuid.uuid4().hex, None)
@@ -143,7 +143,7 @@ def test_superadmin_sees_every_org(client, monkeypatch, app):
     try:
         assert client.get("/api/superadmin/errors", headers=headers_for(OFFICER_DISCORD_ID)).status_code == 403
         body = client.get("/api/superadmin/errors", headers=headers_for(SUPERADMIN_ID)).get_json()
-        group = next(e for e in body["errors"] if marker in e["message"])
+        group = next(error for error in body["errors"] if marker in error["message"])
         assert group["org"] is None
         changed = client.post(
             "/api/superadmin/errors/resolve", json={"ids": [group["id"]]}, headers=headers_for(SUPERADMIN_ID)

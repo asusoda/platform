@@ -86,6 +86,6 @@ def test_a_private_or_missing_image_is_refused(monkeypatch):
 
     cache.invalidate("godfather.image")
     monkeypatch.setattr(image.net, "get", lambda url, **kwargs: Answer(404))
-    with pytest.raises(image.ImageError) as e:
+    with pytest.raises(image.ImageError) as refused:
         image.resolve("ghcr.io/example/private:1")
-    assert "private" in e.value.message and e.value.status == 422
+    assert "private" in refused.value.message and refused.value.status == 422

@@ -13,8 +13,8 @@ NOW = datetime.datetime(2026, 11, 29)
 
 
 def _rows(engine, sql: str) -> list[tuple]:
-    with engine.connect() as conn:
-        return [tuple(row) for row in conn.execute(sa.text(sql))]
+    with engine.connect() as connection:
+        return [tuple(row) for row in connection.execute(sa.text(sql))]
 
 
 def _seed(engine) -> None:
@@ -38,8 +38,8 @@ def _seed(engine) -> None:
         sa.column("display", sa.String),
         sa.column("created_at", sa.DateTime),
     )
-    with engine.begin() as conn:
-        conn.execute(
+    with engine.begin() as connection:
+        connection.execute(
             orgs.insert(),
             [
                 {"id": 1, "name": "SoDA", "prefix": "soda", "guild_id": "1", "is_active": True, "config": None},
@@ -53,28 +53,28 @@ def _seed(engine) -> None:
                 },
             ],
         )
-        conn.execute(
+        connection.execute(
             sa.text(
                 "INSERT INTO alert_feeds (id, organization_id, key, kind, config, every_hours, enabled, created_at) "
                 "VALUES (5, 1, 'internships', 'github_jobs', '{}', 3, true, :now)"
             ),
             {"now": NOW},
         )
-        conn.execute(
+        connection.execute(
             sa.text(
                 "INSERT INTO alert_posts (id, feed_id, item_key, title, posted, created_at) "
                 "VALUES (7, 5, 'acme-1', 'Acme', true, :now)"
             ),
             {"now": NOW},
         )
-        conn.execute(
+        connection.execute(
             sa.text(
                 "INSERT INTO alert_runs (id, feed_id, started_at, duration_ms, posted, recorded) "
                 "VALUES (9, 5, :now, 10, 1, false)"
             ),
             {"now": NOW},
         )
-        conn.execute(
+        connection.execute(
             tokens.insert(),
             [
                 {
@@ -105,8 +105,8 @@ def _scopes(engine) -> list:
     import json
 
     return [
-        s if isinstance(s, list) else json.loads(s)
-        for (s,) in _rows(engine, "SELECT scopes FROM machine_tokens ORDER BY id")
+        scopes if isinstance(scopes, list) else json.loads(scopes)
+        for (scopes,) in _rows(engine, "SELECT scopes FROM machine_tokens ORDER BY id")
     ]
 
 
@@ -128,17 +128,17 @@ def test_feed_tables_scopes_and_tool_groups_are_renamed_and_come_back(fresh_data
         assert _rows(engine, "SELECT id, key FROM feeds") == [(5, "internships")]
         assert _rows(engine, "SELECT id, feed_id FROM feed_posts") == [(7, 5)]
         assert _rows(engine, "SELECT id, feed_id FROM feed_runs") == [(9, 5)]
-        uniques = {u["name"] for u in sa.inspect(engine).get_unique_constraints("feeds")}
+        uniques = {constraint["name"] for constraint in sa.inspect(engine).get_unique_constraints("feeds")}
         assert "uq_feed_key" in uniques
         assert "ix_feed_runs_feed_id" in {i["name"] for i in sa.inspect(engine).get_indexes("feed_runs")}
         assert _scopes(engine) == [["org:read", "alerts:manage"], ["org:read"]]
         assert _config(engine, 2) == {"mcp": {"tool_groups": ["access", "alerts", "org"]}, "theme": "dark"}
         assert _config(engine, 1) is None
-        columns = {c["name"] for c in sa.inspect(engine).get_columns("organizations")}
+        columns = {column["name"] for column in sa.inspect(engine).get_columns("organizations")}
         assert {"calendar_sync_cron", "calendar_last_error", "calendar_missing_properties"} <= columns
         # The id sequence still gives a new feed its id
-        with engine.begin() as conn:
-            conn.execute(
+        with engine.begin() as connection:
+            connection.execute(
                 sa.text(
                     "INSERT INTO feeds (organization_id, key, kind, config, every_hours, enabled, created_at) "
                     "VALUES (1, 'hackathons', 'hackathons', '{}', 3, true, :now)"
@@ -153,10 +153,14 @@ def test_feed_tables_scopes_and_tool_groups_are_renamed_and_come_back(fresh_data
         tables = set(sa.inspect(engine).get_table_names())
         assert {"alert_feeds", "alert_posts", "alert_runs"} <= tables and "feeds" not in tables
         assert _rows(engine, "SELECT id, feed_id FROM alert_posts") == [(7, 5)]
-        assert "uq_alert_feed_key" in {u["name"] for u in sa.inspect(engine).get_unique_constraints("alert_feeds")}
+        assert "uq_alert_feed_key" in {
+            constraint["name"] for constraint in sa.inspect(engine).get_unique_constraints("alert_feeds")
+        }
         assert _scopes(engine) == [["org:read", "webhooks:manage"], ["org:read"]]
         assert _config(engine, 2) == {"mcp": {"tool_groups": ["access", "org"]}, "theme": "dark"}
-        assert "calendar_sync_cron" not in {c["name"] for c in sa.inspect(engine).get_columns("organizations")}
+        assert "calendar_sync_cron" not in {
+            column["name"] for column in sa.inspect(engine).get_columns("organizations")
+        }
 
         _alembic(fresh_database, "upgrade", AFTER)
         engine.dispose()

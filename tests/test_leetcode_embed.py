@@ -13,7 +13,7 @@ QUESTION = {
 
 
 def _field(embed, name):
-    return next(f.value for f in embed.fields if f.name == name)
+    return next(field.value for field in embed.fields if field.name == name)
 
 
 def test_topics_are_hidden_behind_a_spoiler():

@@ -4,7 +4,7 @@ import logging
 
 
 def _lines(caplog):
-    return [r.getMessage() for r in caplog.records if r.name == "request_log"]
+    return [record.getMessage() for record in caplog.records if record.name == "request_log"]
 
 
 def test_logs_access_token_with_org(client, officer_headers, caplog):

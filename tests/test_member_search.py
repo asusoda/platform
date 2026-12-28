@@ -70,7 +70,7 @@ class Directory:
         return self.members
 
     def search_members(self, guild_id, query, limit):
-        return [m for m in self.members if m["name"].lower().startswith(query.lower())][:limit]
+        return [member for member in self.members if member["name"].lower().startswith(query.lower())][:limit]
 
     def get_guild_roles(self, guild_id):
         return self.roles
@@ -90,10 +90,10 @@ def test_member_page_filters_by_role_and_name_and_skips_bots():
         ]
     )
     page = member_page(directory, 42)
-    assert [m["name"] for m in page["members"]] == ["Amy", "bob", "zed"]
+    assert [member["name"] for member in page["members"]] == ["Amy", "bob", "zed"]
     assert page["total"] == 3
-    assert [m["id"] for m in member_page(directory, 42, role="10")["members"]] == ["2", "1"]
-    assert [m["id"] for m in member_page(directory, 42, query="a", role="11")["members"]] == ["2"]
+    assert [member["id"] for member in member_page(directory, 42, role="10")["members"]] == ["2", "1"]
+    assert [member["id"] for member in member_page(directory, 42, query="a", role="11")["members"]] == ["2"]
     assert member_page(directory, 42, role="10", limit=1) == {
         "members": [_member("2", "Amy", ["10", "11"])],
         "total": 2,

@@ -29,7 +29,7 @@ def failing_source(app):
 
 
 def _mine(body, key):
-    return [n for n in body["notifications"] if n["subject"] == key]
+    return [notification for notification in body["notifications"] if notification["subject"] == key]
 
 
 def test_resolve_and_reopen(client, officer_headers, failing_source):
@@ -44,7 +44,7 @@ def test_resolve_and_reopen(client, officer_headers, failing_source):
     assert after["resolved_at"] and after["resolved_by"].startswith("officer")
     assert resolved["open"] == before - 1
     overview = client.get("/api/dashboard/ais/overview", headers=officer_headers).get_json()
-    assert all(p["subject"] != source.key for p in overview["problems"])
+    assert all(problem["subject"] != source.key for problem in overview["problems"])
 
     source.last_error = "a new error"
     db.commit()
@@ -77,13 +77,15 @@ def test_webhook_events_are_notifications(client, officer_headers, sent, monkeyp
     sent.wait()
     try:
         body = client.get(BASE, headers=officer_headers).get_json()
-        saved = [n for n in body["notifications"] if n["kind"] == "event"]
-        assert [n["subject"] for n in saved] == ["KeyError", "pod third"]
+        saved = [notification for notification in body["notifications"] if notification["kind"] == "event"]
+        assert [notice["subject"] for notice in saved] == ["KeyError", "pod third"]
         error, pod = saved
         assert error["level"] == "error" and error["link"] == "activity?tab=errors" and error["at"]
         assert pod["level"] == "info" and pod["module"] == "godfather" and pod["message"] == "Pod: abc"
         resolved = client.post(f"{BASE}/resolve", json={"ids": [error["id"]]}, headers=officer_headers).get_json()
-        assert next(n for n in resolved["notifications"] if n["id"] == error["id"])["resolved_by"]
+        assert next(notification for notification in resolved["notifications"] if notification["id"] == error["id"])[
+            "resolved_by"
+        ]
         assert resolved["open"] == body["open"] - 1
     finally:
         db = db_connect.SessionLocal()
@@ -102,11 +104,11 @@ def test_delete_events_in_a_batch(client, officer_headers, sent, failing_source)
     sent.wait()
     try:
         body = client.get(BASE, headers=officer_headers).get_json()
-        saved = [n["id"] for n in body["notifications"] if n["kind"] == "event"]
+        saved = [notification["id"] for notification in body["notifications"] if notification["kind"] == "event"]
         [problem] = _mine(body, source.key)
         assert len(saved) == 3
         after = client.post(f"{BASE}/delete", json={"ids": saved[:2] + [problem["id"]]}, headers=officer_headers)
-        ids = [n["id"] for n in after.get_json()["notifications"]]
+        ids = [notification["id"] for notification in after.get_json()["notifications"]]
         assert saved[2] in ids and not set(saved[:2]) & set(ids)
         assert problem["id"] in ids
         assert client.post(f"{BASE}/delete", json={"ids": []}, headers=officer_headers).status_code == 400

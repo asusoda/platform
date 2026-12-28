@@ -56,7 +56,7 @@ def _forget_new_apps(app):
     from hosting.models import App
 
     db = db_connect.SessionLocal()
-    before = {a.id for a in db.query(App.id)}
+    before = {id.id for id in db.query(App.id)}
     db.close()
     yield
     with db_connect.SessionLocal() as db:
@@ -212,7 +212,10 @@ def test_failed_health_and_rollback(client, manager, deployer, fake, healthy):
         deploys.check_deployments(db, now=later)
 
     history = client.get(f"/api/apps/{name}/deployments", headers=manager).get_json()["deployments"]
-    assert [(d["tag"], d["status"]) for d in history] == [("v2", "failed"), ("v1", "healthy")]
+    assert [(deployment["tag"], deployment["status"]) for deployment in history] == [
+        ("v2", "failed"),
+        ("v1", "healthy"),
+    ]
 
     back = client.post(f"/api/apps/{name}/rollback", headers=manager)
     assert back.status_code == 202, back.get_json()
@@ -225,7 +228,10 @@ def test_newer_deploy_replaces_a_running_one(client, manager, deployer, fake, he
     client.post(f"/api/apps/{name}/deploy", json={"tag": "v1"}, headers=deployer)
     client.post(f"/api/apps/{name}/deploy", json={"tag": "v2"}, headers=deployer)
     history = client.get(f"/api/apps/{name}/deployments", headers=manager).get_json()["deployments"]
-    assert [(d["tag"], d["status"]) for d in history] == [("v2", "deploying"), ("v1", "failed")]
+    assert [(deployment["tag"], deployment["status"]) for deployment in history] == [
+        ("v2", "deploying"),
+        ("v1", "failed"),
+    ]
 
 
 def test_runpod_failure_is_recorded(client, manager, deployer, fake):
@@ -250,8 +256,8 @@ def test_second_first_deploy_waits_for_the_pod(client, manager, deployer, fake):
         try:
             org_id = db.query(Organization.id).filter_by(prefix="ais").scalar()
             deploys.deploy(db, org_id, "ais", name, "v2", "ci")
-        except service.AppError as e:
-            seen.append(e.status)
+        except service.AppError as error:
+            seen.append(error.status)
         finally:
             db.close()
         return create(body)
@@ -268,10 +274,13 @@ def test_second_first_deploy_waits_for_the_pod(client, manager, deployer, fake):
 @pytest.mark.parametrize(
     "manifest",
     [
-        {k: v for k, v in MANIFEST.items() if k != "health"},
+        {key: value for key, value in MANIFEST.items() if key != "health"},
         {**MANIFEST, "cpu": {"id": "cpu5c", "vcpuCount": 4}},
         {**MANIFEST, "mounts": {"persistent": {"size": 5, "path": "/workspace"}}},
-        {**{k: v for k, v in MANIFEST.items() if k != "gpu"}, "mounts": {"persistent": {"size": 20, "path": "/w"}}},
+        {
+            **{key: value for key, value in MANIFEST.items() if key != "gpu"},
+            "mounts": {"persistent": {"size": 20, "path": "/w"}},
+        },
         {**MANIFEST, "publish": {"8080": 18080}},
         {**MANIFEST, "image": "ghcr.io/x/y:latest"},
         {**MANIFEST, "ports": ["8080"]},
@@ -301,7 +310,7 @@ def test_no_runpod_key(client, manager, deployer):
 def test_list_tool_and_delete(client, manager, fake):
     name = _register(client, manager)
     tools = client.post("/api/tools/hosting.list", json={}, headers=manager).get_json()["result"]["apps"]
-    assert name in [a["name"] for a in tools] and "manifest" not in tools[0]
+    assert name in [app["name"] for app in tools] and "manifest" not in tools[0]
     assert client.delete(f"/api/apps/{name}", headers=manager).get_json()["deleted"] is True
     assert client.get(f"/api/apps/{name}", headers=manager).status_code == 404
 
@@ -317,7 +326,7 @@ def test_app_secrets_need_the_prefix(monkeypatch):
         with pytest.raises(secrets.SecretsError):
             secrets.set_secret(db, 1, "app_", "x")
         secrets.set_secret(db, 1, "app_listed", "x")
-        listed = {s["name"]: s for s in secrets.list_secrets(db, 1)}
+        listed = {secret["name"]: secret for secret in secrets.list_secrets(db, 1)}
         assert listed["app_listed"]["set"] is True and listed[runpod.SECRET_NAME]["set"] is False
     finally:
         secrets.delete_secret(db, 1, "app_listed")
@@ -457,7 +466,7 @@ def _monitors(name):
     from modules.uptime.models import UptimeMonitor
 
     with db_connect.SessionLocal() as db:
-        return [(m.name, m.target_kind) for m in db.query(UptimeMonitor).filter_by(target=name).all()]
+        return [(monitor.name, monitor.target_kind) for monitor in db.query(UptimeMonitor).filter_by(target=name).all()]
 
 
 def test_uptime_watches_a_new_app_and_forgets_a_deleted_one(client, manager):
@@ -496,7 +505,9 @@ def test_memory_and_cpus_pick_the_smallest_cpu_flavor(client, manager, deployer,
 
 
 def test_cpu_without_gpu_is_a_cpu_pod(client, manager, deployer, fake):
-    manifest = {k: v for k, v in MANIFEST.items() if k != "gpu"} | {"cpu": {"id": "cpu3c", "vcpuCount": 4}}
+    manifest = {key: value for key, value in MANIFEST.items() if key != "gpu"} | {
+        "cpu": {"id": "cpu3c", "vcpuCount": 4}
+    }
     name = _register(client, manager, manifest | {"memory": 99999})
     client.post(f"/api/apps/{name}/deploy", json={"tag": "v1"}, headers=deployer)
     assert fake.calls[-1][2]["cpu"] == {"id": "cpu3c", "vcpuCount": 4} and "gpu" not in fake.calls[-1][2]
@@ -513,7 +524,7 @@ def test_a_create_that_times_out_adopts_the_pod_by_name(client, manager, deploye
 
     fake.create_pod = made_then_timed_out
     assert client.post(f"/api/apps/{name}/deploy", json={"tag": "v1"}, headers=deployer).status_code == 202
-    assert [(c[0], c[1]) for c in fake.calls] == [("POST", None), ("PATCH", pod_id)]
+    assert [(call[0], call[1]) for call in fake.calls] == [("POST", None), ("PATCH", pod_id)]
     assert client.get(f"/api/apps/{name}", headers=manager).get_json()["pod_id"] == pod_id
 
 
@@ -524,7 +535,7 @@ def test_an_existing_pod_with_the_app_name_is_adopted(client, manager, deployer,
     fake.pods[left] = runpod_v2.pod(id=left, name=f"ais-{name}", status="EXITED")
     fake.pods[other] = runpod_v2.pod(id=other, name="ais-another-app", status="RUNNING")
     assert client.post(f"/api/apps/{name}/deploy", json={"tag": "v1"}, headers=deployer).status_code == 202
-    assert [(c[0], c[1]) for c in fake.calls] == [("PATCH", left)]
+    assert [(call[0], call[1]) for call in fake.calls] == [("PATCH", left)]
     assert fake.calls[0][2]["image"].endswith(":v1")
 
 
@@ -538,5 +549,5 @@ def test_a_refused_create_adopts_nothing(client, manager, deployer, fake):
 
     fake.create_pod = refuse
     assert client.post(f"/api/apps/{name}/deploy", json={"tag": "v1"}, headers=deployer).status_code == 502
-    assert [c[0] for c in fake.calls] == ["POST"]
+    assert [call[0] for call in fake.calls] == ["POST"]
     assert client.get(f"/api/apps/{name}", headers=manager).get_json()["pod_id"] is None

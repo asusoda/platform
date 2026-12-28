@@ -13,7 +13,7 @@ from .test_layers import _call, _listed
 @pytest.fixture
 def token_for(client, officer_headers, restore_soda_config):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    soda_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    soda_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
 
     def issue(*scopes):
         body = {"name": "test-agent", "kind": "agent", "scopes": list(scopes)}
@@ -57,8 +57,8 @@ def test_every_token_sees_guide(client, token_for):
 def test_guide_lists_and_returns_skills(client, token_for):
     headers = token_for("org:read")
     listed = _call(client, headers, "guide").get_json()["result"]
-    assert [s["name"] for s in listed["skills"]] == SKILLS
-    assert all(s["description"] for s in listed["skills"])
+    assert [skill["name"] for skill in listed["skills"]] == SKILLS
+    assert all(skill["description"] for skill in listed["skills"])
     one = _call(client, headers, "guide", name="platform-mcp").get_json()["result"]
     assert one["name"] == "platform-mcp" and one["skill"].startswith("---\nname: platform-mcp")
 

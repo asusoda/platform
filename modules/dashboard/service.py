@@ -20,8 +20,7 @@ from modules.feeds import service as feed_service
 from modules.feeds.models import Feed, FeedPost
 from modules.godfather.models import ComputePod, ComputeSession
 from modules.knowledge.models import KnowledgeSource
-from modules.manifest import CATEGORIES, CORE, LAYERS, Need
-from modules.manifest import info as manifest_info
+from modules.manifest import CATEGORIES, CORE, LAYERS, Need, find_info
 from modules.members.models import UserOrganizationMembership
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
@@ -85,7 +84,7 @@ def _module_names() -> list[tuple[str, str]]:
 
 
 def _module_card(db, org: Organization, name: str, category: str | None = None) -> dict:
-    info = manifest_info(name)
+    info = find_info(name)
     if info is None:
         raise KeyError(f"{name} is in CATEGORIES or LAYERS of modules/manifest.py but has no catalog entry")
     needs = [_need_state(db, org.id, need) for need in info.needs]
@@ -142,7 +141,7 @@ def unlocks() -> dict[str, list[str]]:
     names = [name for name, _category in _module_names()] + list(LAYERS)
     found: dict[str, list[str]] = {}
     for name in names:
-        info = manifest_info(name)
+        info = find_info(name)
         if info is None:
             continue
         for need in info.needs:

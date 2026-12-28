@@ -39,10 +39,10 @@ def test_officer_registers_deploys_and_deletes_an_app(client, officer_headers, f
     assert deployed.get_json()["deployment"]["actor"].startswith("officer:")
 
     detail = client.get(base, headers=officer_headers).get_json()
-    assert detail["current_tag"] == "v1" and [d["tag"] for d in detail["deployments"]] == ["v1"]
+    assert detail["current_tag"] == "v1" and [deployment["tag"] for deployment in detail["deployments"]] == ["v1"]
     assert client.get(f"{base}/pod", headers=officer_headers).get_json()["pod"]["status"] == "RUNNING"
     assert name in [
-        a["name"] for a in client.get("/api/dashboard/ais/apps", headers=officer_headers).get_json()["apps"]
+        app["name"] for app in client.get("/api/dashboard/ais/apps", headers=officer_headers).get_json()["apps"]
     ]
 
     assert client.post(f"{base}/rollback", json={}, headers=officer_headers).status_code == 409
@@ -58,7 +58,7 @@ def test_officer_manages_crawls(client, officer_headers, queued):
     assert scheduled.status_code == 200 and scheduled.get_json()["crawl"]["fetch_every_hours"] == 12
 
     listed = client.get(f"{base}/sources", headers=officer_headers).get_json()
-    assert key in [s["key"] for s in listed["sources"]] and listed["can_publish"] is False
+    assert key in [source["key"] for source in listed["sources"]] and listed["can_publish"] is False
 
     assert client.post(f"{base}/crawls/{key}/run", json={"force": True}, headers=officer_headers).status_code == 202
     assert queued == [
@@ -80,7 +80,7 @@ def test_officer_subscribes_to_a_submodule(client, officer_headers, queued, clea
 
     def _asu():
         listed = client.get(f"{base}/submodules", headers=officer_headers).get_json()["submodules"]
-        return next(p for p in listed if p["name"] == "asu")
+        return next(submodule for submodule in listed if submodule["name"] == "asu")
 
     asu = _asu()
     assert (asu["key_prefix"], asu["sources"], asu["subscribed"]) == ("asu/", 0, False)
@@ -97,8 +97,11 @@ def test_officer_subscribes_to_a_submodule(client, officer_headers, queued, clea
     assert again.get_json()["added"] == 0
     assert client.put(f"{base}/submodules/nope/subscription", headers=officer_headers).status_code == 404
     # The pages are the submodule's, not the org's
-    keys = [s["key"] for s in client.get(f"{base}/knowledge/sources", headers=officer_headers).get_json()["sources"]]
-    assert not [k for k in keys if k.startswith("asu/")]
+    keys = [
+        source["key"]
+        for source in client.get(f"{base}/knowledge/sources", headers=officer_headers).get_json()["sources"]
+    ]
+    assert not [key for key in keys if key.startswith("asu/")]
 
     assert client.delete(f"{base}/submodules/asu/subscription", headers=officer_headers).get_json() == {
         "subscribed": False

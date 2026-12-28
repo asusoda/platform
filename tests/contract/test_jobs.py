@@ -133,7 +133,7 @@ def test_heavy_jobs_of_one_org_run_one_at_a_time_and_other_orgs_go_on(app):
     spans: list[tuple[int | None, float, float]] = []
     lock = threading.Lock()
 
-    def heavy(org_id: int | None, n: int) -> None:
+    def heavy(org_id: int | None, number: int) -> None:
         start = time.monotonic()
         time.sleep(0.5)
         with lock:
@@ -141,19 +141,21 @@ def test_heavy_jobs_of_one_org_run_one_at_a_time_and_other_orgs_go_on(app):
 
     jobs.job("test.heavy", heavy=True, audit=False)(heavy)
     try:
-        jobs.defer("test.heavy", org_id=1, n=1)
-        jobs.defer("test.heavy", org_id=1, n=2)
-        jobs.defer("test.heavy", org_id=2, n=1)
-        jobs.defer("test.heavy", org_id=None, n=1)
+        jobs.defer("test.heavy", org_id=1, number=1)
+        jobs.defer("test.heavy", org_id=1, number=2)
+        jobs.defer("test.heavy", org_id=2, number=1)
+        jobs.defer("test.heavy", org_id=None, number=1)
         run_queued_jobs(concurrency=4)
     finally:
         jobs.JOBS.pop("test.heavy")
 
     assert sorted(org for org, _, _ in spans if org is not None) == [1, 1, 2]
-    (a_start, a_end), (b_start, b_end) = sorted((s, e) for org, s, e in spans if org == 1)
+    (a_start, a_end), (b_start, b_end) = sorted((start, end) for org, start, end in spans if org == 1)
     assert b_start >= a_end  # the second job of org 1 waited for the first
-    others = [(s, e) for org, s, e in spans if org != 1]
-    assert len(others) == 2 and all(s < a_end and e > a_start for s, e in others)  # org 2 and shared ran meanwhile
+    others = [(start, end) for org, start, end in spans if org != 1]
+    assert len(others) == 2 and all(
+        start < a_end and end > a_start for start, end in others
+    )  # org 2 and shared ran meanwhile
 
 
 def test_heavy_jobs_use_the_heavy_queue_and_an_org_lock(app):
@@ -168,8 +170,8 @@ def test_heavy_jobs_use_the_heavy_queue_and_an_org_lock(app):
         jobs.defer("test.heavy_row", org_id=None)
     finally:
         jobs.JOBS.pop("test.heavy_row")
-    with db_connect.engine.connect() as conn:
-        rows = conn.execute(
+    with db_connect.engine.connect() as connection:
+        rows = connection.execute(
             text("SELECT queue_name, lock FROM procrastinate_jobs WHERE task_name = 'test.heavy_row' ORDER BY id")
         ).all()
     assert [tuple(row) for row in rows] == [("heavy", "org:5"), ("heavy", "org:shared")]
@@ -211,8 +213,8 @@ def test_running_lists_the_jobs_that_run_now(app):
         jobs.defer("test.running", org_id=3)
     finally:
         jobs.JOBS.pop("test.running")
-    with db_connect.engine.begin() as conn:
-        conn.execute(text("UPDATE procrastinate_jobs SET status = 'doing' WHERE task_name = 'test.running'"))
+    with db_connect.engine.begin() as connection:
+        connection.execute(text("UPDATE procrastinate_jobs SET status = 'doing' WHERE task_name = 'test.running'"))
     with db_connect.SessionLocal() as db:
         assert {"name": "test.running", "org_id": 3, "count": 1} in jobs.running(db)
         assert jobs.queue_counts(db).get("doing", 0) >= 1

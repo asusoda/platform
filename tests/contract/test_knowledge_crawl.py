@@ -127,16 +127,16 @@ def test_due_sources(client, writer, pages):
     pages[url] = fetch.Fetched(url=url, body=_html("Due page text here."), content_type="text/html")
     key = _schedule(client, writer, url, fetch_every_hours=2)
     with db_connect.SessionLocal() as db:
-        assert key in [s.key for s in crawl.due(db, limit=1000)]
+        assert key in [source.key for source in crawl.due(db, limit=1000)]
         result = crawl.crawl_due(db, lambda org_id: None)
         assert result["crawled"] >= 1
-        assert key not in [s.key for s in crawl.due(db, limit=1000)]
+        assert key not in [source.key for source in crawl.due(db, limit=1000)]
         later = datetime.datetime.now(datetime.UTC).replace(tzinfo=None) + datetime.timedelta(hours=3)
-        assert key in [s.key for s in crawl.due(db, later, limit=1000)]
+        assert key in [source.key for source in crawl.due(db, later, limit=1000)]
         source = db.query(KnowledgeSource).filter_by(key=key).one()
         source.enabled = False
         db.commit()
-        assert key not in [s.key for s in crawl.due(db, later, limit=1000)]
+        assert key not in [source.key for source in crawl.due(db, later, limit=1000)]
 
 
 def test_schedule_rules(client, writer, monkeypatch):
@@ -206,7 +206,7 @@ def test_robots_rules():
 def test_chunking_and_pacing():
     text = "\n".join(f"Paragraph {i} " + "word " * 40 for i in range(5))
     chunks = extract.chunk_text(text, max_chars=300, overlap_chars=0)
-    assert all(len(c) <= 300 for c in chunks) and len(chunks) >= 4
+    assert all(len(chunk) <= 300 for chunk in chunks) and len(chunks) >= 4
 
     slept = []
     clock = iter([0.0, 0.5, 10.0])

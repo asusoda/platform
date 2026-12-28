@@ -68,7 +68,7 @@ def test_only_a_public_port_of_the_policy_binds_every_address(policy):
     checked = runner.validate_request(
         policy, "soda", "web", {**BODY, "ports": [{"container": 80, "host": 8080}, {"container": 81, "host": 8081}]}
     )
-    assert [(p["host"], p["public"]) for p in checked["ports"]] == [(8080, True), (8081, False)]
+    assert [(port["host"], port["public"]) for port in checked["ports"]] == [(8080, True), (8081, False)]
 
 
 def test_a_tcp_health_check_only_needs_the_port_to_accept(monkeypatch):
@@ -152,7 +152,9 @@ def _container(name, org, app, ports=(), group=None, network=None):
         "Id": name,
         "Config": {"Labels": labels, "Image": "ghcr.io/example/app:0.9"},
         "State": {"Status": "exited"},
-        "HostConfig": {"PortBindings": {f"{p}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(p)}] for p in ports}},
+        "HostConfig": {
+            "PortBindings": {f"{port}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}] for port in ports}
+        },
         "NetworkSettings": {"Networks": {network or f"platform-{org}": {"IPAddress": "10.89.0.2"}}},
     }
 
@@ -242,10 +244,10 @@ def served(tmp_path, monkeypatch):
     fake = runner_fake.start(path, monkeypatch)
 
     def request(method: str, url: str) -> tuple[int, dict]:
-        with sockets.socket(sockets.AF_UNIX, sockets.SOCK_STREAM) as conn:
-            conn.connect(path)
-            conn.sendall(f"{method} {url} HTTP/1.0\r\nContent-Length: 0\r\n\r\n".encode())
-            raw = b"".join(iter(lambda: conn.recv(65536), b""))
+        with sockets.socket(sockets.AF_UNIX, sockets.SOCK_STREAM) as connection:
+            connection.connect(path)
+            connection.sendall(f"{method} {url} HTTP/1.0\r\nContent-Length: 0\r\n\r\n".encode())
+            raw = b"".join(iter(lambda: connection.recv(65536), b""))
         head, _, body = raw.partition(b"\r\n\r\n")
         return int(head.split()[1]), json.loads(body)
 
@@ -365,7 +367,7 @@ def test_the_socket_is_0660_and_a_planted_symlink_is_not_followed(tmp_path, monk
     planted = tmp_path / "planted.sock"
     changed: list = []
     monkeypatch.setattr(os, "geteuid", lambda: 0)
-    monkeypatch.setattr(os, "lchown", lambda p, uid, gid: changed.append(p))
+    monkeypatch.setattr(os, "lchown", lambda path, uid, gid: changed.append(path))
 
     real_server = runner.Server
 

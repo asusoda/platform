@@ -26,7 +26,7 @@ def _ais_id() -> int:
 
 def test_listing_names_events_kinds_and_feeds(client, officer_headers, sent):
     body = client.get(BASE, headers=officer_headers).get_json()
-    keys = {e["key"] for e in body["events"]}
+    keys = {event["key"] for event in body["events"]}
     expected = {"errors", "job.failed", "pod.started", "pod.stopped", "app.deployed", "order.created"}
     assert expected | {"member.joined", "knowledge.crawl_failed", "monitor.down", "monitor.up"} <= keys
     assert body["kinds"] == [{"key": "discord", "label": "Discord", "example": "https://discord.com/api/webhooks/..."}]
@@ -44,7 +44,7 @@ def test_webhook_lifecycle(client, officer_headers, sent):
     assert hook["enabled"] is True
     listing = client.get(BASE, headers=officer_headers)
     assert "secret-TOKEN" not in listing.get_data(as_text=True)
-    assert [w["name"] for w in listing.get_json()["webhooks"]] == ["Ops"]
+    assert [webhook["name"] for webhook in listing.get_json()["webhooks"]] == ["Ops"]
 
     assert _create(client, officer_headers).status_code == 409
     changed = client.put(
@@ -143,7 +143,7 @@ def test_hourly_limit_is_stored_for_each_event(client, officer_headers, sent, mo
         events.emit("ais", "order.created", events.Message(title=f"Order {i}"))
     events.emit("ais", "errors", events.Message(title="KeyError"))
     titles = sorted(payload["embeds"][0]["title"] for _, payload in sent)
-    assert len(titles) == 3 and titles[0] == "KeyError" and all(t.startswith("Order") for t in titles[1:])
+    assert len(titles) == 3 and titles[0] == "KeyError" and all(title.startswith("Order") for title in titles[1:])
     # The count is in usage_counters, so every process and session sees it
     with db_connect.SessionLocal() as db:
         assert limits.used(db, _ais_id(), "alerts.messages") == 2
@@ -278,7 +278,7 @@ def test_events_of_a_module_that_is_off_are_kept_and_not_sent(client, officer_he
     assert client.put(switch, json={"modules": {"points.store": False}}, headers=officer_headers).status_code == 200
     try:
         listing = client.get(BASE, headers=officer_headers).get_json()
-        assert "order.created" not in {e["key"] for e in listing["events"]}
+        assert "order.created" not in {event["key"] for event in listing["events"]}
         # The dashboard sends back the saved list, with the hidden event in it
         saved = client.put(f"{BASE}/{hook['id']}", json={"events": hook["events"]}, headers=officer_headers)
         assert saved.status_code == 200 and saved.get_json()["events"] == ["errors", "order.created"]
@@ -306,17 +306,22 @@ def test_every_send_is_logged_on_the_destination_and_in_deliveries(client, offic
     assert listed["last_error"] == "Discord refused the message with status 400"
 
     page = _deliveries(client, officer_headers)
-    assert [(d["source"], d["ref"], d["status"], d["destination_id"]) for d in page["deliveries"]] == [
+    assert [
+        (delivery["source"], delivery["ref"], delivery["status"], delivery["destination_id"])
+        for delivery in page["deliveries"]
+    ] == [
         ("event", "errors", "failed", hook["id"]),
         ("event", "pod.started", "sent", hook["id"]),
     ]
     assert page["deliveries"][0]["error"] == "Discord refused the message with status 400"
     assert page["next"] is None
-    assert [d["ref"] for d in _deliveries(client, officer_headers, status="sent")["deliveries"]] == ["pod.started"]
+    assert [delivery["ref"] for delivery in _deliveries(client, officer_headers, status="sent")["deliveries"]] == [
+        "pod.started"
+    ]
     first = _deliveries(client, officer_headers, limit=1)
     assert len(first["deliveries"]) == 1 and first["next"] == first["deliveries"][0]["id"]
     rest = _deliveries(client, officer_headers, before=first["next"])
-    assert [d["ref"] for d in rest["deliveries"]] == ["pod.started"]
+    assert [delivery["ref"] for delivery in rest["deliveries"]] == ["pod.started"]
     assert client.get(f"{BASE}/deliveries?source=nope", headers=officer_headers).status_code == 400
     assert client.get(f"{BASE}/deliveries?limit=x", headers=officer_headers).status_code == 400
     assert client.get("/api/dashboard/soda/alerts/deliveries", headers=officer_headers).get_json() == {

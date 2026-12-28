@@ -50,8 +50,8 @@ def notion(monkeypatch):
             return Answer({"client_id": "client-1"})
         if url == "https://mcp.notion.com/token":
             seen["tokens"].append(data)
-            n = len(seen["tokens"])
-            return Answer({"access_token": f"access-{n}", "refresh_token": "refresh-1", "expires_in": 3600})
+            count = len(seen["tokens"])
+            return Answer({"access_token": f"access-{count}", "refresh_token": "refresh-1", "expires_in": 3600})
         return Answer({}, status=404)
 
     def mcp_post(url, json, headers, timeout):
@@ -81,7 +81,7 @@ def notion(monkeypatch):
 def soda(client, officer_headers, monkeypatch):
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    org_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    org_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
     yield org_id
     client.delete("/api/dashboard/soda/integrations/notion/oauth", headers=officer_headers)
 
@@ -105,8 +105,8 @@ def test_sign_in_saves_tokens_and_tools_pass_through(client, officer_headers, so
     body = {"name": "notes-agent", "kind": "agent", "scopes": ["notion:read"]}
     token = client.post(f"/api/organizations/{soda}/tokens", json=body, headers=officer_headers).get_json()["token"]
     tools = every_tool(client, {"Authorization": f"Bearer {token}"})
-    assert "notion.notion-search" in [t["name"] for t in tools]
-    assert "notion.notion-create-pages" not in [t["name"] for t in tools]
+    assert "notion.notion-search" in [tool["name"] for tool in tools]
+    assert "notion.notion-create-pages" not in [tool["name"] for tool in tools]
     assert notion["mcp"][-1] == "Bearer access-1"
 
 

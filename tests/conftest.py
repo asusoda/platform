@@ -40,9 +40,9 @@ def pytest_configure(config):
     try:
         with engine.connect():
             pass
-    except Exception as e:
+    except Exception as error:
         pytest.exit(
-            f"The test database {engine.url!r} is not reachable ({type(e).__name__}). "
+            f"The test database {engine.url!r} is not reachable ({type(error).__name__}). "
             "Start Postgres on 127.0.0.1:5432, or set TEST_DATABASE_URL to a Postgres database with pgvector.",
             returncode=4,
         )
@@ -60,12 +60,12 @@ def create_schema():
 
     load_models()
 
-    with db_connect.engine.begin() as conn:
-        conn.execute(text("DROP SCHEMA public CASCADE"))
-        conn.execute(text("CREATE SCHEMA public"))
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    with db_connect.engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         # The schema SQL has % signs, so it goes to the driver with no parameters
-        conn.connection.cursor().execute(SchemaManager.get_schema())
+        connection.connection.cursor().execute(SchemaManager.get_schema())
     Base.metadata.create_all(bind=db_connect.engine)
 
 

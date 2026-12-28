@@ -96,7 +96,7 @@ def test_missing_properties_names_each_missing_or_wrong_type():
     properties = {"Name": {"type": "title"}, "Published": {"type": "checkbox"}, "Location": {"type": "rich_text"}}
     client.notion = cast(Any, SimpleNamespace(data_sources=FakeDataSources(properties)))
     missing = client.missing_properties("db-1") or []
-    assert [(p.label(), p.required) for p in missing] == [
+    assert [(prop.label(), prop.required) for prop in missing] == [
         ("Date (date)", True),
         ("Location (select)", False),
         ("Description (rich text)", False),
@@ -148,7 +148,7 @@ def test_sync_due_picks_only_configured_orgs_that_are_due(app, monkeypatch):
         soda.calendar_sync_enabled = True
         db.commit()
         now = datetime.datetime(2026, 11, 29, 14)
-        assert [o.prefix for o in service.due_organizations(db, now)] == ["soda"]
+        assert [org.prefix for org in service.due_organizations(db, now)] == ["soda"]
         soda.calendar_last_attempt_at = now
         assert service.due_organizations(db, now) == []
         soda.calendar_last_attempt_at = None
@@ -202,7 +202,7 @@ def test_a_failed_sync_shows_on_activity_with_the_missing_properties(client, off
         def missing_properties(self, data_source_id):
             from modules.calendar.events import PROPERTIES
 
-            return [p for p in PROPERTIES if p.name == "Date"]
+            return [prop for prop in PROPERTIES if prop.name == "Date"]
 
     monkeypatch.setattr(service.get_service(), "notion_for", lambda db, org: Notion())
     db = db_connect.SessionLocal()
@@ -216,9 +216,9 @@ def test_a_failed_sync_shows_on_activity_with_the_missing_properties(client, off
         settings = client.get(f"/api/organizations/{org.id}/calendar", headers=officer_headers).get_json()
         assert settings["last_error"] == result["message"] and settings["missing_properties"] == ["Date (date)"]
         notices = client.get("/api/dashboard/soda/notifications", headers=officer_headers).get_json()["notifications"]
-        problem = next(n for n in notices if n["module"] == "calendar" and n["kind"] == "problem")
+        problem = next(notice for notice in notices if notice["module"] == "calendar" and notice["kind"] == "problem")
         assert "Date (date)" in problem["message"] and problem["link"] == "calendar"
-        event = next(n for n in notices if n["module"] == "calendar" and n["kind"] == "event")
+        event = next(notice for notice in notices if notice["module"] == "calendar" and notice["kind"] == "event")
         assert event["subject"] == "Calendar sync failed" and "Date (date)" in event["message"]
     finally:
         db.rollback()

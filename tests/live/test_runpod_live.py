@@ -39,7 +39,7 @@ def test_the_cpu_catalog_has_a_flavor_for_a_small_app(client):
     flavors = client.cpu_types()
     runpod_v2.check({"cpus": flavors}, "ListCpuTypesResponse")
     picked = runpod.smallest_cpu(flavors, 1024, 2)
-    assert picked["vcpuCount"] >= 2 and picked["id"] in {f["id"] for f in flavors}
+    assert picked["vcpuCount"] >= 2 and picked["id"] in {flavor["id"] for flavor in flavors}
 
 
 def _wait(client, pod_id: str, status: str) -> dict:

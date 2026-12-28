@@ -83,10 +83,10 @@ def _sqlite(path: Path, revision: str = REVISION, orphan: bool = False, legacy: 
 
 def _postgres(url: str, revision: str = REVISION) -> None:
     engine = sa.create_engine(url)
-    with engine.begin() as conn:
+    with engine.begin() as connection:
         for statement in POSTGRES_DDL:
-            conn.execute(sa.text(statement))
-        conn.execute(sa.text("INSERT INTO alembic_version VALUES (:rev)"), {"rev": revision})
+            connection.execute(sa.text(statement))
+        connection.execute(sa.text("INSERT INTO alembic_version VALUES (:rev)"), {"rev": revision})
     engine.dispose()
 
 
@@ -98,18 +98,22 @@ def test_copy_moves_every_row_and_verifies(tmp_path, fresh_database, capsys):
     assert "Verified" in capsys.readouterr().out
 
     engine = sa.create_engine(fresh_database)
-    with engine.begin() as conn:
-        orgs = conn.execute(sa.text("SELECT id, prefix, is_active, config, created_at FROM organizations ORDER BY id"))
+    with engine.begin() as connection:
+        orgs = connection.execute(
+            sa.text("SELECT id, prefix, is_active, config, created_at FROM organizations ORDER BY id")
+        )
         rows = [tuple(row) for row in orgs]
-        assert [(r[0], r[1], r[2], r[3]) for r in rows] == [
+        assert [(row[0], row[1], row[2], row[3]) for row in rows] == [
             (1, "soda", True, {"modules": {"points": True}}),
             (2, "ais", False, None),
         ]
         assert rows[0][4].microsecond == 123456
-        assert conn.execute(sa.text("SELECT embedding::text FROM chunks")).scalar() == "[0.1,0.2,0.3]"
+        assert connection.execute(sa.text("SELECT embedding::text FROM chunks")).scalar() == "[0.1,0.2,0.3]"
         # The sequence is past the copied ids, so the next insert gets a new id
         assert (
-            conn.execute(sa.text("INSERT INTO points (organization_id, points) VALUES (1, 1) RETURNING id")).scalar()
+            connection.execute(
+                sa.text("INSERT INTO points (organization_id, points) VALUES (1, 1) RETURNING id")
+            ).scalar()
             == 6
         )
     engine.dispose()
@@ -130,8 +134,8 @@ def test_a_different_revision_is_refused(tmp_path, fresh_database, capsys):
     assert _script().main([source, fresh_database]) == 2
     assert "same revision" in capsys.readouterr().out
     engine = sa.create_engine(fresh_database)
-    with engine.connect() as conn:
-        assert conn.execute(sa.text("SELECT count(*) FROM organizations")).scalar() == 0
+    with engine.connect() as connection:
+        assert connection.execute(sa.text("SELECT count(*) FROM organizations")).scalar() == 0
     engine.dispose()
 
 
@@ -168,6 +172,6 @@ def test_leave_refuses_a_name_that_has_a_target(tmp_path, fresh_database, capsys
     assert _script().main(["--leave", "points", source, fresh_database]) == 2
     assert "points" in capsys.readouterr().out
     engine = sa.create_engine(fresh_database)
-    with engine.connect() as conn:
-        assert conn.execute(sa.text("SELECT count(*) FROM points")).scalar() == 0
+    with engine.connect() as connection:
+        assert connection.execute(sa.text("SELECT count(*) FROM points")).scalar() == 0
     engine.dispose()

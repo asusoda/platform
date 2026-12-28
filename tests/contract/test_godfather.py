@@ -153,7 +153,7 @@ def test_officer_creates_and_lists_a_pod(client, officer_headers, runpod):
     assert "PRIVATE" not in str(body)
 
     pods = client.get("/api/compute/soda/pods", headers=officer_headers).get_json()["pods"]
-    assert [(p["id"], p["name"], p["status"]) for p in pods] == [("pod1", "workshop", "RUNNING")]
+    assert [(pod["id"], pod["name"], pod["status"]) for pod in pods] == [("pod1", "workshop", "RUNNING")]
 
 
 def test_cpu_pods_and_bad_requests(client, officer_headers, runpod):
@@ -187,7 +187,7 @@ def test_member_sees_and_connects_to_shared_running_pods(client, member_client, 
         "/api/compute/soda/pods/pod1", json={"allowed_users": [MEMBER_DISCORD_ID]}, headers=officer_headers
     )
     assert shared.get_json()["pod"]["allowed_users"] == [MEMBER_DISCORD_ID]
-    assert [p["id"] for p in member_client.get("/api/compute/soda/me/pods").get_json()["pods"]] == ["pod1"]
+    assert [pod["id"] for pod in member_client.get("/api/compute/soda/me/pods").get_json()["pods"]] == ["pod1"]
 
     info = member_client.post("/api/compute/soda/me/pods/pod1/connect", json={"public_key": key}).get_json()["ssh_info"]
     assert (info["host"], info["port"], info["username"], info["is_admin"]) == ("203.0.113.5", 40022, "root", False)
@@ -216,20 +216,20 @@ def test_member_page_lists_the_members_pods_sessions_and_connections(
 
     page = member_client.get("/api/compute/soda/me").get_json()
     assert page["organization"]["prefix"] == "soda"
-    assert [(p["id"], p["status"], p["image_current"]) for p in page["pods"]] == [("pod1", "EXITED", True)]
+    assert [(pod["id"], pod["status"], pod["image_current"]) for pod in page["pods"]] == [("pod1", "EXITED", True)]
     assert page["sessions"] == [] and page["connections"] == []
     assert page["cli"] == {"package": "godfather-cli", "install": "pip install godfather-cli"}
 
     client.post("/api/compute/soda/pods/pod1/action", json={"action": "start"}, headers=officer_headers)
     member_client.post("/api/compute/soda/me/pods/pod1/connect", json={"public_key": _user_key()})
     connections = member_client.get("/api/compute/soda/me").get_json()["connections"]
-    assert [(c["pod_id"], c["is_admin"]) for c in connections] == [("pod1", False)]
+    assert [(connection["pod_id"], connection["is_admin"]) for connection in connections] == [("pod1", False)]
 
 
 def test_gpu_types_list_stock_for_the_chosen_cloud(client, officer_headers, runpod):
     answer = client.get("/api/compute/soda/gpu-types?cloud=COMMUNITY", headers=officer_headers)
     gpus = answer.get_json()["gpu_types"]
-    assert [(g["id"], g["availability"], g["price"]) for g in gpus] == [
+    assert [(gpu["id"], gpu["availability"], gpu["price"]) for gpu in gpus] == [
         ("NVIDIA RTX A4500", "LOW", 0.19),
         ("NVIDIA RTX A6000", "LOW", 0.33),
         ("NVIDIA RTX A4000", "NONE", 0.17),
@@ -237,7 +237,10 @@ def test_gpu_types_list_stock_for_the_chosen_cloud(client, officer_headers, runp
     secure = client.get("/api/compute/soda/gpu-types?cloud=secure", headers=officer_headers).get_json()
     assert secure["gpu_types"][0]["id"] == "NVIDIA L4"
     client.get("/api/compute/soda/gpu-types?cloud=COMMUNITY", headers=officer_headers)
-    assert [c for c in runpod.calls if c[0] == "gpu_types"] == [("gpu_types", "COMMUNITY"), ("gpu_types", "SECURE")]
+    assert [call for call in runpod.calls if call[0] == "gpu_types"] == [
+        ("gpu_types", "COMMUNITY"),
+        ("gpu_types", "SECURE"),
+    ]
     assert client.get("/api/compute/soda/gpu-types?cloud=MOON", headers=officer_headers).status_code == 400
     assert client.get("/api/compute/soda/gpu-types").status_code == 401
 
@@ -343,8 +346,8 @@ def test_keys_are_stored_encrypted_and_reused(client, officer_headers, runpod):
     db = db_connect.SessionLocal()
     rows = db.query(ComputeKey).all()
     db.close()
-    assert sorted(r.kind for r in rows) == ["backend", "user_ca"]
-    assert all("PRIVATE KEY" not in r.private_key for r in rows)
+    assert sorted(row.kind for row in rows) == ["backend", "user_ca"]
+    assert all("PRIVATE KEY" not in row.private_key for row in rows)
 
 
 def test_without_a_runpod_key_the_org_is_told(client, officer_headers, app, monkeypatch):
@@ -355,7 +358,7 @@ def test_without_a_runpod_key_the_org_is_told(client, officer_headers, app, monk
 
 def test_turning_godfather_off_hides_the_routes(client, officer_headers, runpod, restore_soda_config):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    soda_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    soda_id = next(org["id"] for org in orgs if org["prefix"] == "soda")
     client.put(f"/api/organizations/{soda_id}/modules", json={"modules": {"godfather": False}}, headers=officer_headers)
     assert client.get("/api/compute/soda/pods", headers=officer_headers).status_code == 404
 
@@ -380,8 +383,10 @@ class FakeSFTP:
         if path not in self.dirs:
             raise FileNotFoundError(path)
         prefix = path.rstrip("/") + "/"
-        names = {p[len(prefix) :] for p in [*self.files, *self.dirs] if p.startswith(prefix) and p != path}
-        return [self._attr(n, prefix + n) for n in sorted(names) if "/" not in n]
+        names = {
+            known[len(prefix) :] for known in [*self.files, *self.dirs] if known.startswith(prefix) and known != path
+        }
+        return [self._attr(name, prefix + name) for name in sorted(names) if "/" not in name]
 
     def stat(self, path):
         if path not in self.files and path not in self.dirs:
@@ -466,7 +471,7 @@ def test_officers_manage_files_on_a_running_pod(client, officer_headers, pod_fs)
 
     listing = client.get(base, headers=officer_headers).get_json()
     assert listing["path"] == "/workspace"
-    assert [(f["name"], f["type"]) for f in listing["files"]] == [("data", "directory"), ("train.py", "file")]
+    assert [(file["name"], file["type"]) for file in listing["files"]] == [("data", "directory"), ("train.py", "file")]
     assert opened[0] == ("203.0.113.5", 40022, True)
 
     read = client.post(f"{base}/read", json={"path": "/workspace/../workspace/train.py"}, headers=officer_headers)
@@ -636,7 +641,7 @@ def test_cli_token_works_on_member_routes(app, client, officer_headers, runpod, 
     assert page.status_code == 200 and token and page.headers["Cache-Control"] == "no-store"
 
     bearer = {"Authorization": f"Bearer {token}"}
-    assert [p["id"] for p in client.get("/api/compute/soda/me/pods", headers=bearer).get_json()["pods"]] == ["pod1"]
+    assert [pod["id"] for pod in client.get("/api/compute/soda/me/pods", headers=bearer).get_json()["pods"]] == ["pod1"]
     info = client.post("/api/compute/soda/me/pods/pod1/connect", json={"public_key": _user_key()}, headers=bearer)
     assert info.status_code == 200 and info.get_json()["ssh_info"]["is_admin"] is False
 
@@ -777,7 +782,7 @@ def test_member_sessions_list_upcoming_sessions_of_pods_the_member_may_use(clien
     db.commit()
     sessions = schedule.member_sessions(db, org_id, MEMBER_DISCORD_ID, now=now)
     db.close()
-    assert [s["title"] for s in sessions] == ["soon", "later"]
+    assert [session["title"] for session in sessions] == ["soon", "later"]
     first = sessions[0]
     assert first["pod_id"] == "pod1" and first["pod_name"] == "workshop" and "created_by" not in first
     start = datetime.datetime.fromisoformat(first["start_at"])
@@ -870,9 +875,9 @@ def test_the_same_request_id_twice_gives_one_pod(client, officer_headers, runpod
     again = _create(client, officer_headers, request_id=REQUEST_ID.upper())
     assert (first.status_code, again.status_code) == (201, 201)
     assert first.get_json()["pod"]["id"] == again.get_json()["pod"]["id"] == "pod1"
-    assert [c[0] for c in runpod.calls] == ["create"]
+    assert [call[0] for call in runpod.calls] == ["create"]
     pods = client.get("/api/compute/soda/pods", headers=officer_headers).get_json()["pods"]
-    assert [p["id"] for p in pods] == ["pod1"]
+    assert [pod["id"] for pod in pods] == ["pod1"]
     assert _create(client, officer_headers, request_id="not-a-uuid").status_code == 400
 
 
@@ -888,10 +893,10 @@ def test_two_creates_at_once_give_one_201_and_one_409(client, officer_headers, r
         db = db_connect.SessionLocal()
         try:
             listed = service.list_pods(db, _soda_id(db), runpod)
-            seen.append([(p["id"], p["status"]) for p in listed])
+            seen.append([(pod["id"], pod["status"]) for pod in listed])
             service.create_pod(db, _soda_id(db), {"name": "workshop", "request_id": REQUEST_ID}, None, "img", runpod)
-        except service.GodfatherError as e:
-            seen.append(e.status)
+        except service.GodfatherError as error:
+            seen.append(error.status)
         finally:
             db.close()
         return create(body)
@@ -899,7 +904,7 @@ def test_two_creates_at_once_give_one_201_and_one_409(client, officer_headers, r
     runpod.create_pod = create_while_the_same_request_arrives
     assert _create(client, officer_headers, request_id=REQUEST_ID).status_code == 201
     assert seen == [[(f"pending-{REQUEST_ID}", "PROVISIONING")], 409]
-    assert [c[0] for c in runpod.calls] == ["create"]
+    assert [call[0] for call in runpod.calls] == ["create"]
 
 
 def test_the_request_id_is_unique_for_each_org(app, runpod):
@@ -933,7 +938,7 @@ def test_a_create_that_times_out_adopts_the_pod_by_name(client, officer_headers,
     assert response.get_json()["pod"]["id"] == "pod1"
     assert set(runpod.pods) == {"old1", "pod1"}
     pods = client.get("/api/compute/soda/pods", headers=officer_headers).get_json()["pods"]
-    assert [(p["id"], p["status"]) for p in pods] == [("pod1", "RUNNING")]
+    assert [(pod["id"], pod["status"]) for pod in pods] == [("pod1", "RUNNING")]
 
 
 def test_a_refused_create_leaves_no_row_and_adopts_nothing(client, officer_headers, runpod):
@@ -997,7 +1002,9 @@ def test_connections_are_recorded_and_listed(client, member_client, officer_head
     connected = member_client.post("/api/compute/soda/me/pods/pod1/connect", json={"public_key": _user_key()})
     assert connected.status_code == 200
     recent = client.get(base, headers=officer_headers).get_json()["recent"]
-    assert [(r["discord_id"], r["name"], r["is_admin"]) for r in recent] == [(MEMBER_DISCORD_ID, "Alice A", False)]
+    assert [(connection["discord_id"], connection["name"], connection["is_admin"]) for connection in recent] == [
+        (MEMBER_DISCORD_ID, "Alice A", False)
+    ]
     assert recent[0]["username"] == connected.get_json()["ssh_info"]["user_folder"] and recent[0]["created_at"]
     assert member_client.get(base).status_code in (401, 403)
     assert client.get("/api/compute/soda/pods/nope/members", headers=officer_headers).status_code == 404
@@ -1026,7 +1033,7 @@ def test_old_connections_are_deleted(client, officer_headers, runpod):
     db.add(ComputeConnection(organization_id=org_id, pod_id="pod1", discord_id="1", username="old", created_at=old))
     db.commit()
     connections.record_connection(db, org_id, "pod1", "2", "new", True)
-    assert [c.username for c in db.query(ComputeConnection).all()] == ["new"]
+    assert [connection.username for connection in db.query(ComputeConnection).all()] == ["new"]
     db.close()
 
 
@@ -1171,7 +1178,7 @@ def test_a_pod_from_before_the_check_must_be_recreated(client, member_client, of
         False,
     )
     assert row.image_version == "2.3.0" and str(row.image_digest).startswith("sha256:")
-    assert [s.pod_id for s in db.query(ComputeSession).all()] == [new_id]
+    assert [session.pod_id for session in db.query(ComputeSession).all()] == [new_id]
     db.close()
     ok = member_client.post(f"/api/compute/soda/me/pods/{new_id}/connect", json={"public_key": _user_key()})
     assert ok.status_code == 200
@@ -1320,12 +1327,12 @@ def test_the_godfather_tools_manage_pods_sessions_and_settings(client, godfather
     call = functools.partial(_godfather_tool, client, godfather_agent)
     pod = call("godfather.create_pod", confirm=True, name="workshop", is_public=False)["pod"]
     assert pod["id"] == "pod1" and pod["created_by"].startswith("agent:gf-agent#")
-    assert [p["id"] for p in call("godfather.pods")["pods"]] == ["pod1"]
+    assert [pod["id"] for pod in call("godfather.pods")["pods"]] == ["pod1"]
 
     updated = call("godfather.update_pod", pod_id="pod1", allowed_users=[MEMBER_DISCORD_ID])["pod"]
     assert updated["allowed_users"] == [MEMBER_DISCORD_ID]
     assert MEMBER_DISCORD_ID in [
-        m["discord_id"] for m in call("godfather.pod_members", pod_id="pod1")["access"]["allowed"]
+        member["discord_id"] for member in call("godfather.pod_members", pod_id="pod1")["access"]["allowed"]
     ]
 
     call("godfather.pod_action", confirm=True, pod_id="pod1", action="stop")
@@ -1338,7 +1345,7 @@ def test_the_godfather_tools_manage_pods_sessions_and_settings(client, godfather
         start_at="2099-10-09T00:00:00Z",
         stop_at="2099-10-09T02:00:00Z",
     )["session"]
-    assert [s["id"] for s in call("godfather.sessions", pod_id="pod1")["sessions"]] == [session["id"]]
+    assert [session["id"] for session in call("godfather.sessions", pod_id="pod1")["sessions"]] == [session["id"]]
     assert call("godfather.delete_session", pod_id="pod1", session_id=session["id"]) == {"deleted": session["id"]}
     assert call("godfather.sessions", pod_id="pod1")["sessions"] == []
 
@@ -1353,7 +1360,7 @@ def test_the_godfather_file_tools_work_on_a_running_pod(client, godfather_agent,
     call = functools.partial(_godfather_tool, client, godfather_agent)
     call("godfather.create_pod", confirm=True, name="workshop")
     listed = call("godfather.list_files", pod_id="pod1")
-    assert listed["path"] == "/workspace" and [f["name"] for f in listed["files"]] == ["data", "train.py"]
+    assert listed["path"] == "/workspace" and [file["name"] for file in listed["files"]] == ["data", "train.py"]
     assert call("godfather.read_file", pod_id="pod1", path="/workspace/train.py")["content"] == "print('hi')\n"
     call("godfather.write_file", confirm=True, pod_id="pod1", path="/workspace/a.txt", content="hello")
     assert sftp.files["/workspace/a.txt"] == b"hello"

@@ -25,7 +25,7 @@ from modules.knowledge.submodules.asu.sources.shuttles import extract_shuttles
 from modules.knowledge.submodules.asu.sources.sports import extract_sports
 
 FIXTURES = Path(__file__).parent / "asu_fixtures"
-QUERY_SOURCES = {q.key: q for q in SUBMODULE.queries}
+QUERY_SOURCES = {query.key: query for query in SUBMODULE.queries}
 
 
 def page(name: str) -> Fetched:
@@ -112,7 +112,7 @@ def test_sports_keep_fixture_opponent_date_and_venue_together():
     assert texas_tech.startswith("Football") and "Date September 13, 2025" in texas_tech
 
 
-@pytest.mark.parametrize("key", sorted(set(SOURCES) - {p.key for p in PAGES}))
+@pytest.mark.parametrize("key", sorted(set(SOURCES) - {page.key for page in PAGES}))
 def test_registered_source_carries_its_extractor(key):
     assert callable(SOURCES[key].extractor)
 
@@ -223,8 +223,8 @@ def test_shuttle_times_in_arizona_time():
 
     now = datetime.datetime(2026, 9, 12, 16, 0, tzinfo=ARIZONA)
 
-    def at(h, m):
-        return int(datetime.datetime(2026, 9, 12, h, m, tzinfo=ARIZONA).timestamp())
+    def at(hour, minute):
+        return int(datetime.datetime(2026, 9, 12, hour, minute, tzinfo=ARIZONA).timestamp())
 
     routes = [{"routeID": 1, "longName": "Mercado"}, {"routeID": 2, "longName": "Polytechnic-Tempe"}]
     stops = [{"stopID": 10, "longName": "Lot 37"}, {"stopID": 11, "longName": "SIM Building"}]

@@ -27,7 +27,7 @@ def entries(app):
 @pytest.fixture
 def soda_id(client, officer_headers, restore_soda_config):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 def test_write_is_recorded(client, officer_headers, soda_id, entries):
@@ -69,7 +69,7 @@ def test_org_audit_shows_only_that_org(client, officer_headers, soda_id):
     audit.record("POST /api/points/<string:org_prefix>/users", source="api", org="soda")
     response = client.get(f"/api/organizations/{soda_id}/audit", headers=officer_headers)
     assert response.status_code == 200
-    orgs = {e["org"] for e in response.get_json()["entries"]}
+    orgs = {entry["org"] for entry in response.get_json()["entries"]}
     assert orgs == {"soda"}
 
 
@@ -86,7 +86,7 @@ def test_superadmin_audit_needs_the_superadmin(client, monkeypatch, app):
         assert client.get("/api/superadmin/audit", headers=headers_for(OFFICER_DISCORD_ID)).status_code == 403
         response = client.get("/api/superadmin/audit?org=ais", headers=headers_for(SUPERADMIN_ID))
         assert response.status_code == 200
-        assert all(e["org"] == "ais" for e in response.get_json()["entries"])
+        assert all(entry["org"] == "ais" for entry in response.get_json()["entries"])
     finally:
         access.clear_cache()
 

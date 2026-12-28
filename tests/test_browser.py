@@ -145,7 +145,7 @@ def test_guard_routes_every_request_caps_them_and_closes_websockets(sent):
     for route in routes:
         assert context.handler is not None
         context.handler(route)
-    assert [r.done[0] for r in routes if r.done] == ["fulfill", "fulfill", "abort"]
+    assert [route.done[0] for route in routes if route.done] == ["fulfill", "fulfill", "abort"]
 
     class Socket:
         closed = False

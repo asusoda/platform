@@ -37,6 +37,6 @@ def gpu_types(db, org_id: int, cloud: str, client: hosting.HostingClient | None 
                     "availability": stock if stock in STOCK else "NONE",
                 }
             )
-        return sorted(found, key=lambda g: (STOCK.index(g["availability"]), g["price"] or 0, str(g["name"])))
+        return sorted(found, key=lambda gpu: (STOCK.index(gpu["availability"]), gpu["price"] or 0, str(gpu["name"])))
 
     return cache.get_or_compute(("godfather.gpu_types", org_id, cloud), GPU_TYPES_SECONDS, fetch)

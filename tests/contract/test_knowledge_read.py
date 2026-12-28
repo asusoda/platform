@@ -31,8 +31,12 @@ def test_officer_reads_the_full_text_without_overlap(client, officer_headers):
     body = response.get_json()
     assert body["source"]["key"] == key and body["source"]["title"] == "Guide" and body["source"]["own"] is True
     assert body["source"]["url"] == "https://example.edu/guide" and body["source"]["chunk_count"] == 4
-    assert [p["text"] for p in body["passages"]] == ["Title\nFirst paragraph.", "Second paragraph.", "Third paragraph."]
-    assert [p["ordinal"] for p in body["passages"]] == [0, 1, 2]
+    assert [passage["text"] for passage in body["passages"]] == [
+        "Title\nFirst paragraph.",
+        "Second paragraph.",
+        "Third paragraph.",
+    ]
+    assert [passage["ordinal"] for passage in body["passages"]] == [0, 1, 2]
     assert body["offset"] == 0 and body["next_offset"] is None and body["total"] == 3 and body["focus"] == []
 
 
@@ -67,7 +71,7 @@ def test_search_result_chunk_marks_its_rows(client, officer_headers):
     hit = client.post("/api/knowledge/search", json={"query": word}, headers=writer).get_json()["results"][0]
 
     body = _read(client, officer_headers, "soda", key, chunk=hit["chunk_id"]).get_json()
-    by_id = {p["id"]: p["text"] for p in body["passages"]}
+    by_id = {passage["id"]: passage["text"] for passage in body["passages"]}
     assert sorted(by_id[i] for i in body["focus"]) == ["intro", "middle"]
 
 
@@ -78,9 +82,11 @@ def test_pages_start_at_the_focus_and_follow_next_offset(client, officer_headers
     _put(client, writer, key, [{"content": f"row {i}"} for i in range(8)])
 
     first = _read(client, officer_headers, "soda", key).get_json()
-    assert [p["text"] for p in first["passages"]] == ["row 0", "row 1", "row 2"] and first["next_offset"] == 3
+    assert [passage["text"] for passage in first["passages"]] == ["row 0", "row 1", "row 2"] and first[
+        "next_offset"
+    ] == 3
     last = _read(client, officer_headers, "soda", key, offset=6).get_json()
-    assert [p["text"] for p in last["passages"]] == ["row 6", "row 7"] and last["next_offset"] is None
+    assert [passage["text"] for passage in last["passages"]] == ["row 6", "row 7"] and last["next_offset"] is None
 
     target = _read(client, officer_headers, "soda", key, offset=6).get_json()["passages"][1]["id"]
     focused = _read(client, officer_headers, "soda", key, chunk=target).get_json()

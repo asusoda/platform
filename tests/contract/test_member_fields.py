@@ -126,7 +126,7 @@ def test_profile_fields_merge_and_validate(client, officer_headers, carol):
 
 def test_snapshotted_routes_return_only_legacy_keys(client, officer_headers):
     users = client.get("/api/points/soda/users", headers=officer_headers).get_json()["users"]
-    alice = next(u for u in users if u["email"] == MEMBER_EMAIL)
+    alice = next(user for user in users if user["email"] == MEMBER_EMAIL)
     assert alice["asu_id"] == "1200000001"
     assert "academic_standing" in alice
     assert not {"student_id", "class_standing", "profile_fields"} & set(alice)

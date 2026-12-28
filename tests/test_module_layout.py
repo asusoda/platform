@@ -15,12 +15,12 @@ from flask import Blueprint
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = ROOT / "modules"
-NAMES = sorted(p.name for p in MODULES.iterdir() if (p / "__init__.py").exists())
+NAMES = sorted(path.name for path in MODULES.iterdir() if (path / "__init__.py").exists())
 # Each sub-module folder, modules/<module>/submodules/<name>/, by its key <module>.<name>
 SUBMODULE_DIRS = {
-    f"{p.parent.parent.name}.{p.name}": p
-    for p in sorted(MODULES.glob("*/submodules/*"))
-    if (p / "__init__.py").exists()
+    f"{path.parent.parent.name}.{path.name}": path
+    for path in sorted(MODULES.glob("*/submodules/*"))
+    if (path / "__init__.py").exists()
 }
 SUBMODULE_KEYS = sorted(SUBMODULE_DIRS)
 # Packages next to modules/ that hold a layer, such as hosting/
@@ -106,7 +106,7 @@ def test_switches_are_optional_modules():
     from modules.registry import MOUNTS
 
     load_tools()
-    switches = [m for mount in MOUNTS for m in [mount.module, *mount.endpoint_modules.values()]]
+    switches = [key for mount in MOUNTS for key in [mount.module, *mount.endpoint_modules.values()]]
     switches += [spec.module for spec in TOOLS.values()]
     keys = switch_keys()
     for module in filter(None, switches):
@@ -157,7 +157,9 @@ def test_hosting_is_a_layer_in_no_category():
 def test_flask_free_files_are_in_the_contract():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())
     contract = next(
-        c for c in config["tool"]["importlinter"]["contracts"] if c["name"] == "service modules do not import Flask"
+        contract
+        for contract in config["tool"]["importlinter"]["contracts"]
+        if contract["name"] == "service modules do not import Flask"
     )
     patterns = contract["source_modules"]
     paths = [*MODULES.rglob("*.py"), *(path for name in LAYER_NAMES for path in (ROOT / name).rglob("*.py"))]
@@ -167,7 +169,7 @@ def test_flask_free_files_are_in_the_contract():
         dotted = ".".join(path.relative_to(ROOT).with_suffix("").parts)
         if dotted.removeprefix("modules.") in FLASK_FILES or path.stem in FLASK_FILES:
             continue
-        covered = any(fnmatch.fnmatchcase(dotted, p) or dotted.startswith(p + ".") for p in patterns)
+        covered = any(fnmatch.fnmatchcase(dotted, pattern) or dotted.startswith(pattern + ".") for pattern in patterns)
         assert covered, f"Add {dotted} to the Flask-free contract in pyproject.toml, or import Flask only in api.py"
 
 
@@ -244,14 +246,14 @@ def test_readme_files_table_names_each_file(name):
     named = set()
     for row in table.group(1).splitlines():
         if row.startswith("| `"):
-            named.update(n.rstrip("/") for n in re.findall(r"`([^`]+)`", row.split("|")[1]))
+            named.update(name.rstrip("/") for name in re.findall(r"`([^`]+)`", row.split("|")[1]))
     for path in sorted(folder.iterdir()):
         is_file = path.suffix == ".py" and path.name != "__init__.py"
         is_package = path.is_dir() and (path / "__init__.py").exists() and path.name != "submodules"
-        if (is_file or is_package) and not any(n == path.name or n.startswith(f"{path.name}/") for n in named):
+        if (is_file or is_package) and not any(name == path.name or name.startswith(f"{path.name}/") for name in named):
             raise AssertionError(f"Name `{path.name}` in the Files table of {where}/README.md")
-    for n in sorted(named):
-        assert (folder / n).exists(), f"The Files table of {where}/README.md names `{n}`, which does not exist"
+    for file in sorted(named):
+        assert (folder / file).exists(), f"The Files table of {where}/README.md names `{file}`, which does not exist"
 
 
 def test_data_model_lists_every_table():

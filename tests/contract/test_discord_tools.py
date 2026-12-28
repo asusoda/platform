@@ -79,7 +79,7 @@ class Http:
             channel = path.split("/")[2]
             found = self.messages.get(channel, [])
             if "before" in query:
-                found = [m for m in found if int(m["id"]) < int(query["before"][0])]
+                found = [message for message in found if int(message["id"]) < int(query["before"][0])]
             return FakeResponse(status_code=200, body=found[: int(query["limit"][0])])
         return FakeResponse(status_code=200, body=routes[path]) if path in routes else FakeResponse(status_code=404)
 
@@ -106,25 +106,25 @@ def test_server_and_channels(client, discord):
     server = _result(client, headers, "discord.server")
     assert server["name"] == "SoDA" and server["channels"] == {"category": 1, "text": 2, "voice": 1}
     listed = _result(client, headers, "discord.channels")
-    by_name = {c["name"]: c for c in listed["channels"]}
+    by_name = {channel["name"]: channel for channel in listed["channels"]}
     assert by_name["announcements"]["category"] == "Info" and by_name["announcements"]["private"] is False
     assert by_name["officers"]["private"] is True
     assert "Info" not in by_name
     assert listed["threads"][0]["name"] == "friday plan"
-    assert [c["name"] for c in _result(client, headers, "discord.channels", query="#announce")["channels"]] == [
-        "announcements"
-    ]
+    assert [
+        channel["name"] for channel in _result(client, headers, "discord.channels", query="#announce")["channels"]
+    ] == ["announcements"]
 
 
 def test_messages_newest_first_with_links(client, discord):
     headers = _issue("discord:read")
     result = _result(client, headers, "discord.messages", channel_id="100011", limit=2, days=7)
     rows = result["messages"]
-    assert [r["content"] for r in rows] == ["meeting moved to friday 0", "meeting moved to friday 1"]
+    assert [row["content"] for row in rows] == ["meeting moved to friday 0", "meeting moved to friday 1"]
     assert rows[0]["url"] == f"https://discord.com/channels/{discord.guild}/100011/{rows[0]['id']}"
     assert result["next_before"] == rows[-1]["id"]
     older = _result(client, headers, "discord.messages", channel_id="100011", before=result["next_before"])
-    assert [r["content"] for r in older["messages"]] == ["meeting moved to friday 2"]
+    assert [message["content"] for message in older["messages"]] == ["meeting moved to friday 2"]
 
 
 def test_a_channel_of_another_server_is_not_found(client, discord):
@@ -137,7 +137,7 @@ def test_a_channel_of_another_server_is_not_found(client, discord):
 def test_search_reads_every_text_channel(client, discord):
     headers = _issue("discord:read")
     found = _result(client, headers, "discord.search", query="Hackathon budget")
-    assert [m["channel_id"] for m in found["matches"]] == ["100012"]
+    assert [match["channel_id"] for match in found["matches"]] == ["100012"]
     assert found["scanned"] == 4 and found["channels"] == 2
     by_author = _result(client, headers, "discord.search", query="friday", author_id="100502")
     assert by_author["matches"] == []

@@ -64,7 +64,7 @@ def owners(app):
 
 def _by_name(response):
     assert response.status_code == 200, response.get_json()
-    return {s["name"]: s for s in response.get_json()["services"]}
+    return {service["name"]: service for service in response.get_json()["services"]}
 
 
 def test_no_agent_file_shows_no_services(client, superadmin, agent_file):
@@ -88,7 +88,7 @@ def test_owners_come_from_labels(client, superadmin, agent_file):
     assert services["bot-ais"]["owner"] == "org" and services["bot-ais"]["org"]["prefix"] == "ais"
     assert services["bot-gone"]["owner"] is None
     assert services["vaultwarden"]["owner"] is None and services["vaultwarden"]["domains"] == ["vault.thesoda.io"]
-    assert not any(s["set"] for s in services.values())
+    assert not any(service["set"] for service in services.values())
 
 
 def test_an_old_file_is_stale_and_an_unknown_format_is_ignored(client, superadmin, agent_file):
@@ -101,7 +101,7 @@ def test_an_old_file_is_stale_and_an_unknown_format_is_ignored(client, superadmi
 def test_superadmin_sets_and_clears_an_owner(client, superadmin, agent_file, owners):
     agent_file([_service("vaultwarden"), _service("nginx-proxy-manager"), _service("soda-bot", platform=True)])
     soda = client.get("/api/superadmin/limits", headers=superadmin).get_json()["orgs"]
-    soda_id = next(o["org"]["id"] for o in soda if o["org"]["prefix"] == "soda")
+    soda_id = next(row["org"]["id"] for row in soda if row["org"]["prefix"] == "soda")
 
     put = client.put(f"{SERVICES}/vaultwarden", json={"owner": "org", "organization_id": soda_id}, headers=superadmin)
     assert put.status_code == 200, put.get_json()

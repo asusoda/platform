@@ -23,7 +23,8 @@ OUT = Path(os.environ.get("LISTING_OUT", Path(__file__).with_name("tool_listing.
 
 def size(tools) -> int:
     keep = [
-        {k: tool.get(k) for k in ("name", "description", "input_schema", "inputSchema") if k in tool} for tool in tools
+        {key: tool.get(key) for key in ("name", "description", "input_schema", "inputSchema") if key in tool}
+        for tool in tools
     ]
     return len(json.dumps(keep, separators=(",", ":")).encode())
 
@@ -37,9 +38,9 @@ def test_layered_listing_is_smaller(app, client):
     headers = {"Authorization": f"Bearer {value}"}
     listed = client.get("/api/tools", headers=headers).get_json()["tools"]
     flat = every_tool(client, headers)
-    names = {t["name"] for t in listed}
+    names = {tool["name"] for tool in listed}
     flat_all = flat + [
-        t for t in listed if t["name"] in ("modules.list", "modules.skill", "modules.tools", "modules.call")
+        tool for tool in listed if tool["name"] in ("modules.list", "modules.skill", "modules.tools", "modules.call")
     ]
     out = {
         "listed_tools": len(listed),
@@ -48,7 +49,7 @@ def test_layered_listing_is_smaller(app, client):
         "flat_tools": len(flat),
         "flat_bytes": size(flat),
         "flat_tokens_est": size(flat) // 4,
-        "module_tools_behind_gateway": len([t for t in flat if t["name"] not in names]),
+        "module_tools_behind_gateway": len([tool for tool in flat if tool["name"] not in names]),
         "check_flat_includes_gateway": len(flat_all),
     }
     OUT.write_text(json.dumps(out, indent=1))

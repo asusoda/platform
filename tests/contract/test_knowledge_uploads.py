@@ -37,7 +37,7 @@ def reset_settings(client, officer_headers):
 
 def _docx(*paragraphs: str) -> bytes:
     ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs)
+    body = "".join(f"<w:p><w:r><w:t>{paragraph}</w:t></w:r></w:p>" for paragraph in paragraphs)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("word/document.xml", f'<w:document xmlns:w="{ns}"><w:body>{body}</w:body></w:document>')
@@ -62,7 +62,7 @@ def _pdf(line: str) -> bytes:
         offsets.append(out.tell())
         out.write(b"%d 0 obj\n%b\nendobj\n" % (number, body))
     xref = out.tell()
-    out.write(b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offsets))
+    out.write(b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % offset for offset in offsets))
     out.write(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % xref)
     return out.getvalue()
 
@@ -84,14 +84,16 @@ def test_batch_upload_indexes_each_file(client, officer_headers, folder):
     response = _upload(client, officer_headers, files, folder=folder, category="club")
     assert response.status_code == 200, response.get_json()
     body = response.get_json()
-    by_file = {f["file"]: f for f in body["files"]}
+    by_file = {file["file"]: file for file in body["files"]}
     assert (body["indexed"], body["unchanged"], body["failed"]) == (4, 0, 2)
     assert by_file["Handbook.md"]["key"] == f"{folder}/handbook.md" and by_file["Handbook.md"]["chunks"] >= 1
     assert by_file["Hours.pdf"]["chunks"] == 1
     assert by_file["broken.pdf"]["error"] == "The PDF could not be read"
     assert "file types" in by_file["photo.png"]["error"]
 
-    sources = {s["key"]: s for s in client.get(f"{BASE}/sources", headers=officer_headers).get_json()["sources"]}
+    sources = {
+        source["key"]: source for source in client.get(f"{BASE}/sources", headers=officer_headers).get_json()["sources"]
+    }
     assert sources[f"{folder}/faq.html"]["title"] == "FAQ"
     assert sources[f"{folder}/bylaws.docx"]["category"] == "club" and sources[f"{folder}/bylaws.docx"]["crawl"] is None
     assert f"{folder}/photo.png" not in sources
@@ -103,10 +105,10 @@ def test_batch_upload_indexes_each_file(client, officer_headers, folder):
     assert (again["indexed"], again["unchanged"]) == (0, 1)
 
     logged = client.get(f"{BASE}/runs?limit=10", headers=officer_headers).get_json()["runs"]
-    mine = [r for r in logged if r["source_key"].startswith(f"{folder}/")]
+    mine = [run for run in logged if run["source_key"].startswith(f"{folder}/")]
     assert mine[0]["kind"] == "upload" and mine[0]["changed"] is False
     failed = client.get(f"{BASE}/runs?failed=1", headers=officer_headers).get_json()["runs"]
-    assert any(r["source_key"] == f"{folder}/broken.pdf" for r in failed)
+    assert any(run["source_key"] == f"{folder}/broken.pdf" for run in failed)
 
 
 def test_upload_refusals(client, officer_headers, folder):
@@ -170,7 +172,7 @@ def test_crawls_are_logged(app, monkeypatch):
 
         monkeypatch.setattr(fetch, "fetch", refuse)
         crawl.crawl(db, source, None)
-        logged = [r for r in runs.recent(db, org_id) if r["source_key"] == key]
+        logged = [run for run in runs.recent(db, org_id) if run["source_key"] == key]
         assert logged[0]["kind"] == "crawl" and logged[0]["error"] == "robots.txt disallows this page"
         db.delete(source)
         db.commit()

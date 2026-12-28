@@ -82,7 +82,7 @@ def test_report_mode_logs_and_allows(client, monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger="access"):
         response = client.get("/api/points/soda/users", headers=headers_for(AIS_OFFICER_ID))
     assert response.status_code == 200
-    (line,) = [r.getMessage() for r in caplog.records if r.name == "access"]
+    (line,) = [record.getMessage() for record in caplog.records if record.name == "access"]
     assert "decision=would_deny" in line
     assert "reason=not_org_officer" in line
     assert "org=soda" in line

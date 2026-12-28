@@ -72,7 +72,7 @@ def find_module(name: str, specs: list[ToolSpec]) -> str:
 
 def module_folder(name: str, specs: list[ToolSpec]) -> Path:
     """The folder of a module domain."""
-    return manifest.folder(find_module(name, specs))
+    return manifest.get_folder(find_module(name, specs))
 
 
 def read_skill(name: str, specs: list[ToolSpec]) -> str | None:

@@ -255,7 +255,7 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
                     author_id is None or str((message.get("author") or {}).get("id")) == author_id
                 ):
                     found.append(_message_to_dict(message, guild_id))
-        found.sort(key=lambda m: int(m["id"]), reverse=True)
+        found.sort(key=lambda match: int(match["id"]), reverse=True)
         return {"matches": found[:limit], "scanned": scanned, "channels": len(targets), "skipped": skipped}
 
     return _run(read)

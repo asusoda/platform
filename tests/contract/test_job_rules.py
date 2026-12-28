@@ -113,8 +113,8 @@ def test_a_dispatch_skips_an_org_whose_job_is_queued(calls):
     jobs.defer("hosting.check_org_deployments", org_id=soda)
     jobs.JOBS["knowledge.crawl_due"].func()
     jobs.JOBS["hosting.check_deployments"].func()
-    with db_connect.engine.connect() as conn:
-        queued = conn.execute(text("SELECT task_name, args->>'org_id' FROM procrastinate_jobs ORDER BY id")).all()
+    with db_connect.engine.connect() as connection:
+        queued = connection.execute(text("SELECT task_name, args->>'org_id' FROM procrastinate_jobs ORDER BY id")).all()
     assert [tuple(row) for row in queued] == [
         ("knowledge.crawl_org", str(soda)),
         ("hosting.check_org_deployments", str(soda)),

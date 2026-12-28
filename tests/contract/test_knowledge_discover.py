@@ -30,7 +30,7 @@ def _source(key):
 
 def _due_keys():
     with db_connect.SessionLocal() as db:
-        return {s.key for s in crawl.due(db, limit=1000)}
+        return {source.key for source in crawl.due(db, limit=1000)}
 
 
 def test_asu_page_is_saved_and_crawled(client, agent):

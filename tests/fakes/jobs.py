@@ -16,6 +16,6 @@ def run_job(name: str, **kwargs) -> list[tuple[str, str]]:
         kwargs = {"timestamp": 0}
     jobs.defer(name, **kwargs)
     run_queued_jobs()
-    with db_connect.engine.connect() as conn:
-        rows = conn.execute(text("SELECT task_name, status FROM procrastinate_jobs ORDER BY id")).all()
+    with db_connect.engine.connect() as connection:
+        rows = connection.execute(text("SELECT task_name, status FROM procrastinate_jobs ORDER BY id")).all()
     return [(str(task), str(status)) for task, status in rows]

@@ -100,7 +100,7 @@ class FakeGuild:
 
     @property
     def created(self) -> list[str]:
-        return [c.name for c in self.channels.values()] + [r.name for r in self.roles.values()]
+        return [channel.name for channel in self.channels.values()] + [role.name for role in self.roles.values()]
 
     async def create_category(self, name):
         return self._channel(name)
@@ -139,15 +139,15 @@ class FakeBot:
         )
 
     def get_guild(self, guild_id):
-        return next((g for g in self.guilds if g.id == guild_id), None)
+        return next((guild for guild in self.guilds if guild.id == guild_id), None)
 
     def get_cog(self, name):
         return self.helper if name == "HelperCog" else None
 
 
-def _player(guild: FakeGuild, n: int):
-    member = SimpleNamespace(id=n, display_name=f"p{n}", roles=[])
-    guild.members[n] = member
+def _player(guild: FakeGuild, member_id: int):
+    member = SimpleNamespace(id=member_id, display_name=f"p{member_id}", roles=[])
+    guild.members[member_id] = member
     return cast(discord.Member, member)
 
 
@@ -216,8 +216,8 @@ def test_balance_teams_puts_each_player_in_one_team():
 
     guild = FakeGuild(1001)
     session = GameSession(org_id=1, guild=cast(discord.Guild, guild), game=JeopardyGame(GAME))
-    for n in range(5):
-        session.game.add_member(_player(guild, n))
+    for number in range(5):
+        session.game.add_member(_player(guild, number))
     session.balance_teams()
     placed = [member.id for team in session.game.teams for member in team.members]
     assert sorted(placed) == [0, 1, 2, 3, 4]
@@ -239,8 +239,8 @@ def test_two_orgs_run_games_at_once_and_a_restart_keeps_both(app, caplog):
     first = _set_up(cog, "soda", soda, _game("SoDA Night"))
     second = _set_up(cog, "ais", ais, _game("AIS Night"))
     assert first is not second and cog.is_setup(1001) and cog.is_setup(1002)
-    for n in range(3):
-        cog.add_member(1001, _player(soda, n))
+    for number in range(3):
+        cog.add_member(1001, _player(soda, number))
     cog.add_member(1002, _player(ais, 7))
     assert asyncio.run(first.start())
     uuid = first.game.questions["Code"][0].id
@@ -262,13 +262,13 @@ def test_two_orgs_run_games_at_once_and_a_restart_keeps_both(app, caplog):
     soda_game, ais_game = restarted.session(1001), restarted.session(1002)
     assert soda_game is not None and ais_game is not None
     assert soda_game.game.is_started and soda_game.game.to_json() == first.game.to_json()
-    assert sorted(p.id for p in soda_game.game.players) == [0, 1, 2]
-    assert [t.score for t in soda_game.game.teams] == [300, 0]
-    assert {t.role.name for t in soda_game.game.teams if t.role} == {"Red", "Blue"}
+    assert sorted(player.id for player in soda_game.game.players) == [0, 1, 2]
+    assert [team.score for team in soda_game.game.teams] == [300, 0]
+    assert {team.role.name for team in soda_game.game.teams if team.role} == {"Red", "Blue"}
     assert soda_game.scoreboard is not None and soda_game.question_post[uuid]["message"] is question
     assert question.views, "the buzz-in view is put back on the question post"
     assert ais_game.stage is None and ais_game.announcement_channel is not None
-    assert [p.id for p in ais_game.game.players] == [7]
+    assert [player.id for player in ais_game.game.players] == [7]
     assert "stage=" in caplog.text
     signups = bot.listened
     assert soda_game.signup in signups and ais_game.signup in signups
@@ -299,7 +299,7 @@ def test_officer_sees_only_the_games_of_their_org(client):
     assert client.get("/api/bot/getgame?name=SoDA%20Night", headers=soda).get_json()["info"]["name"] == "SoDA Night"
     assert client.get("/api/bot/getavailablegames?org=ais", headers=soda).status_code == 400
     assert _upload(client, soda, "Sneaky", org="ais").status_code == 400
-    assert [g["name"] for g in client.get("/api/bot/getavailablegames", headers=ais).get_json()] == ["AIS Night"]
+    assert [game["name"] for game in client.get("/api/bot/getavailablegames", headers=ais).get_json()] == ["AIS Night"]
 
 
 def test_superadmin_must_name_the_org(client):
@@ -310,7 +310,7 @@ def test_superadmin_must_name_the_org(client):
     assert refused.status_code == 400 and "org" in refused.get_json()["error"]
     assert _upload(client, admin, "Nowhere").status_code == 400
     assert client.get("/api/bot/getavailablegames?org=soda", headers=admin).get_json() == []
-    assert [g["name"] for g in client.get("/api/bot/getavailablegames?org=ais", headers=admin).get_json()] == [
+    assert [game["name"] for game in client.get("/api/bot/getavailablegames?org=ais", headers=admin).get_json()] == [
         "AIS Night"
     ]
     assert client.get("/api/bot/getavailablegames?guild_id=1002", headers=admin).status_code == 200

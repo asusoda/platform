@@ -85,7 +85,7 @@ def test_app_tokens_are_issued_listed_and_revoked(client, pair):
     app_token = client.get("/api/auth/appToken?appname=sheets", headers=headers).get_json()["app_token"]
     assert token_manager.is_token_valid(app_token)
     listed = client.get("/api/auth/appTokens", headers=headers).get_json()
-    mine = next(t for t in listed if t["app_name"] == "sheets")
+    mine = next(token for token in listed if token["app_name"] == "sheets")
     assert mine["expires_at"] and mine["created_at"]
 
     other = token_manager.generate_token(username="other", discord_id="900000000000000077")
@@ -96,7 +96,7 @@ def test_app_tokens_are_issued_listed_and_revoked(client, pair):
     revoked = client.delete(f"/api/auth/appTokens/{mine['id']}", headers=headers)
     assert revoked.status_code == 200
     assert not token_manager.is_token_valid(app_token)
-    assert all(t["id"] != mine["id"] for t in client.get("/api/auth/appTokens", headers=headers).get_json())
+    assert all(token["id"] != mine["id"] for token in client.get("/api/auth/appTokens", headers=headers).get_json())
 
 
 def test_logout_revokes_and_clears_the_session(client, pair):

@@ -105,5 +105,5 @@ def test_the_imports_tool_lists_the_runs(client, officer_headers, cleanup, run_j
     import_id = _upload(client, officer_headers, CSV).get_json()["import_id"]
     run_jobs()
     runs = _result(client, _issue("members:read"), "points.imports")["imports"]
-    run = next(r for r in runs if r["id"] == import_id)
+    run = next(run for run in runs if run["id"] == import_id)
     assert run["status"] == "done" and run["awarded"] == 1 and len(run["errors"]) == 1

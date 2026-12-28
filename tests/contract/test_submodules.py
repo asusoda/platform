@@ -12,7 +12,7 @@ from modules.knowledge.models import KnowledgeSource
 from modules.knowledge.submodules.asu.content import CONTENT as SUBMODULE
 from modules.knowledge.submodules.asu.sources import SOURCES
 
-QUERIES = {q.key: q for q in SUBMODULE.queries}
+QUERIES = {query.key: query for query in SUBMODULE.queries}
 
 
 def _issue(prefix, *scopes):
@@ -34,8 +34,8 @@ def writer(app, clean_submodules):
 
     with db_connect.SessionLocal() as db:
         keys = [
-            s.key
-            for s in db.query(KnowledgeSource).filter(
+            source.key
+            for source in db.query(KnowledgeSource).filter(
                 KnowledgeSource.organization_id == org_id,
                 KnowledgeSource.key.like("asu/%") | KnowledgeSource.key.like("asu-live/%"),
             )
@@ -71,7 +71,10 @@ def _sources():
         rows = db.query(KnowledgeSource).filter(
             KnowledgeSource.submodule_id.isnot(None), KnowledgeSource.key.like("asu/%")
         )
-        return {s.key: (s.url, s.enabled, s.extractor, s.fetch_every_hours, s.organization_id) for s in rows}
+        return {
+            source.key: (source.url, source.enabled, source.extractor, source.fetch_every_hours, source.organization_id)
+            for source in rows
+        }
 
 
 def test_subscribe_shares_every_page_and_retires_removed_ones(client, writer):
@@ -103,7 +106,7 @@ def test_subscription_needs_the_manage_scope(client, app, clean_submodules):
     reader, _ = _issue("ais", "submodules:read", "knowledge:write")
     assert client.put("/api/submodules/asu/subscription", headers=reader).status_code == 403
     listed = client.post("/api/tools/modules.submodules", headers=reader).get_json()["result"]["submodules"]
-    assert next(p for p in listed if p["name"] == "asu")["subscribed"] is False
+    assert next(submodule for submodule in listed if submodule["name"] == "asu")["subscribed"] is False
 
 
 def test_only_subscribers_search_a_submodule(client, writer):
@@ -125,15 +128,15 @@ def test_only_subscribers_search_a_submodule(client, writer):
         knowledge.write_version(db, source, rows, "h1", None)
         db.commit()
     found = client.post("/api/knowledge/search", json={"query": "Hayden Library"}, headers=headers).get_json()
-    assert any("Hayden Library opens" in r["content"] for r in found["results"])
+    assert any("Hayden Library opens" in result["content"] for result in found["results"])
     read = client.post("/api/tools/knowledge.read_source", json={"key": "asu/library_hours"}, headers=headers)
     assert read.status_code == 200 and "Hayden Library opens" in str(read.get_json()["result"])
     soda_headers, _ = _issue("soda", "knowledge:read")
     other = client.post("/api/knowledge/search", json={"query": "Hayden Library"}, headers=soda_headers).get_json()
-    assert not any("Hayden Library opens" in r["content"] for r in other["results"])
+    assert not any("Hayden Library opens" in result["content"] for result in other["results"])
     client.delete("/api/submodules/asu/subscription", headers=headers)
     gone = client.post("/api/knowledge/search", json={"query": "Hayden Library"}, headers=headers).get_json()
-    assert not any("Hayden Library opens" in r["content"] for r in gone["results"])
+    assert not any("Hayden Library opens" in result["content"] for result in gone["results"])
 
 
 def test_sync_needs_write_scope(client, app, clean_submodules):
@@ -152,8 +155,8 @@ def test_crawl_uses_the_asu_extractor(client, writer, pages):
         result = crawl.crawl(db, source, None)
     assert result["changed"] is True
     found = client.post("/api/knowledge/search", json={"query": "Hayden Library"}, headers=headers).get_json()
-    hayden = [r for r in found["results"] if "Hayden Library" in r["content"]]
-    assert any("Students: Sunday 2026-11-01 10am - 12am" in r["content"] for r in hayden)
+    hayden = [result for result in found["results"] if "Hayden Library" in result["content"]]
+    assert any("Students: Sunday 2026-11-01 10am - 12am" in result["content"] for result in hayden)
 
 
 def test_live_query_answers_then_queues_indexing(client, writer, pages, queued):
@@ -174,7 +177,7 @@ def test_live_query_answers_then_queues_indexing(client, writer, pages, queued):
     assert first["changed"] is True and first["key"].startswith("asu-live/news-")
     assert again == {"key": first["key"], "changed": False}
     found = client.post("/api/knowledge/search", json={"query": "Robotics"}, headers=headers).get_json()
-    assert any("Robotics team wins title." in r["content"] for r in found["results"])
+    assert any("Robotics team wins title." in result["content"] for result in found["results"])
 
 
 def test_live_result_never_writes_into_a_shared_page(client, writer):
@@ -202,8 +205,8 @@ def test_query_errors(client, writer, pages, queued, monkeypatch):
 def test_query_list_and_tool(client, writer, pages, queued):
     headers, _ = writer
     listed = client.get("/api/submodules/asu/queries", headers=headers).get_json()["queries"]
-    courses = next(q for q in listed if q["key"] == "courses")
-    assert any(p["name"] == "term" and p["required"] for p in courses["params"])
+    courses = next(query for query in listed if query["key"] == "courses")
+    assert any(param["name"] == "term" and param["required"] for param in courses["params"])
 
     url = queries.url_for(QUERIES["library_hours"], {})
     pages[url] = fetch.Fetched(url=url, body=b"", content_type="text/markdown", text="Hayden Library\nOpen 24 hours")
@@ -218,7 +221,7 @@ def test_query_list_and_tool(client, writer, pages, queued):
 def test_submodule_list_and_unknown_submodule(client, writer):
     headers, _ = writer
     listed = client.get("/api/submodules", headers=headers).get_json()["submodules"]
-    asu = next(p for p in listed if p["name"] == "asu")
+    asu = next(submodule for submodule in listed if submodule["name"] == "asu")
     assert asu["key_prefix"] == "asu/" and asu["pages"] == len(SOURCES) and "courses" in asu["queries"]
     assert client.get("/api/submodules/nope/queries", headers=headers).status_code == 404
     assert client.post("/api/submodules/nope/sync", headers=headers).status_code == 404
@@ -227,7 +230,7 @@ def test_submodule_list_and_unknown_submodule(client, writer):
 def test_old_asu_routes_still_answer(client, writer, pages, queued):
     headers, _ = writer
     listed = client.get("/api/asu/queries", headers=headers).get_json()["queries"]
-    assert any(q["key"] == "courses" for q in listed)
+    assert any(query["key"] == "courses" for query in listed)
     url = queries.url_for(QUERIES["library_hours"], {})
     pages[url] = fetch.Fetched(url=url, body=b"", content_type="text/markdown", text="Hayden Library\nOpen 24 hours")
     body = client.post("/api/asu/query", json={"source": "library_hours"}, headers=headers).get_json()
@@ -258,13 +261,13 @@ def test_alert_presets_come_from_subscribed_submodules(client, officer_headers, 
     # careers is the old name of both feeds sub-modules
     assert client.put("/api/dashboard/ais/submodules/careers/subscription", headers=officer_headers).status_code == 200
     presets = client.get("/api/feeds/ais/presets", headers=officer_headers).get_json()["presets"]
-    internships = next(p for p in presets if p["key"] == "internships")
+    internships = next(preset for preset in presets if preset["key"] == "internships")
     assert internships["submodule"] == "jobs" and internships["submodule_key"] == "feeds.jobs"
     assert internships["kind"] == "github_jobs" and internships["module"] == "feeds"
     assert internships["config"]["repo"] == "vanshb03/Summer2026-Internships" and internships["added"] is False
-    assert {p["key"] for p in presets} == {"internships", "new-grad", "hackathons"}
+    assert {preset["key"] for preset in presets} == {"internships", "new-grad", "hackathons"}
     # Turning one sub-module off drops its presets
     client.delete("/api/dashboard/ais/submodules/hackathons/subscription", headers=officer_headers)
     presets = client.get("/api/feeds/ais/presets", headers=officer_headers).get_json()["presets"]
-    assert {p["key"] for p in presets} == {"internships", "new-grad"}
+    assert {preset["key"] for preset in presets} == {"internships", "new-grad"}
     assert client.get("/api/feeds/ais/presets").status_code == 401

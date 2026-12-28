@@ -98,7 +98,7 @@ A shared sub-module holds content that the deployment makes once for every org t
                key="events",
                description="Campus events that match keywords.",
                params=(QueryParam("keywords", "Words to search for."),),
-               to_url=lambda p: "https://events.example.edu/search?q=" + p.get("keywords", ""),
+               to_url=lambda params: "https://events.example.edu/search?q=" + params.get("keywords", ""),
            ),
        ),
        timezone="America/Los_Angeles",
@@ -165,6 +165,46 @@ raise ThingError("No thing with that key", 404)
 ```
 
 The route helpers and the tool runner return its message and status. A tool function thus calls the service and needs no `try`.
+
+## How the code is written
+
+The same rules hold in the API, the modules, the scripts and the dashboard, so a file you have not read yet looks like the ones you have.
+
+**A file reads from top to bottom.** A line that says what it is for, then imports (standard library, other packages, our own modules), constants, types, public functions, and the helpers they call. A script starts with `main`, which shows the steps in order.
+
+**A function does one thing and its name is a verb.**
+
+| Verb | Meaning |
+| --- | --- |
+| `get_`, `find_`, `list_` | one that must exist, one that may not, many |
+| `load_`, `read_`, `fetch_` | from the database or disk, from a file or the environment, over the network |
+| `save_`, `remove_`, `cancel_`, `mark_` | a change that a person asked for |
+| `build_`, `parse_`, `render_` | make a value, text to a value, a value to text |
+| `to_`, `x_to_y` | convert between two shapes, as `row_to_dict` |
+| `validate_`, `ensure_`, `require_` | check a value, check the state, return the thing or raise |
+| `on_`, `onX` | react to an event |
+| `is_`, `has_`, `may_`, `can_` | a question with a yes or no answer |
+
+**One thing has one name.** An error is `error`, never `e` or `err`. Names are written out: `config`, `request`, `response`, `message`, `index`, `connection`. Three stay short because they go everywhere: `db` for the session, `org` for the organization and `ctx` for the context of a Discord command. An id argument is `org_id`. Numbers carry their unit: `_seconds`, `_ms`, `_mb`.
+
+**A long function is a list of steps.** When a function grows past one screen, each step becomes a function with a name, and the first function shows only the order. Values that always travel together become a dataclass. A number with a meaning becomes a constant.
+
+**The easy form wins.** A `for` loop, an `if` or an early return is better than a chain or a nested `x if a else y if b else z` that needs to be decoded.
+
+**What shares behaviour shares a type.** The targets of a monitor in `modules/uptime/checks.py` and the services of the server in `modules/superadmin/server_services.py` are small classes with the same methods, and the code that uses them does not ask which kind it has. No base for a single kind.
+
+**One way to do each common thing:**
+
+| Need | Use |
+| --- | --- |
+| A database session | `with session() as db` from `core/db/session.py` commits at the end. `with db_connect.SessionLocal() as db` leaves the commit to you |
+| The JSON body of a request | `json_body()` from `core/http/responses.py` |
+| An error answer | raise the module's `ServiceError`. In code without a route helper, `error_response(message, status)` |
+| A time in JSON | `iso(value)` from `core/time.py` |
+| The arguments of a tool | `object_schema(properties, required=[...])` from `core/tools.py` |
+| The settings of a module in an org | `org.section(name)` and `org.set_section(name, values)` |
+
+**Dashboard:** one component per file. `fetchX` reads from the API and `saveX` or `removeX` changes it, state is in a `useX.ts` hook, and a page puts them on the screen.
 
 ## Rules that `make ci` checks
 

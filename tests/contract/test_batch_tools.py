@@ -36,7 +36,7 @@ def test_each_call_needs_its_own_scope(client):
     response = _batch(client, headers, calls)
     assert response.status_code == 200, response.get_json()
     results = response.get_json()["result"]["results"]
-    assert [(r["tool"], r["ok"], r["status"]) for r in results] == [
+    assert [(result["tool"], result["ok"], result["status"]) for result in results] == [
         ("org.info", True, 200),
         ("points.leaderboard", False, 404),
         ("modules.set", False, 404),
@@ -63,7 +63,7 @@ def test_stop_on_error_stops_at_the_first_failure(client):
     calls = [{"tool": "org.info"}, {"tool": "nope"}, {"tool": "org.branding"}]
     assert len(_batch(client, headers, calls).get_json()["result"]["results"]) == 3
     stopped = _batch(client, headers, calls, stop_on_error=True).get_json()["result"]["results"]
-    assert [r["tool"] for r in stopped] == ["org.info", "nope"]
+    assert [result["tool"] for result in stopped] == ["org.info", "nope"]
 
 
 def test_batch_size_and_nesting(client):
@@ -84,5 +84,5 @@ def test_each_call_in_a_batch_is_audited(client):
     with db_connect.SessionLocal() as db:
         last = db.query(AuditEntry.id).order_by(AuditEntry.id.desc()).limit(1).scalar() or 0
         _batch(client, headers, [{"tool": "org.info"}, {"tool": "org.branding"}])
-        actions = [e.action for e in db.query(AuditEntry).filter(AuditEntry.id > last).order_by(AuditEntry.id)]
+        actions = [entry.action for entry in db.query(AuditEntry).filter(AuditEntry.id > last).order_by(AuditEntry.id)]
         assert actions == ["tool org.info", "tool org.branding", "tool batch"]

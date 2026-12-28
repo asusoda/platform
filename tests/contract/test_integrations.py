@@ -82,7 +82,7 @@ def test_a_bad_field_saves_no_field(client, officer_headers, cleared, public_dns
     assert client.put(f"{BASE}/embeddings", json={"fields": fields}, headers=officer_headers).status_code == 400
     entry = _by_key(client.get(BASE, headers=officer_headers).get_json())["embeddings"]
     assert entry["source"] != "org"
-    assert not any(f["set"] for f in entry["fields"])
+    assert not any(field["set"] for field in entry["fields"])
 
 
 def test_failed_test_says_why(client, officer_headers, monkeypatch):
@@ -122,7 +122,7 @@ def test_org_embeddings_replace_the_deployment_default(client, officer_headers, 
     assert saved.status_code == 200
     entry = _by_key(saved.get_json())["embeddings"]
     assert entry["source"] == "org"
-    shown = {f["name"]: f["value"] for f in entry["fields"]}
+    shown = {field["name"]: field["value"] for field in entry["fields"]}
     assert shown["embeddings_url"] == "https://e.example/v1" and shown["embeddings_api_key"] is None
 
     with db_connect.SessionLocal() as db:

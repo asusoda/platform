@@ -8,7 +8,7 @@ from tests.contract.tool_names import every_name
 @pytest.fixture
 def soda_id(client, officer_headers, restore_soda_config):
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ def test_mcp_lists_and_calls_tools(mcp_client, token_for):
     assert listed.status_code == 200, listed.text
     tools = listed.json()["result"]["tools"]
     # The base tools and the gateways; leetcode.settings sits under modules
-    assert [t["name"] for t in tools] == [
+    assert [tool["name"] for tool in tools] == [
         "batch",
         "guide",
         "modules.call",

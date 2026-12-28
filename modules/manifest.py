@@ -196,20 +196,21 @@ LAYERS = {
 }
 
 
-def folder(name: str) -> Path:
+def get_folder(name: str) -> Path:
     """The folder of a module, a sub-module key such as points.store, or a layer such as hosting."""
     if name in LAYERS:
         return ROOT / name
-    module, _, sub = name.partition(".")
-    return ROOT / "modules" / module / "submodules" / sub if sub else ROOT / "modules" / module
+    module, _, submodule = name.partition(".")
+    module_folder = ROOT / "modules" / module
+    return module_folder / "submodules" / submodule if submodule else module_folder
 
 
-def info(name: str) -> ModuleInfo | None:
+def find_info(name: str) -> ModuleInfo | None:
     """How the dashboard shows a module, a sub-module or a layer, or None. A sub-module has the needs of its module."""
-    sub = submodules.get(name)
-    if sub is not None:
-        parent = CATALOG.get(sub.module)
-        return ModuleInfo(sub.title, sub.description, parent.needs if parent else ())
+    submodule = submodules.get(name)
+    if submodule is not None:
+        parent = CATALOG.get(submodule.module)
+        return ModuleInfo(submodule.title, submodule.description, parent.needs if parent else ())
     return CATALOG.get(name) or LAYERS.get(name)
 
 

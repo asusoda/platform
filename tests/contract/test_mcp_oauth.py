@@ -88,7 +88,7 @@ def _sign_in(client, client_id: str, challenge: str, name: str = "Test Agent") -
 
 def _soda_id(client, officer_headers) -> int:
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 def _approve(oauth_client, consent_key: str, org_id: int, scopes: list[str]) -> str:
@@ -228,18 +228,23 @@ def test_full_flow(client, officer_headers, oauth_client):
     assert again.status_code == 400
 
     assert _rpc(oauth_client, tokens["access_token"], "initialize", INIT).status_code == 200
-    listed = {t["name"]: t for t in _rpc(oauth_client, tokens["access_token"], "tools/list").json()["result"]["tools"]}
+    listed = {
+        tool["name"]: tool
+        for tool in _rpc(oauth_client, tokens["access_token"], "tools/list").json()["result"]["tools"]
+    }
     assert "Needs the" not in listed["org.info"]["description"]
     # An OAuth token also sees the tools it can ask for with step-up, under modules
     assert "modules.tools" in listed
     points = _rpc(
         oauth_client, tokens["access_token"], "tools/call", {"name": "modules.tools", "arguments": {"name": "points"}}
     )
-    board = next(t for t in points.json()["result"]["structuredContent"]["tools"] if t["name"] == "points.leaderboard")
+    board = next(
+        tool for tool in points.json()["result"]["structuredContent"]["tools"] if tool["name"] == "points.leaderboard"
+    )
     assert "Needs the points:read scope" in board["description"]
 
     listed_tokens = client.get(f"/api/organizations/{soda_id}/tokens", headers=officer_headers).get_json()["tokens"]
-    row = next(t for t in listed_tokens if t["kind"] == "oauth")
+    row = next(token for token in listed_tokens if token["kind"] == "oauth")
     assert row["name"] == "Test Agent" and row["scopes"] == ["org:read"]
 
     refreshed = _token(
@@ -312,7 +317,9 @@ def test_consent_checks_org_and_scopes(oauth_client, client, officer_headers):
     registered = _register(oauth_client)
     consent_key = _sign_in(oauth_client, registered["client_id"], _pkce()[1])
     ais = next(
-        o["id"] for o in client.get("/api/organizations/", headers=officer_headers).get_json() if o["prefix"] == "ais"
+        org["id"]
+        for org in client.get("/api/organizations/", headers=officer_headers).get_json()
+        if org["prefix"] == "ais"
     )
     other_org = oauth_client.post(
         "/mcp/oauth/consent", data={"consent": consent_key, "org": str(ais), "scope": "org:read", "action": "approve"}
@@ -488,7 +495,7 @@ def _connect(oauth_client, client, officer_headers, **form) -> tuple[dict, dict]
 def _oauth_row(client, officer_headers) -> dict:
     listed = client.get(f"/api/organizations/{_soda_id(client, officer_headers)}/tokens", headers=officer_headers)
     # Newest first
-    return next(t for t in listed.get_json()["tokens"] if t["kind"] == "oauth")
+    return next(token for token in listed.get_json()["tokens"] if token["kind"] == "oauth")
 
 
 def test_consent_sets_integration_limits(oauth_client, client, officer_headers):
@@ -691,7 +698,7 @@ def _document(**changes) -> dict:
         "redirect_uris": [REDIRECT, "http://127.0.0.1:33418/callback"],
         "token_endpoint_auth_method": "none",
     }
-    return {k: v for k, v in (document | changes).items() if v is not None}
+    return {key: value for key, value in (document | changes).items() if value is not None}
 
 
 @pytest.fixture
@@ -1123,7 +1130,7 @@ def test_step_up(oauth_client, client, officer_headers):
 
 def test_officer_tokens_get_no_step_up(oauth_client, token_for_soda):
     access = token_for_soda("org:read")
-    listed = [t["name"] for t in _rpc(oauth_client, access, "tools/list").json()["result"]["tools"]]
+    listed = [tool["name"] for tool in _rpc(oauth_client, access, "tools/list").json()["result"]["tools"]]
     assert "points.leaderboard" not in listed
     called = _call(oauth_client, access, "points.leaderboard")
     assert called.status_code == 200 and called.json()["result"]["isError"] is True
@@ -1169,7 +1176,9 @@ def _assertion(private, *, kid="key-1", alg="ES256", **claims) -> str:
     now = int(time.time())
     body = {"iss": DOCUMENT_URL, "sub": DOCUMENT_URL, "aud": f"{PUBLIC}/token", "jti": str(uuid.uuid4()), "iat": now}
     body |= {"exp": now + 60} | claims
-    return jwt.encode({k: v for k, v in body.items() if v is not None}, private, algorithm=alg, headers={"kid": kid})
+    return jwt.encode(
+        {key: value for key, value in body.items() if value is not None}, private, algorithm=alg, headers={"kid": kid}
+    )
 
 
 def _key_document(public: dict, **changes) -> dict:
@@ -1324,7 +1333,7 @@ def test_bad_client_keys_are_refused(oauth_client, documents, client_key, caplog
     _, public = client_key
     document = _key_document(public)
     document |= changes
-    documents["answers"][DOCUMENT_URL] = (200, {}, {k: v for k, v in document.items() if v is not None})
+    documents["answers"][DOCUMENT_URL] = (200, {}, {key: value for key, value in document.items() if value is not None})
     assert _authorize(oauth_client, DOCUMENT_URL, _pkce()[1]).status_code == 400
     assert reason in caplog.text
 
@@ -1484,8 +1493,8 @@ def test_the_key_cache_stays_bounded(monkeypatch, client_key):
     monkeypatch.setattr(
         client_auth, "fetch_jwks", lambda url: oauth_fetch.Fetched(200, {}, json.dumps({"keys": [public]}).encode())
     )
-    for n in range(10):
-        client_auth._load_keys(f"https://agent.example/jwks/{n}.json")
+    for number in range(10):
+        client_auth._load_keys(f"https://agent.example/jwks/{number}.json")
     assert len(client_auth._jwks_cache) == 3
     # The newest entries stay
     assert "https://agent.example/jwks/9.json" in client_auth._jwks_cache
@@ -1510,7 +1519,7 @@ def test_refused_registrations_are_logged(oauth_client, caplog):
             == 400
         )
         _register(oauth_client)
-    refused = [r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage()]
+    refused = [record.getMessage() for record in caplog.records if "client registration refused" in record.getMessage()]
     assert len(refused) == 2
     assert "invalid_redirect_uri" in refused[0] and "cursor://x/cb" in refused[0]
     assert "client_secret_post" in refused[0] and "Example Agent" in refused[0]
@@ -1529,7 +1538,9 @@ def test_registration_log_cuts_urls(oauth_client, caplog):
     }
     with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
-    line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
+    line = next(
+        record.getMessage() for record in caplog.records if "client registration refused" in record.getMessage()
+    )
     assert "cursor://x/cb?…" in line and "https://a.example/?…" in line
     # Neither in the summary nor in the answer, which repeats the refused URI
     assert "secret" not in caplog.text
@@ -1550,7 +1561,9 @@ def test_registration_log_escapes_field_names(oauth_client, caplog):
     body = {"redirect_uris": ["cursor://x/cb"], "x\nFAKE LINE": 1}
     with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
-    line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
+    line = next(
+        record.getMessage() for record in caplog.records if "client registration refused" in record.getMessage()
+    )
     assert "\n" not in line
     assert '"x\\nFAKE LINE"' in line
 
@@ -1572,7 +1585,9 @@ def test_a_large_registration_passes_whole_and_is_not_kept(oauth_client, caplog,
         response = oauth_client.post("/mcp/register", content=chunks(), headers={"content-type": "application/json"})
     # The handler read the whole body: it refused the redirect URI, not a cut-off JSON document
     assert response.status_code == 400 and response.json()["error"] == "invalid_redirect_uri"
-    line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
+    line = next(
+        record.getMessage() for record in caplog.records if "client registration refused" in record.getMessage()
+    )
     assert "body larger than 100 bytes" in line
 
 
@@ -1585,7 +1600,9 @@ def test_registration_log_cuts_urls_with_escaped_characters(oauth_client, caplog
     }
     with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
-    line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
+    line = next(
+        record.getMessage() for record in caplog.records if "client registration refused" in record.getMessage()
+    )
     assert "https://x.test/?…" in line and "cursor://x/cb?…" in line
     assert "secret" not in caplog.text
 
@@ -1682,7 +1699,7 @@ def test_bad_client_secrets_are_refused_and_logged(oauth_client, client, officer
         assert other.status_code == 401
         missing = oauth_client.post("/mcp/token", data=form | {"client_id": registered["client_id"]})
         assert missing.status_code == 401
-    lines = [r.getMessage() for r in caplog.records if "token request refused" in r.getMessage()]
+    lines = [record.getMessage() for record in caplog.records if "token request refused" in record.getMessage()]
     assert len(lines) == 3
     # A Basic-only request is logged with the client_id of its header
     assert '"basic"' in lines[0] and "Invalid client_secret" in lines[0] and registered["client_id"] in lines[0]
@@ -1745,7 +1762,7 @@ def test_presets_of_the_consent_page(app):
     from modules.auth import scopes
 
     presets = {name: set(found) for name, (_, found) in scopes.presets().items()}
-    assert presets["read"] == {s for s in scopes.SCOPES if s.endswith(":read")}
+    assert presets["read"] == {scope for scope in scopes.SCOPES if scope.endswith(":read")}
     assert not presets["write"] & scopes.ADMIN
     assert presets["read"] < presets["write"] < presets["all"] == set(scopes.SCOPES)
 

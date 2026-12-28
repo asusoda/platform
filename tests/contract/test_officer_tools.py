@@ -34,8 +34,8 @@ def _names(client, headers):
 def test_points_award_list_and_delete(client):
     headers = _issue("points:write", "members:read")
     entries = _result(client, headers, "points.award", members=["alice", "bob@asu.edu"], points=3, event="tool-test")
-    assert [e["points"] for e in entries["entries"]] == [3, 3]
-    assert all(e["awarded_by_officer"].startswith("agent:officer-agent#") for e in entries["entries"])
+    assert [entry["points"] for entry in entries["entries"]] == [3, 3]
+    assert all(entry["awarded_by_officer"].startswith("agent:officer-agent#") for entry in entries["entries"])
 
     missing = _call(client, headers, "points.award", members=["alice", "nobody@asu.edu"], points=1, event="tool-test")
     assert missing.status_code == 404
@@ -43,12 +43,12 @@ def test_points_award_list_and_delete(client):
     assert len(listed) == 2
 
     history = _result(client, headers, "points.history", member="alice")
-    assert any(e["event"] == "tool-test" for e in history["points_history"])
+    assert any(entry["event"] == "tool-test" for entry in history["points_history"])
 
     preview = _result(client, headers, "points.delete", event="tool-test")
     assert preview["confirm_required"] is True and preview["preview"]["count"] == 2
     deleted = _result(client, headers, "points.delete", event="tool-test", confirm=True)
-    assert sorted(deleted["deleted"]) == sorted(e["id"] for e in listed)
+    assert sorted(deleted["deleted"]) == sorted(event["id"] for event in listed)
     assert _result(client, headers, "points.entries", event="tool-test")["entries"] == []
 
 
@@ -82,7 +82,7 @@ def test_points_tools_need_their_scopes_and_module(client, officer_headers, rest
     writer = _issue("points:write")
     assert "points.award" in _names(client, writer)
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
-    soda = next(o["id"] for o in orgs if o["prefix"] == "soda")
+    soda = next(org["id"] for org in orgs if org["prefix"] == "soda")
     client.put(f"/api/organizations/{soda}/modules", json={"modules": {"points": False}}, headers=officer_headers)
     assert "points.award" not in _names(client, writer)
 
@@ -143,7 +143,7 @@ def test_store_products_and_orders(client):
     assert created["category"] is None
     changed = _result(client, headers, "store.save_product", id=created["id"], stock=7)["product"]
     assert changed["stock"] == 7
-    assert any(p["name"] == "Mug" for p in _result(client, headers, "store.products")["products"])
+    assert any(product["name"] == "Mug" for product in _result(client, headers, "store.products")["products"])
     assert _call(client, headers, "store.save_product", name="No price").status_code == 400
 
     pending = _result(client, headers, "store.delete_products", ids=[created["id"]])
@@ -217,7 +217,7 @@ def test_secrets_are_write_only(client, monkeypatch):
     )
     listing = _result(client, headers, "access.secrets")
     assert value not in json.dumps(listing)
-    assert next(s for s in listing["secrets"] if s["name"] == "notion_api_key")["set"] is True
+    assert next(secret for secret in listing["secrets"] if secret["name"] == "notion_api_key")["set"] is True
     assert _call(client, headers, "access.set_secret", name="not_a_secret", value="x", confirm=True).status_code == 400
     deleted = _result(client, headers, "access.delete_secret", names=["notion_api_key", "notion_api_key"], confirm=True)
     assert deleted == {"deleted": ["notion_api_key"], "not_set": []}
@@ -227,7 +227,7 @@ def test_tokens_get_only_the_callers_scopes(client):
     headers = _issue("tokens:manage", "org:read")
     listed = _result(client, headers, "access.tokens")
     assert "tokens" in listed and "org:read" in listed["scopes"]
-    assert all("token" not in t for t in listed["tokens"])
+    assert all("token" not in token for token in listed["tokens"])
 
     wider = _call(
         client, headers, "access.create_token", name="child", kind="agent", scopes=["points:write"], confirm=True
@@ -298,7 +298,7 @@ def test_alert_tools(client, sent):
     assert _result(client, headers, "alerts.test", id=hook["id"])["ok"] is True
     assert sent[-1][0] == url
     history = _result(client, headers, "alerts.history", source="test", limit=5)["deliveries"]
-    assert [(d["destination_id"], d["status"]) for d in history][:1] == [(hook["id"], "sent")]
+    assert [(delivery["destination_id"], delivery["status"]) for delivery in history][:1] == [(hook["id"], "sent")]
     assert _call(client, headers, "alerts.history", source="nope").status_code == 400
     assert _call(client, headers, "alerts.delete", ids=[hook["id"], 999999], confirm=True).status_code == 404
     assert _result(client, headers, "alerts.delete", ids=[hook["id"]], confirm=True) == {"deleted": [hook["id"]]}
@@ -329,7 +329,7 @@ def test_create_pod_waits_for_confirm(client, monkeypatch):
 def test_app_templates_and_providers(client):
     headers = _issue("apps:read")
     assert isinstance(_result(client, headers, "hosting.templates")["templates"], list)
-    assert all("configured" in p for p in _result(client, headers, "hosting.providers")["providers"])
+    assert all("configured" in provider for provider in _result(client, headers, "hosting.providers")["providers"])
 
 
 def _create_child(client, headers, name):
@@ -354,10 +354,10 @@ def test_child_tokens_stop_when_the_parent_is_revoked(client):
     assert _call(client, grandchild, "org.info").status_code == 200
 
     listed = _result(client, parent, "access.tokens")["tokens"]
-    parent_row = next(t for t in listed if t["name"] == "parent-agent")
+    parent_row = next(token for token in listed if token["name"] == "parent-agent")
     with db_connect.SessionLocal() as db:
         assert machine_tokens.revoke(db, 1, parent_row["id"])
-        active = {t["id"] for t in machine_tokens.list_active(db, 1)}
+        active = {token["id"] for token in machine_tokens.list_active(db, 1)}
     assert _call(client, child, "org.info").status_code == 401
     assert _call(client, grandchild, "org.info").status_code == 401
     assert child_id not in active and grandchild_id not in active

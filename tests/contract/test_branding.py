@@ -125,7 +125,7 @@ def test_branding_write_is_audited(client, officer_headers, restore_soda_config)
     db = db_connect.SessionLocal()
     rows = db.query(AuditEntry).filter(AuditEntry.id > start).all()
     db.close()
-    assert [(r.action, r.org, r.actor_id, r.status) for r in rows] == [
+    assert [(row.action, row.org, row.actor_id, row.status) for row in rows] == [
         ("PUT /api/dashboard/<string:org_prefix>/branding", "soda", OFFICER_DISCORD_ID, 200)
     ]
 

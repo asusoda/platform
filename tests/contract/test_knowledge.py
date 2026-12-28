@@ -27,11 +27,11 @@ def writer(app):
 
 def _vec(axis, other=None):
     """A unit vector along `axis`, tilted toward `other` when given."""
-    v = [0.0] * DIMENSIONS
-    v[axis] = 1.0
+    vector = [0.0] * DIMENSIONS
+    vector[axis] = 1.0
     if other is not None:
-        v[other] = 0.3
-    return v
+        vector[other] = 0.3
+    return vector
 
 
 def _word():
@@ -66,10 +66,10 @@ def test_put_and_search(client, writer):
     dense = _search(client, writer, "anything", embedding=_vec(2, 1), embedding_model="m1", category="test")
     assert dense and dense[0]["content"] == "Parking permits are sold online."
     other_model = _search(client, writer, "anything", embedding=_vec(2), embedding_model="m2")
-    assert "Parking permits are sold online." not in [r["content"] for r in other_model]
+    assert "Parking permits are sold online." not in [result["content"] for result in other_model]
 
     listed = client.get("/api/knowledge/sources?category=test", headers=writer).get_json()["sources"]
-    assert key in [s["key"] for s in listed]
+    assert key in [source["key"] for source in listed]
     assert client.get(f"/api/knowledge/sources/{key}", headers=writer).get_json()["embedding_model"] == "m1"
 
 
@@ -152,7 +152,7 @@ def test_summary_hides_its_rows_and_window_widens(client, writer):
     _put(client, writer, f"tree-{word}", chunks)
 
     results = _search(client, writer, f"{word} summary intro middle")
-    assert [r["content"] for r in results] == [f"summary {word} intro middle"]
+    assert [result["content"] for result in results] == [f"summary {word} intro middle"]
 
     flat = f"flat-{word}"
     _put(client, writer, flat, [{"content": "before"}, {"content": f"hit {word}x"}, {"content": "after"}])
@@ -168,7 +168,7 @@ class FakeEmbedder:
 
     def embed(self, texts):
         self.calls += 1
-        return [_vec(5) if "cat" in t else _vec(6) for t in texts]
+        return [_vec(5) if "cat" in text else _vec(6) for text in texts]
 
     def embed_query(self, text):
         return self.embed([text])[0]

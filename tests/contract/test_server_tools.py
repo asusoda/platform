@@ -17,7 +17,7 @@ def superadmin(monkeypatch):
 
 def _soda(client, headers):
     orgs = client.get("/api/organizations/", headers=headers).get_json()
-    return next(o["id"] for o in orgs if o["prefix"] == "soda")
+    return next(org["id"] for org in orgs if org["prefix"] == "soda")
 
 
 def _token(client, headers, scopes):

@@ -20,7 +20,7 @@ def test_officer_lists_and_revokes_app_token(client, officer_headers):
     assert client.get("/api/points/soda/users", headers=app_headers).status_code == 200
 
     listed = client.get("/api/auth/appTokens", headers=officer_headers).get_json()
-    (entry,) = [t for t in listed if t["app_name"] == "scoreboard"]
+    (entry,) = [token for token in listed if token["app_name"] == "scoreboard"]
     assert client.delete(f"/api/auth/appTokens/{entry['id']}", headers=officer_headers).status_code == 200
 
     assert client.get("/api/points/soda/users", headers=app_headers).status_code == 401
