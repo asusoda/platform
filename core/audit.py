@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from core.db import Base, session
 from core.jobs import job
 from core.log import get_logger
+from core.time import iso
 
 logger = get_logger("audit")
 
@@ -44,7 +45,7 @@ class AuditEntry(Base):
     def to_dict(self) -> dict:
         return {
             "id": self.id,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "created_at": iso(self.created_at),
             "source": self.source,
             "action": self.action,
             "org": self.org,

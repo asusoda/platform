@@ -26,7 +26,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from core import hosting, limits
 from core.config import config
 from core.log import get_logger
-from core.time import utcnow
+from core.time import iso, utcnow
 from hosting.models import App
 from modules.auth import scopes
 from modules.godfather import base
@@ -82,7 +82,7 @@ def _pod_to_dict(row: ComputePod, live: dict | None) -> dict:
         "is_public": bool(row.is_public),
         "allowed_users": list(row.allowed_users or []),
         "created_by": row.created_by,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": iso(row.created_at),
         "machine": provider.machine(live),
         "cost_per_hour": (live or {}).get("cost"),
         "image": (row.config or {}).get("image_name"),

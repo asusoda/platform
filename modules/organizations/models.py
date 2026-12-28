@@ -5,6 +5,7 @@ from sqlalchemy import JSON, Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base
+from core.time import iso
 
 
 class Organization(Base):
@@ -59,11 +60,11 @@ class Organization(Base):
             "icon_url": self.icon_url,
             "is_active": self.is_active,
             "config": self.config,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "created_at": iso(self.created_at),
+            "updated_at": iso(self.updated_at),
             "officer_role_id": self.officer_role_id,
             "google_calendar_id": self.google_calendar_id,
             "notion_database_id": self.notion_database_id,
             "calendar_sync_enabled": self.calendar_sync_enabled,
-            "last_sync_at": self.last_sync_at.isoformat() if self.last_sync_at else None,
+            "last_sync_at": iso(self.last_sync_at),
         }

@@ -18,6 +18,14 @@ from sqlalchemy import text
 from core.config import config
 from core.db import db_connect
 
+REQUIRED_SETTINGS = ("BOT_TOKEN", "CLIENT_ID", "CLIENT_SECRET", "SYS_ADMIN")
+# Setting -> the feature that is off without it
+OPTIONAL_SETTINGS = {
+    "CLERK_SECRET_KEY": "member store login",
+    "NOTION_API_KEY": "calendar (unless every org saves its own token)",
+    "SENTRY_DSN": "error reporting",
+}
+
 org_cli = AppGroup("org", help="Organizations.")
 jobs_cli = AppGroup("jobs", help="Background jobs.")
 config_cli = AppGroup("config", help="Configuration.")
@@ -39,24 +47,22 @@ def org_create(name, prefix, guild_id, officer_role_id, description, modules_on,
     """Create an organization. Optional modules start off, except those in NEW_ORG_MODULES."""
     from modules.organizations import service
 
-    db = db_connect.SessionLocal()
     try:
-        org = service.create_organization(
-            db,
-            name=name,
-            prefix=prefix,
-            guild_id=guild_id,
-            officer_role_id=officer_role_id,
-            description=description,
-            modules_on=_split_list(modules_on),
-            modules_off=_split_list(modules_off),
-        )
-        click.echo(f"Created {org.name} (id {org.id}, prefix {org.prefix})")
-        _print_modules(org)
+        with db_connect.SessionLocal() as db:
+            org = service.create_organization(
+                db,
+                name=name,
+                prefix=prefix,
+                guild_id=guild_id,
+                officer_role_id=officer_role_id,
+                description=description,
+                modules_on=_split_list(modules_on),
+                modules_off=_split_list(modules_off),
+            )
+            click.echo(f"Created {org.name} (id {org.id}, prefix {org.prefix})")
+            _print_modules(org)
     except service.OrganizationError as error:
         raise click.ClickException(str(error)) from error
-    finally:
-        db.close()
 
 
 def _print_modules(org) -> None:
@@ -126,7 +132,7 @@ def jobs_run(name, args):
             raise click.ClickException(f"--arg must be key=value, got {pair}")
         kwargs[key] = int(value) if value.lstrip("-").isdigit() else value
     try:
-        jobs._execute(entry, kwargs)
+        jobs.execute(entry, kwargs)
     except Exception as error:
         raise click.ClickException(f"{name} failed: {error}") from error
     click.echo(f"{name} finished")
@@ -145,43 +151,63 @@ def config_check():
             failures += 1
         click.echo(f"{level:4}  {message}")
 
-    for var in ("BOT_TOKEN", "CLIENT_ID", "CLIENT_SECRET", "SYS_ADMIN"):
-        report("ok" if os.environ.get(var) else "FAIL", f"{var} {'set' if os.environ.get(var) else 'missing'}")
+    _check_required(report)
     _check_discord(report)
-    if not (os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY")):
-        report("WARN", "FLASK_SECRET_KEY missing: sessions end on every restart")
-    for var, feature in (
-        ("CLERK_SECRET_KEY", "member store login"),
-        ("NOTION_API_KEY", "calendar (unless every org saves its own token)"),
-        ("SENTRY_DSN", "error reporting"),
-    ):
-        if not os.environ.get(var):
-            report("WARN", f"{var} missing: {feature} off")
-    if not os.path.exists("google-secret.json"):
-        report("WARN", "google-secret.json missing: Google Calendar off")
-
-    from core import secrets
-
-    try:
-        report(
-            "ok" if secrets.configured() else "WARN", f"SECRETS_KEY {'valid' if secrets.configured() else 'missing'}"
-        )
-    except ValueError as error:
-        report("FAIL", f"SECRETS_KEY invalid: {error}")
-
+    _check_optional(report)
+    _check_secrets_key(report)
     if not getattr(config, "ACCESS_ENFORCE", False):
         report("WARN", "ACCESS_ENFORCE is off: access checks only log")
-
-    from core import browser
-
-    if server := browser.server_url():
-        problem = browser.url_problem(server)
-        report("FAIL" if problem else "ok", f"BROWSER_URL: {problem}" if problem else "BROWSER_URL has a secret path")
-
+    _check_browser(report)
     _check_database(report)
     if failures:
         raise click.ClickException(f"{failures} check(s) failed")
     click.echo("All required checks passed")
+
+
+def _check_required(report) -> None:
+    for name in REQUIRED_SETTINGS:
+        if os.environ.get(name):
+            report("ok", f"{name} set")
+        else:
+            report("FAIL", f"{name} missing")
+
+
+def _check_optional(report) -> None:
+    """Warn for each feature that is off because its setting is missing."""
+    if not (os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY")):
+        report("WARN", "FLASK_SECRET_KEY missing: sessions end on every restart")
+    for name, feature in OPTIONAL_SETTINGS.items():
+        if not os.environ.get(name):
+            report("WARN", f"{name} missing: {feature} off")
+    if not os.path.exists("google-secret.json"):
+        report("WARN", "google-secret.json missing: Google Calendar off")
+
+
+def _check_secrets_key(report) -> None:
+    from core import secrets
+
+    try:
+        configured = secrets.configured()
+    except ValueError as error:
+        report("FAIL", f"SECRETS_KEY invalid: {error}")
+        return
+    if configured:
+        report("ok", "SECRETS_KEY valid")
+    else:
+        report("WARN", "SECRETS_KEY missing")
+
+
+def _check_browser(report) -> None:
+    from core import browser
+
+    server = browser.server_url()
+    if not server:
+        return
+    problem = browser.url_problem(server)
+    if problem:
+        report("FAIL", f"BROWSER_URL: {problem}")
+    else:
+        report("ok", "BROWSER_URL has a secret path")
 
 
 def _check_discord(report) -> None:

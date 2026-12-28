@@ -12,7 +12,7 @@ from core.http.request_log import bearer_token
 from core.http.responses import error_handler, error_response, json_body
 from core.integrations.discord import DiscordUnavailable
 from core.log import logger
-from core.time import utcnow
+from core.time import iso, utcnow
 from modules.auth.access import decide, discord_directory, is_superadmin, officer_guilds, platform_token
 from modules.auth.decorators import auth_required
 from modules.auth.tokens import token_manager
@@ -292,7 +292,7 @@ def list_app_tokens():
                 {
                     "id": token.id,
                     "app_name": token.app_name,
-                    "created_at": token.created_at.isoformat() if token.created_at else None,
+                    "created_at": iso(token.created_at),
                     "expires_at": token.expires_at.isoformat(),
                 }
                 for token in tokens

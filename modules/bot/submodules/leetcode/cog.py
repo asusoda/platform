@@ -27,11 +27,8 @@ class LeetCodeCog(commands.Cog):
     # --- DB helpers: open a session and call the service ---
 
     def _with_db(self, func, *args, **kwargs):
-        db = next(self.db_connect.get_db())
-        try:
+        with self.db_connect.SessionLocal() as db:
             return func(db, *args, **kwargs)
-        finally:
-            db.close()
 
     def _upsert_link(self, discord_id: str, username: str):
         self._with_db(service.link, discord_id, username)

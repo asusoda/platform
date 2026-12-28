@@ -14,6 +14,7 @@ from sqlalchemy import func
 from core import events
 from core.errors import ServiceError
 from core.log import get_logger
+from core.time import iso
 from modules.auth import scopes
 from modules.members import service as members
 from modules.members.models import User
@@ -322,8 +323,8 @@ def order_dict(order: Order, points_held: float = 0) -> dict:
         "total_amount": order.total_amount,
         "status": order.status,
         "message": order.message,
-        "created_at": order.created_at.isoformat() if order.created_at else None,
-        "updated_at": order.updated_at.isoformat() if order.updated_at else None,
+        "created_at": iso(order.created_at),
+        "updated_at": iso(order.updated_at),
         "organization_id": order.organization_id,
         "user_name": order.user.name if order.user else "Unknown User",
         "user_email": order.user.email if order.user else None,
@@ -499,13 +500,9 @@ def delete_orders(db, org_id, ids: list[int]) -> dict:
 # Bodies of the store routes
 
 
-def _iso(value) -> str | None:
-    return value.isoformat() if value else None
-
-
 def catalog_json(found: Product) -> dict:
     """A product with its timestamps, as the product list and the product route return it."""
-    return {**product_dict(found), "created_at": _iso(found.created_at), "updated_at": _iso(found.updated_at)}
+    return {**product_dict(found), "created_at": iso(found.created_at), "updated_at": iso(found.updated_at)}
 
 
 def product_list(db, org_id) -> list[dict]:
@@ -570,7 +567,7 @@ def order_detail(db, order_id, org_id) -> dict:
         "total_amount": found.total_amount,
         "status": found.status,
         "created_at": found.created_at.isoformat(),
-        "updated_at": _iso(found.updated_at),
+        "updated_at": iso(found.updated_at),
         "organization_id": found.organization_id,
         "items": [
             {
@@ -602,7 +599,7 @@ def update_order(db, org_id, order_id, data: dict) -> dict:
             "total_amount": found.total_amount,
             "status": found.status,
             "message": found.message,
-            "updated_at": _iso(found.updated_at),
+            "updated_at": iso(found.updated_at),
         },
     }
 
@@ -627,7 +624,7 @@ def _store_product(found: Product, timestamps: bool) -> dict:
         "image_url": found.image_url,
     }
     if timestamps:
-        row |= {"created_at": _iso(found.created_at), "updated_at": _iso(found.updated_at)}
+        row |= {"created_at": iso(found.created_at), "updated_at": iso(found.updated_at)}
     return row
 
 
@@ -690,7 +687,7 @@ def placed_json(placed: Order, message: str, points_key: str) -> dict:
             "user_id": placed.user_id,
             "total_amount": placed.total_amount,
             "status": placed.status,
-            "created_at": _iso(placed.created_at),
+            "created_at": iso(placed.created_at),
         },
     }
 
@@ -724,7 +721,7 @@ def member_orders(db, org_id, user_id) -> list[dict]:
             "status": order.status,
             "message": order.message,
             "created_at": order.created_at.isoformat(),
-            "updated_at": _iso(order.updated_at),
+            "updated_at": iso(order.updated_at),
             "items": _items_to_dicts(order),
             "points_held": held[order.id],
         }
@@ -747,7 +744,7 @@ def member_order(db, org_id, discord_id, order_id) -> dict:
         "total_amount": found.total_amount,
         "status": found.status,
         "created_at": found.created_at.isoformat(),
-        "updated_at": _iso(found.updated_at),
+        "updated_at": iso(found.updated_at),
         "items": _items_to_dicts(found),
     }
 
@@ -772,7 +769,7 @@ def wallet(db, org_id, user: User) -> dict:
             {
                 "points": row.points,
                 "event": row.event,
-                "timestamp": _iso(row.timestamp),
+                "timestamp": iso(row.timestamp),
                 "awarded_by": row.awarded_by_officer,
             }
             for row in rows

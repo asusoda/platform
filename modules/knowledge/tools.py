@@ -3,12 +3,12 @@
 from functools import partial
 
 from core.tools import object_schema
-from core.tools import tool as _tool
+from core.tools import tool as core_tool
 from modules.knowledge import crawl, documents, embedder, reembed, runs, search, service, settings, shared
 from modules.knowledge.content import catalog, find
 
 # Every tool here needs the knowledge module on for the caller's org
-tool = partial(_tool, module="knowledge")
+tool = partial(core_tool, module="knowledge")
 KEY = {"type": "string", "minLength": 1, "maxLength": 255}
 NO_ARGS = object_schema()
 NAME = object_schema({"name": {"type": "string", "minLength": 1, "maxLength": 64}}, required=["name"])
@@ -287,7 +287,7 @@ def search_anything(db, org, caller, query: str, source: str | None = None):
     return find.find(db, org.id, org.prefix, query, source)
 
 
-@_tool(
+@core_tool(
     "modules.submodules",
     description="All shared sub-modules (such as knowledge.asu or feeds.jobs): their pages, live queries and feeds, "
     "the module that reads each, whether the org has it on, and how many orgs do.",
@@ -297,7 +297,7 @@ def submodules_list(db, org, caller):
     return {"submodules": shared.list_submodules(db, org.id)}
 
 
-@_tool(
+@core_tool(
     "modules.subscribe",
     description="Turn a shared sub-module on for the org, such as knowledge.asu: knowledge search reads its pages and "
     "its feeds become presets.",
@@ -310,7 +310,7 @@ def submodules_subscribe(db, org, caller, name: str):
     return result
 
 
-@_tool(
+@core_tool(
     "modules.unsubscribe",
     description="Turn a shared sub-module off for the org. Feeds the org already made from its presets keep their "
     "rows, and stop when their kind's sub-module is off.",

@@ -41,22 +41,19 @@ def manage_user(db, org):
 @auth_required
 def add_points_to_org(org_prefix):
     """Add points to a member found by Discord id, else by email, uuid or username. An unknown org gets 400."""
-    db = db_connect.SessionLocal()
     try:
-        organization = active_org(db, org_prefix)
-        if not organization:
-            return jsonify({"error": ORG_NOT_FOUND}), 400
-        data = json_body()
-        point = service.add_points(db, organization.id, data, awarded_by(data.get("awarded_by_officer")))
-        return jsonify(point), 201
+        with db_connect.SessionLocal() as db:
+            organization = active_org(db, org_prefix)
+            if not organization:
+                return jsonify({"error": ORG_NOT_FOUND}), 400
+            data = json_body()
+            point = service.add_points(db, organization.id, data, awarded_by(data.get("awarded_by_officer")))
+            return jsonify(point), 201
     except service.PointsError as error:
         return jsonify({"error": error.message}), error.status
     except Exception:
-        db.rollback()
         logger.exception("add_points failed org=%s", org_prefix)
         return jsonify({"error": "An error occurred while adding points"}), 400
-    finally:
-        db.close()
 
 
 @officer_route(points_blueprint, "/users", ["GET"])

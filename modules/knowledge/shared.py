@@ -21,7 +21,7 @@ from core import submodules
 from core.jobs import defer
 from core.log import get_logger
 from core.submodules import SharedContent, Submodule, SubmoduleSubscription, row_for, subscribed_keys
-from core.time import utcnow
+from core.time import iso, utcnow
 from modules.auth import scopes
 from modules.knowledge import crawl, fetch
 from modules.knowledge.content import catalog, queries, signins
@@ -105,7 +105,7 @@ def list_submodules(db, org_id: int) -> list[dict]:
                 "queries": [query.key for query in content.queries] if content else [],
                 "feeds": [feed.key for feed in submodules.attribute(submodule.key, "FEEDS", ())],
                 "sources": int(stats[0] or 0),
-                "last_crawl": stats[1].isoformat() if stats[1] else None,
+                "last_crawl": iso(stats[1]),
                 "subscribed": submodule.key in mine,
                 "subscribers": subscribers,
                 "modules": [submodule.module],

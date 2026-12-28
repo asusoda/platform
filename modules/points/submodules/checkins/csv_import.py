@@ -12,6 +12,7 @@ from core import jobs
 from core.cache import publish
 from core.db import db_connect
 from core.log import get_logger
+from core.time import iso
 from modules.members.models import User, UserOrganizationMembership
 from modules.members.service import manage_user_in_organization
 from modules.organizations import service as organizations
@@ -53,8 +54,8 @@ def run_json(run: PointsImport) -> dict:
         "skipped": run.skipped,
         "errors": list(run.errors or []),
         "created_by": run.created_by,
-        "created_at": run.created_at.isoformat() if run.created_at else None,
-        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "created_at": iso(run.created_at),
+        "finished_at": iso(run.finished_at),
     }
 
 
@@ -207,69 +208,72 @@ def process_csv_in_background(file_content, event_name, event_points, org_prefix
     Creates missing users and memberships. With import_id, the run row gets the progress and the error
     of each failed row; a job queued without one (before the runs existed) only logs the counts.
     """
-    db = db_connect.SessionLocal()
-    progress = _Progress(db, None)
-    try:
-        organization = organizations.find_by_prefix(db, org_prefix, active_only=True)
-        if not organization:
-            logger.warning("csv import skipped org=%s import_id=%s reason=org not found", org_prefix, import_id)
-            return
-        progress.run = run(db, organization.id, import_id) if import_id is not None else None
-        rows = checked_in_rows(file_content)
-        if progress.run is not None:
-            progress.run.rows_total = len(rows)
-        progress.save("running")
+    with db_connect.SessionLocal() as db:
+        progress = _Progress(db, None)
+        try:
+            organization = organizations.find_by_prefix(db, org_prefix, active_only=True)
+            if not organization:
+                logger.warning("csv import skipped org=%s import_id=%s reason=org not found", org_prefix, import_id)
+                return
+            progress.run = run(db, organization.id, import_id) if import_id is not None else None
+            rows = checked_in_rows(file_content)
+            if progress.run is not None:
+                progress.run.rows_total = len(rows)
+            progress.save("running")
+            _award_rows(db, organization, rows, event_name, event_points, progress)
+            progress.save("done")
+        except Exception:
+            logger.exception(
+                "csv import failed org=%s import_id=%s rows_done=%s", org_prefix, import_id, progress.rows_done
+            )
+            progress.rollback()
+            if progress.run is not None:
+                progress.error(progress.line, None, "The import stopped on an unexpected error in this batch")
+                progress.save("failed")
+            raise
+        finally:
+            changed(org_prefix)
+            logger.info(
+                "csv import finished org=%s import_id=%s awarded=%s skipped=%s errors=%s",
+                org_prefix,
+                import_id,
+                progress.awarded,
+                progress.skipped,
+                len(progress.errors),
+            )
 
-        # somebody can be in the file twice. they were still only at one event.
-        seen: set[str] = set()
-        for index, (number, row) in enumerate(rows, start=1):
-            progress.line = number
-            email = (row.get("Email") or "").strip()
-            name = f"{row.get('First Name', '')} {row.get('Last Name', '')}".strip()
-            if not email or not name:
-                progress.error(number, email or None, "The row has no email or no name")
-            elif email.lower() in seen:
-                progress.skipped += 1
+
+def _award_rows(db, org, rows: list[tuple[int, dict]], event_name, event_points, progress: _Progress) -> None:
+    """Award the points row by row, and commit every BATCH_ROWS rows. The caller commits the last batch."""
+    # somebody can be in the file twice. they were still only at one event.
+    seen: set[str] = set()
+    for index, (number, row) in enumerate(rows, start=1):
+        progress.line = number
+        email = (row.get("Email") or "").strip()
+        name = f"{row.get('First Name', '')} {row.get('Last Name', '')}".strip()
+        if not email or not name:
+            progress.error(number, email or None, "The row has no email or no name")
+        elif email.lower() in seen:
+            progress.skipped += 1
+        else:
+            user, problem = _find_or_add_member(db, org.id, email, name)
+            if user is None:
+                progress.error(number, email, problem or "Could not add the member")
             else:
-                user, problem = _find_or_add_member(db, organization.id, email, name)
-                if user is None:
-                    progress.error(number, email, problem or "Could not add the member")
-                else:
-                    db.add(
-                        Points(
-                            points=event_points,
-                            event=event_name,
-                            awarded_by_officer=CSV_UPLOAD,
-                            user_id=user.id,
-                            organization_id=organization.id,
-                        )
+                db.add(
+                    Points(
+                        points=event_points,
+                        event=event_name,
+                        awarded_by_officer=CSV_UPLOAD,
+                        user_id=user.id,
+                        organization_id=org.id,
                     )
-                    seen.add(email.lower())
-                    progress.awarded += 1
-            progress.rows_done = index
-            # why every 25 rows? commit every row -> slow. commit only at the end -> one crash and everything is
-            # gone. so somewhere in the middle, and the progress bar moves too.
-            if index % BATCH_ROWS == 0:
-                progress.save()
-                changed(org_prefix)
-        progress.save("done")
-    except Exception:
-        logger.exception(
-            "csv import failed org=%s import_id=%s rows_done=%s", org_prefix, import_id, progress.rows_done
-        )
-        progress.rollback()
-        if progress.run is not None:
-            progress.error(progress.line, None, "The import stopped on an unexpected error in this batch")
-            progress.save("failed")
-        raise
-    finally:
-        changed(org_prefix)
-        db.close()
-        logger.info(
-            "csv import finished org=%s import_id=%s awarded=%s skipped=%s errors=%s",
-            org_prefix,
-            import_id,
-            progress.awarded,
-            progress.skipped,
-            len(progress.errors),
-        )
+                )
+                seen.add(email.lower())
+                progress.awarded += 1
+        progress.rows_done = index
+        # why every 25 rows? commit every row -> slow. commit only at the end -> one crash and everything is
+        # gone. so somewhere in the middle, and the progress bar moves too.
+        if index % BATCH_ROWS == 0:
+            progress.save()
+            changed(org.prefix)

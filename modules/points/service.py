@@ -10,6 +10,7 @@ from sqlalchemy import func
 
 from core.errors import ServiceError
 from core.log import get_logger
+from core.time import iso
 from modules.auth import scopes
 from modules.members import service as users
 from modules.members.models import User, UserOrganizationMembership
@@ -88,8 +89,8 @@ def point_json(point: Points) -> dict:
         "points": point.points,
         "event": point.event,
         "awarded_by_officer": point.awarded_by_officer,
-        "timestamp": point.timestamp.isoformat() if point.timestamp else None,
-        "last_updated": point.last_updated.isoformat() if point.last_updated else None,
+        "timestamp": iso(point.timestamp),
+        "last_updated": iso(point.last_updated),
         "user_id": point.user_id,
         "organization_id": point.organization_id,
     }
@@ -102,8 +103,8 @@ def history_json(point: Points) -> dict:
         "points": point.points,
         "event": point.event,
         "awarded_by_officer": point.awarded_by_officer,
-        "timestamp": point.timestamp.isoformat() if point.timestamp else None,
-        "last_updated": point.last_updated.isoformat() if point.last_updated else None,
+        "timestamp": iso(point.timestamp),
+        "last_updated": iso(point.last_updated),
     }
 
 
@@ -154,8 +155,8 @@ def members_with_points(db, org_id) -> list[dict]:
             "major": user.major,
             "discord_linked": bool(user.discord_id),
             "points": totals.get(user.id) or 0,
-            "joined_at": membership.joined_at.isoformat() if membership.joined_at else None,
-            "created_at": user.created_at.isoformat() if user.created_at else None,
+            "joined_at": iso(membership.joined_at),
+            "created_at": iso(user.created_at),
         }
         for membership, user in users.active_members(db, org_id)
     ]
@@ -289,7 +290,7 @@ def save_member(db, organization: Organization, data: Mapping[str, Any]) -> tupl
         "message": message,
         "user": {
             **member_json(user, membership),
-            "created_at": user.created_at.isoformat() if user.created_at else None,
+            "created_at": iso(user.created_at),
         },
         "organization": _org_to_dict(organization),
     }
@@ -350,7 +351,7 @@ def delete_event_points(db, org_id, data: Mapping[str, Any]) -> dict:
         "deleted_points": {
             "points": entry.points,
             "event": entry.event,
-            "timestamp": entry.timestamp.isoformat() if entry.timestamp else None,
+            "timestamp": iso(entry.timestamp),
             "awarded_by_officer": entry.awarded_by_officer,
             "user_id": entry.user_id,
             "organization_id": entry.organization_id,
@@ -433,7 +434,7 @@ def member_profile(db, organization: Organization, discord_id, member_user_id, d
     return {
         "user": {
             **member_json(user, membership),
-            "created_at": user.created_at.isoformat() if user.created_at else None,
+            "created_at": iso(user.created_at),
         },
         "current_organization": {
             "id": organization.id,

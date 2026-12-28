@@ -4,7 +4,7 @@ from functools import partial
 
 from core.integrations import registry
 from core.tools import ToolError, object_schema
-from core.tools import tool as _tool
+from core.tools import tool as core_tool
 from modules.auth import scopes
 from modules.knowledge import fetch
 from modules.knowledge.content.search import query_scope
@@ -12,7 +12,7 @@ from modules.knowledge.content.types import QueryError
 from modules.knowledge.submodules.web import query as web
 
 # Every tool here needs the knowledge.web sub-module on for the caller's org
-tool = partial(_tool, module="knowledge.web")
+tool = partial(core_tool, module="knowledge.web")
 
 registry.use("searxng", "knowledge")
 scopes.declare("web:read", "Search the web through the org's SearXNG", "searxng")

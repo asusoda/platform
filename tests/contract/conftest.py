@@ -82,7 +82,7 @@ def _seed(db_connect):
     from modules.points.models import Points
     from modules.points.submodules.store.models import Order, OrderItem, Product
 
-    db = next(db_connect.get_db())
+    db = db_connect.SessionLocal()
     try:
         soda = Organization(
             name="SoDA",

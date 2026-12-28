@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from core import events, limits, secrets, submodules
 from core.errors import ServiceError
 from core.log import get_logger
-from core.time import utcnow
+from core.time import iso, utcnow
 from modules.alerts import delivery
 from modules.alerts.models import Destination
 from modules.auth import scopes
@@ -135,8 +135,8 @@ def describe(db, feed: Feed) -> dict:
         "enabled": feed.enabled,
         "destination_id": feed.destination_id,
         "webhook_set": _feed_target(db, feed) is not None,
-        "seeded_at": feed.seeded_at.isoformat() if feed.seeded_at else None,
-        "last_run_at": feed.last_run_at.isoformat() if feed.last_run_at else None,
+        "seeded_at": iso(feed.seeded_at),
+        "last_run_at": iso(feed.last_run_at),
         "last_error": feed.last_error,
         "posted": posted,
     }
@@ -192,46 +192,15 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
         # The org row stays locked until the commit, so two new feeds cannot both pass the limit
         db.query(Organization.id).filter_by(id=org_id).with_for_update().first()
         limits.check(db, org_id, FEEDS_LIMIT)
-    kind = body.get("kind", feed.kind if feed else None)
-    if kind not in KINDS:
-        raise FeedError(f"kind must be one of {', '.join(KINDS)}")
-    if kind not in kinds_on(db, org_id):
-        raise FeedError(f"The {KIND_MODULES[kind]} feature is off for this organization", 404)
-    if feed is not None and kind != feed.kind:
-        raise FeedError("A feed's kind cannot change; delete it and create a new one", 409)
-    try:
-        config = KINDS[kind].validate(body.get("config", feed.config if feed else {}) or {})
-    except ValueError as error:
-        raise FeedError(str(error)) from error
+    kind = _validate_kind(db, org_id, feed, body)
+    config = _validate_config(kind, feed, body)
     every_hours = body.get("every_hours", feed.every_hours if feed else 3)
     if not isinstance(every_hours, int) or not 1 <= every_hours <= 168:
         raise FeedError("every_hours must be an integer from 1 to 168")
     enabled = body.get("enabled", feed.enabled if feed else True)
     if not isinstance(enabled, bool):
         raise FeedError("enabled must be true or false")
-    webhook = body.get("webhook_url")
-    if webhook is not None and not WEBHOOK_PATTERN.match(str(webhook)):
-        raise FeedError("webhook_url must be a Discord webhook URL")
-    destination_id = body.get("destination_id", feed.destination_id if feed else None)
-    if "destination_id" in body and destination_id is not None:
-        destination = (
-            _find_destination(db, org_id, destination_id)
-            if isinstance(destination_id, int) and not isinstance(destination_id, bool)
-            else None
-        )
-        if destination is None or destination.kind != "discord":
-            raise FeedError("destination_id must be the id of a Discord destination on the Alerts page")
-    if (created or "destination_id" in body) and webhook is None and destination_id is None:
-        raise FeedError("destination_id is required for a new feed")
-    if "destination_id" in body and destination_id is not None:
-        # One route per feed: the destination replaces an older webhook secret
-        secrets.delete_secret(db, org_id, _secret_name(key))
-    elif webhook is not None:
-        destination_id = None
-        try:
-            secrets.set_secret(db, org_id, _secret_name(key), webhook, updated_by=actor)
-        except secrets.SecretsError as error:
-            raise FeedError(str(error), 503) from error
+    destination_id = _save_target(db, org_id, key, feed, body, actor)
     if feed is None:
         feed = Feed(organization_id=org_id, key=key, kind=kind)
         db.add(feed)
@@ -241,6 +210,60 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
     feed.enabled = enabled
     db.commit()
     return describe(db, feed), created
+
+
+def _validate_kind(db, org_id: int, feed: Feed | None, body: dict) -> str:
+    """The kind of the feed to save. Raises FeedError for one that is unknown, off, or not the kind it has now."""
+    kind = body.get("kind", feed.kind if feed else None)
+    if kind not in KINDS:
+        raise FeedError(f"kind must be one of {', '.join(KINDS)}")
+    if kind not in kinds_on(db, org_id):
+        raise FeedError(f"The {KIND_MODULES[kind]} feature is off for this organization", 404)
+    if feed is not None and kind != feed.kind:
+        raise FeedError("A feed's kind cannot change; delete it and create a new one", 409)
+    return kind
+
+
+def _validate_config(kind: str, feed: Feed | None, body: dict) -> dict:
+    """The config from the body, else the one the feed has, checked by the kind."""
+    config = body.get("config", feed.config if feed else {}) or {}
+    try:
+        return KINDS[kind].validate(config)
+    except ValueError as error:
+        raise FeedError(str(error)) from error
+
+
+# a feed posts to exactly one place. new way: the id of a destination from the alerts page. old way: a webhook url,
+# saved as a secret. whichever one comes in, the other one goes away.
+def _save_target(db, org_id: int, key: str, feed: Feed | None, body: dict, actor: str | None) -> int | None:
+    """Save where the feed posts and return its destination id. None when it posts to a webhook URL."""
+    webhook = body.get("webhook_url")
+    if webhook is not None and not WEBHOOK_PATTERN.match(str(webhook)):
+        raise FeedError("webhook_url must be a Discord webhook URL")
+    destination_id = body.get("destination_id", feed.destination_id if feed else None)
+    picked = "destination_id" in body and destination_id is not None
+    if picked and not _is_discord_destination(db, org_id, destination_id):
+        raise FeedError("destination_id must be the id of a Discord destination on the Alerts page")
+    if (feed is None or "destination_id" in body) and webhook is None and destination_id is None:
+        raise FeedError("destination_id is required for a new feed")
+    if picked:
+        secrets.delete_secret(db, org_id, _secret_name(key))
+        return destination_id
+    if webhook is None:
+        return destination_id
+    try:
+        secrets.set_secret(db, org_id, _secret_name(key), webhook, updated_by=actor)
+    except secrets.SecretsError as error:
+        raise FeedError(str(error), 503) from error
+    return None
+
+
+def _is_discord_destination(db, org_id: int, destination_id) -> bool:
+    # true is an int for python, so without the bool check {"destination_id": true} means destination 1
+    if not isinstance(destination_id, int) or isinstance(destination_id, bool):
+        return False
+    destination = _find_destination(db, org_id, destination_id)
+    return destination is not None and destination.kind == "discord"
 
 
 def delete_feed(db, org_id: int, key: str) -> None:
@@ -267,53 +290,70 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
         return _fail(db, feed, "No destination, the destination is off, or SECRETS_KEY is missing", started)
     try:
         items = _read(feed)
-    except SourceError as e:
-        return _fail(db, feed, str(e), started)
-    # only ask for the keys we have right now, not for everything we ever posted.
-    seen = {
-        item_key
-        for (item_key,) in db.query(FeedPost.item_key).filter(
-            FeedPost.feed_id == feed.id, FeedPost.item_key.in_([found.key for found in items])
-        )
-    }
-    new = list({found.key: found for found in items if found.key not in seen}.values())
-    seeding = feed.seeded_at is None and not post_existing
-    posted = 0
-    error = None
+    except SourceError as error:
+        return _fail(db, feed, str(error), started)
+    new = _find_new(db, feed, items)
+    recorded = feed.seeded_at is None and not post_existing
     db.commit()
-    for item in new:
-        if not seeding and posted >= MAX_POSTS_PER_RUN:
+    if recorded:
+        for item in new:
+            _claim(db, feed, item, posted=False)
+        posted, problem = 0, None
+    else:
+        posted, problem = _post_items(db, feed, target, new)
+    if feed.seeded_at is None:
+        feed.seeded_at = utcnow()
+    feed.last_error = problem
+    _record(db, feed, started, found=len(items), new=len(new), posted=posted, recorded=recorded, error=problem)
+    db.commit()
+    result = {"key": feed.key, "found": len(items), "new": len(new), "posted": posted, "recorded": recorded}
+    if problem:
+        result["error"] = problem
+    logger.info("feed run org=%s %s", feed.organization_id, result)
+    return result
+
+
+def _find_new(db, feed: Feed, items: list[Item]) -> list[Item]:
+    """The items the feed never posted or recorded, one per key. A key found twice keeps the last item."""
+    by_key = {item.key: item for item in items}
+    # only ask for the keys we have right now, not for everything we ever posted.
+    rows = db.query(FeedPost.item_key).filter(FeedPost.feed_id == feed.id, FeedPost.item_key.in_(list(by_key)))
+    seen = {item_key for (item_key,) in rows}
+    return [item for key, item in by_key.items() if key not in seen]
+
+
+def _post_items(db, feed: Feed, target: delivery.Target, items: list[Item]) -> tuple[int, str | None]:
+    """Post the items, up to MAX_POSTS_PER_RUN. Returns how many were posted, and the error that stopped it."""
+    posted = 0
+    for item in items:
+        if posted >= MAX_POSTS_PER_RUN:
             break
         # write first, then post. the other way around: post, crash, and next time we dont know that we already
         # posted it.
-        # The row is written before the post. A run that runs at the same time gets the unique key error and skips it.
-        row = FeedPost(feed_id=feed.id, item_key=item.key, title=item.title[:300], posted=not seeding)
-        db.add(row)
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            continue
-        if seeding:
+        row = _claim(db, feed, item, posted=True)
+        if row is None:
             continue
         error = delivery.deliver(db, target, _item_to_message(item, feed.kind, utcnow()), "feed", feed.key)
         if error:
             # Unposted items stay new and go out on the next run
             db.delete(row)
             db.commit()
-            break
+            return posted, error
         posted += 1
         time.sleep(POST_GAP_SECONDS)
-    if feed.seeded_at is None:
-        feed.seeded_at = utcnow()
-    feed.last_error = error
-    _record(db, feed, started, found=len(items), new=len(new), posted=posted, recorded=seeding, error=error)
-    db.commit()
-    result = {"key": feed.key, "found": len(items), "new": len(new), "posted": posted, "recorded": seeding}
-    if error:
-        result["error"] = error
-    logger.info("feed run org=%s %s", feed.organization_id, result)
-    return result
+    return posted, None
+
+
+def _claim(db, feed: Feed, item: Item, posted: bool) -> FeedPost | None:
+    """Write the row of the item. None when a run at the same time has written it already. Commits."""
+    row = FeedPost(feed_id=feed.id, item_key=item.key, title=item.title[:300], posted=posted)
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return None
+    return row
 
 
 def _read(feed: Feed) -> list[Item]:

@@ -92,14 +92,13 @@ class GameCog(commands.Cog):
     # session.
     async def restore(self) -> None:
         """Build a session from each active_game row whose server has none. A server the bot is not in is skipped."""
-        db = db_connect.SessionLocal()
         try:
-            rows = [(row.organization_id, row.guild_id, row.game_data, row.helper_data) for row in service.states(db)]
+            with db_connect.SessionLocal() as db:
+                states = service.states(db)
+                rows = [(row.organization_id, row.guild_id, row.game_data, row.helper_data) for row in states]
         except SQLAlchemyError:
             logger.exception("game restore could not read active_game")
             return
-        finally:
-            db.close()
         for org_id, guild_id, game_data, helper in rows:
             guild = self.bot.get_guild(int(guild_id))
             if guild is None:

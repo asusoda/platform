@@ -16,7 +16,7 @@ from core.errors import ServiceError
 from core.hosting import server as runner
 from core.integrations.discord import DiscordUnavailable
 from core.log import get_logger
-from core.time import utcnow
+from core.time import iso, utcnow
 from hosting.models import App
 from modules.godfather.models import ComputePod
 from modules.members.models import UserOrganizationMembership
@@ -287,12 +287,12 @@ def org_list(db) -> list[dict]:
                 "icon_url": org.icon_url,
                 "is_active": org.is_active,
                 "officer_role_id": org.officer_role_id,
-                "created_at": org.created_at.isoformat() if org.created_at else None,
+                "created_at": iso(org.created_at),
                 "members": members.get(org.id, 0),
                 "modules_on": [state["name"] for state in organizations.module_states(org) if state["enabled"]],
                 "near": org_limits(db, org)["near"],
                 "open_errors": errors.get(org.prefix, 0),
-                "last_activity": last.isoformat() if last else None,
+                "last_activity": iso(last),
             }
         )
     return rows

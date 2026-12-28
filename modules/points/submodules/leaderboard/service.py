@@ -4,8 +4,13 @@ from datetime import datetime
 
 from sqlalchemy import and_, case, func, or_
 
+from core.time import iso
 from modules.members.models import User, UserOrganizationMembership
 from modules.points.models import Points
+
+# The semester that curr_sem_points of the global leaderboard counts
+SEMESTER_START = datetime(2025, 1, 1)
+SEMESTER_END = datetime(2025, 5, 12)
 
 
 # one query with switches, because there are several leaderboards that are almost the same. each one is just a
@@ -37,26 +42,17 @@ def ranked_members(
         total.label("total_points"),
     ).select_from(User)
     points_join = and_(Points.user_id == User.id, Points.organization_id == org.id)
+    member_join = and_(
+        UserOrganizationMembership.user_id == User.id,
+        UserOrganizationMembership.organization_id == org.id,
+        UserOrganizationMembership.is_active.is_(True),
+    )
+    query = query.outerjoin(Points, points_join)
     if with_non_members:
-        query = (
-            query.outerjoin(Points, points_join)
-            .outerjoin(
-                UserOrganizationMembership,
-                and_(
-                    UserOrganizationMembership.user_id == User.id,
-                    UserOrganizationMembership.organization_id == org.id,
-                    UserOrganizationMembership.is_active.is_(True),
-                ),
-            )
-            .filter(or_(Points.id.isnot(None), UserOrganizationMembership.id.isnot(None)))
-        )
+        query = query.outerjoin(UserOrganizationMembership, member_join)
+        query = query.filter(or_(Points.id.isnot(None), UserOrganizationMembership.id.isnot(None)))
     else:
-        query = (
-            query.join(UserOrganizationMembership, User.id == UserOrganizationMembership.user_id)
-            .outerjoin(Points, points_join)
-            .filter(UserOrganizationMembership.organization_id == org.id)
-            .filter(UserOrganizationMembership.is_active)
-        )
+        query = query.join(UserOrganizationMembership, member_join)
     order_total = func.sum(points_value) if null_total_last else total
     query = query.group_by(User.id, User.name, User.email, User.uuid, User.student_id).order_by(
         order_total.desc(), User.name.asc()
@@ -101,7 +97,7 @@ def _points_details(db, org, user_ids) -> dict:
             {
                 "event": event,
                 "points": float(points) if points is not None else 0,
-                "timestamp": timestamp.isoformat() if timestamp else None,
+                "timestamp": iso(timestamp),
             }
         )
     return details_by_user
@@ -120,11 +116,6 @@ def officer_leaderboard(db, org, show_email: bool) -> list[dict]:
         }
         for row in rows
     ]
-
-
-# The semester that curr_sem_points of the global leaderboard counts
-SEMESTER_START = datetime(2025, 1, 1)
-SEMESTER_END = datetime(2025, 5, 12)
 
 
 def global_leaderboard(db) -> list[dict]:
@@ -151,7 +142,7 @@ def global_leaderboard(db) -> list[dict]:
             {
                 "event": detail.event,
                 "points": detail.points,
-                "timestamp": detail.timestamp.isoformat() if detail.timestamp else None,
+                "timestamp": iso(detail.timestamp),
                 "awarded_by": detail.awarded_by_officer,
             }
         )

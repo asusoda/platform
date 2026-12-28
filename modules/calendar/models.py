@@ -7,6 +7,7 @@ from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.db import Base
+from core.time import iso
 
 
 class CalendarEventLink(Base):
@@ -44,6 +45,6 @@ class CalendarEventLink(Base):
             "notion_database_id": self.notion_database_id,
             "google_calendar_id": self.google_calendar_id,
             "event_metadata": self.event_metadata,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "created_at": iso(self.created_at),
+            "updated_at": iso(self.updated_at),
         }

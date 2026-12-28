@@ -16,6 +16,7 @@ from core.config import config
 from core.errors import ServiceError
 from core.integrations.discord import DiscordDirectory, DiscordUnavailable
 from core.log import get_logger
+from core.time import iso
 from modules.auth import scopes
 from modules.members.models import User, UserOrganizationMembership
 
@@ -160,7 +161,7 @@ def member_dict(user: User, membership: UserOrganizationMembership | None = None
         **member_fields(user, membership),
         "major": user.major,
         "discord_id": user.discord_id,
-        "joined_at": membership.joined_at.isoformat() if membership is not None and membership.joined_at else None,
+        "joined_at": iso(membership.joined_at) if membership is not None else None,
     }
 
 

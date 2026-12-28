@@ -1,4 +1,4 @@
-"""Run a job the way the worker does, so it goes through core.jobs._execute: logged, audited, gated."""
+"""Run a job the way the worker does, so it goes through core.jobs.execute: logged, audited, gated."""
 
 from sqlalchemy import text
 

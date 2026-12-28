@@ -58,23 +58,20 @@ def member_login(org_prefix):
         decide("member_login_unverified", org=org_prefix)
         return jsonify({"error": "Sign in to log in as this member"}), 403
 
-    db = db_connect.SessionLocal()
     try:
-        organization = active_org(db, org_prefix)
-        if not organization:
-            return jsonify({"error": ORG_NOT_FOUND}), 404
-        body = service.member_login(db, organization, data, session.get("discord_id"))
-        session["member_user_id"] = body["user"]["id"]
-        session["member_org_id"] = organization.id
-        return jsonify(body), 200
+        with db_connect.SessionLocal() as db:
+            organization = active_org(db, org_prefix)
+            if not organization:
+                return jsonify({"error": ORG_NOT_FOUND}), 404
+            body = service.member_login(db, organization, data, session.get("discord_id"))
+            session["member_user_id"] = body["user"]["id"]
+            session["member_org_id"] = organization.id
+            return jsonify(body), 200
     except service.PointsError as error:
         return jsonify({"error": error.message}), error.status
     except Exception:
-        db.rollback()
         logger.exception("member_login failed org=%s", org_prefix)
         return jsonify({"error": "An error occurred while retrieving user points"}), 500
-    finally:
-        db.close()
 
 
 @points_blueprint.route("/<string:org_prefix>/member_profile", methods=["GET"])
@@ -85,21 +82,19 @@ def get_member_profile(org_prefix):
     if not discord_id and not member_user_id:
         return jsonify({"error": "Member not logged in"}), 401
 
-    db = db_connect.SessionLocal()
     try:
-        organization = active_org(db, org_prefix)
-        if not organization:
-            return jsonify({"error": ORG_NOT_FOUND}), 404
-        # As member_required: a Discord user must be in the org's server
-        directory = discord_directory() if discord_id else None
-        return jsonify(service.member_profile(db, organization, discord_id, member_user_id, directory)), 200
+        with db_connect.SessionLocal() as db:
+            organization = active_org(db, org_prefix)
+            if not organization:
+                return jsonify({"error": ORG_NOT_FOUND}), 404
+            # As member_required: a Discord user must be in the org's server
+            directory = discord_directory() if discord_id else None
+            return jsonify(service.member_profile(db, organization, discord_id, member_user_id, directory)), 200
     except service.PointsError as error:
         return jsonify({"error": error.message}), error.status
     except Exception:
         logger.exception("member_profile failed org=%s", org_prefix)
         return jsonify({"error": "An error occurred while retrieving user points across organizations"}), 500
-    finally:
-        db.close()
 
 
 def _leaderboard_token_refusal():
@@ -124,19 +119,17 @@ def get_org_leaderboard(org_prefix):
     if refusal is not None:
         return refusal
 
-    db = db_connect.SessionLocal()
     try:
-        organization = active_org(db, org_prefix)
-        if not organization:
-            return jsonify({"error": ORG_NOT_FOUND}), 404
-        show_email = member_details_allowed(organization)
-        return cached_json(
-            org_key(org_prefix, "points", "leaderboard", show_email),
-            LEADERBOARD_CACHE_TTL,
-            lambda: leaderboards.officer_leaderboard(db, organization, show_email),
-        )
+        with db_connect.SessionLocal() as db:
+            organization = active_org(db, org_prefix)
+            if not organization:
+                return jsonify({"error": ORG_NOT_FOUND}), 404
+            show_email = member_details_allowed(organization)
+            return cached_json(
+                org_key(org_prefix, "points", "leaderboard", show_email),
+                LEADERBOARD_CACHE_TTL,
+                lambda: leaderboards.officer_leaderboard(db, organization, show_email),
+            )
     except Exception:
         logger.exception("leaderboard failed org=%s", org_prefix)
         return jsonify({"error": "An error occurred while retrieving leaderboard"}), 400
-    finally:
-        db.close()

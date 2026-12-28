@@ -143,7 +143,7 @@ def _periodic_task(entry: Job, cron: str):
         # no org uses the module -> dont bother. no point in checking feeds every few minutes if nobody
         # turned feeds on.
         if gate_open(entry):
-            _execute(entry, {})
+            execute(entry, {})
 
     app = procrastinate_app()
     task = app.task(name=entry.name, retry=entry.retry, queue=entry.queue, queueing_lock=entry.name)(periodic)
@@ -154,7 +154,7 @@ def _periodic_task(entry: Job, cron: str):
 
 def _queued_task(entry: Job):
     def queued(**kwargs) -> None:
-        _execute(entry, kwargs)
+        execute(entry, kwargs)
 
     return procrastinate_app().task(name=entry.name, retry=entry.retry, queue=entry.queue)(queued)
 
@@ -178,7 +178,7 @@ def _audit_args(kwargs: dict) -> dict:
 
 # every job goes through here, so timing, logging, the audit row and the failure alert are written once and not in
 # each job. it raises again at the end because the queue has to know it failed, thats how retries work.
-def _execute(entry: Job, kwargs: dict) -> None:
+def execute(entry: Job, kwargs: dict) -> None:
     """Run a job, log it, and record it in the audit log. Re-raises so the queue can retry."""
     started = time.monotonic()
     status = "succeeded"

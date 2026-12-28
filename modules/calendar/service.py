@@ -14,7 +14,7 @@ from core.db import db_connect
 from core.errors import ServiceError
 from core.integrations import registry
 from core.log import get_logger
-from core.time import utcnow
+from core.time import iso, utcnow
 from modules.auth import scopes
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
@@ -397,10 +397,10 @@ def calendar_settings(org: Organization) -> dict[str, Any]:
         "notion_database_id": org.notion_database_id,
         "calendar_sync_enabled": org.calendar_sync_enabled,
         "google_calendar_id": org.google_calendar_id,
-        "last_sync_at": org.last_sync_at.isoformat() if org.last_sync_at else None,
+        "last_sync_at": iso(org.last_sync_at),
         "sync_cron": org.calendar_sync_cron,
         "default_sync_cron": default_sync_cron(),
-        "last_attempt_at": attempt.isoformat() if attempt else None,
+        "last_attempt_at": iso(attempt),
         "last_error": org.calendar_last_error,
         "missing_properties": list(org.calendar_missing_properties or []),
     }

@@ -21,17 +21,14 @@ def in_org(org_prefix, view, *args):
 
     view returns a body or (body, status). No org gets 404. A StoreError becomes its message and status.
     """
-    db = db_connect.SessionLocal()
     try:
-        org = find_by_prefix(db, org_prefix)
-        if not org:
-            return error_response("Organization not found", 404)
-        result = view(db, org, *args)
+        with db_connect.SessionLocal() as db:
+            org = find_by_prefix(db, org_prefix)
+            if not org:
+                return error_response("Organization not found", 404)
+            result = view(db, org, *args)
     except ServiceError as error:
-        db.rollback()
         return error_response(error.message, error.status)
-    finally:
-        db.close()
     body, status = result if isinstance(result, tuple) else (result, 200)
     return jsonify(body), status
 

@@ -6,6 +6,7 @@ from typing import cast
 from core import hosting
 from core.errors import ServiceError
 from core.log import get_logger
+from core.time import iso
 from modules.godfather import base
 from modules.godfather.models import ComputeConnection
 
@@ -69,7 +70,7 @@ def pod_members(db, org_id: int, pod_id: str, name_of: Callable[[str], str | Non
                 "name": names.get(connection.discord_id),
                 "username": connection.username,
                 "is_admin": bool(connection.is_admin),
-                "created_at": connection.created_at.isoformat() if connection.created_at else None,
+                "created_at": iso(connection.created_at),
             }
             for connection in recent
         ],

@@ -160,14 +160,14 @@ def test_failed_job_of_an_org_sends_job_failed(client, officer_headers, sent):
 
     entry = jobs.Job(name="tests.broken", func=broken, cron=None, retry=0, audit=False)
     with pytest.raises(RuntimeError):
-        jobs._execute(entry, {"org_prefix": "ais"})
+        jobs.execute(entry, {"org_prefix": "ais"})
     embed = sent[-1][1]["embeds"][0]
     assert embed["title"] == "Job tests.broken failed"
     assert embed["description"] == "RuntimeError: the source is down"
 
     entry = jobs.Job(name="tests.global", func=lambda: broken("x"), cron=None, retry=0, audit=False)
     with pytest.raises(RuntimeError):
-        jobs._execute(entry, {})
+        jobs.execute(entry, {})
     assert len(sent) == 1
 
 

@@ -12,12 +12,12 @@ import requests
 
 from core.integrations import registry
 from core.tools import ToolError, object_schema
-from core.tools import tool as _tool
+from core.tools import tool as core_tool
 from modules.auth import scopes
 from modules.calendar.integrations import NOTION_SECRET
 
 # Every tool here needs the integrations module on for the caller's org
-tool = partial(_tool, module="integrations")
+tool = partial(core_tool, module="integrations")
 
 API = "https://api.notion.com/v1"
 VERSION = "2022-06-28"

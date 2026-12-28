@@ -2,6 +2,7 @@
 
 from sqlalchemy import func
 
+from core.time import iso
 from modules.members.models import User, UserOrganizationMembership
 from modules.organizations.models import Organization
 from modules.points.models import Points
@@ -27,7 +28,7 @@ def members(db, org: Organization, show_details: bool) -> list[dict]:
             "name": user.name,
             "username": user.username,
             "discord_linked": bool(user.discord_id),
-            "created_at": user.created_at.isoformat() if user.created_at else None,
+            "created_at": iso(user.created_at),
         }
         if show_details:
             entry.update({"email": user.email, "asu_id": user.student_id})

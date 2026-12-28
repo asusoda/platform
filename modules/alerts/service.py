@@ -5,11 +5,11 @@ kind and name a public host. It is encrypted with SECRETS_KEY and no route retur
 destination too; the listing names them, so officers see every place that Platform sends to. No Flask here.
 """
 
-from datetime import datetime
 from typing import cast
 
 from core import events, limits, net, secrets
 from core.errors import ServiceError
+from core.time import iso
 from modules.feeds import service as feeds
 from modules.feeds.models import Feed
 from modules.organizations import service as organizations
@@ -38,10 +38,6 @@ class WebhookError(ServiceError, ValueError):
     pass
 
 
-def _iso(value: object) -> str | None:
-    return value.isoformat() if isinstance(value, datetime) else None
-
-
 def _to_dict(row: Destination) -> dict:
     return {
         "id": row.id,
@@ -50,9 +46,9 @@ def _to_dict(row: Destination) -> dict:
         "url_hint": row.url_hint,
         "events": list(row.events or []),
         "enabled": bool(row.enabled),
-        "last_sent_at": _iso(row.last_sent_at),
+        "last_sent_at": iso(row.last_sent_at),
         "last_error": row.last_error,
-        "created_at": _iso(row.created_at),
+        "created_at": iso(row.created_at),
         "created_by": row.created_by,
     }
 
@@ -228,7 +224,7 @@ def _delivery_to_dict(row: Delivery, guild_id: str | None) -> dict:
         "status": row.status,
         "error": row.error,
         "message_url": link,
-        "created_at": _iso(row.created_at),
+        "created_at": iso(row.created_at),
     }
 
 

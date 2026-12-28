@@ -20,13 +20,6 @@ class DBConnect:
         self.engine = create_engine(db_url, pool_pre_ping=True)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
 
-    def get_db(self):
-        db = self.SessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
 
 db_connect = DBConnect(config.DATABASE_URL)
 

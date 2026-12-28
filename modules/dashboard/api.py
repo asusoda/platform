@@ -136,15 +136,13 @@ def oauth_callback():
     state, code = request.args.get("state", ""), request.args.get("code", "")
     if not state or not code:
         return _oauth_page("The sign-in was cancelled. Start it again on the Integrations page.", 400)
-    db = db_connect.SessionLocal()
     try:
-        org_id, key = oauth.finish(db, state, code)
-        org = db.query(Organization).filter_by(id=org_id).first()
-        prefix = org.prefix if org else ""
+        with db_connect.SessionLocal() as db:
+            org_id, key = oauth.finish(db, state, code)
+            org = db.query(Organization).filter_by(id=org_id).first()
+            prefix = org.prefix if org else ""
     except oauth.OAuthError as error:
         return _oauth_page(error.message, error.status)
-    finally:
-        db.close()
     if config.DASHBOARD_URL and prefix:
         return redirect(f"{config.DASHBOARD_URL}/{prefix}/explore?tab=integrations&connected={key}")
     return _oauth_page(f"{oauth.SERVICES[key].title} is connected. You can close this page.", 200)
