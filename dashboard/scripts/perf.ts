@@ -1,19 +1,16 @@
-// Measures the dashboard with long lists: largeFixtures() in fixtures.ts answers every API call.
+// Measures the dashboard with long lists: largeFixtures() answers every API call.
 // Run with npm run perf. It builds, serves dist/ with vite preview and prints the time of each step and the
-// long tasks (main thread blocked for 50 ms or more) during the step. Needs Chromium for Playwright
-// (npx playwright install chromium), or PLAYWRIGHT_CHROMIUM set to a Chromium binary.
+// long tasks (main thread blocked for 50 ms or more) during the step. browser.ts says which Chromium it needs.
 
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-import type { Page } from 'playwright';
-import { preview } from 'vite';
-import { largeFixtures, ORG } from './fixtures.ts';
+import type { Browser, Page } from 'playwright';
+import { answerFrom, isApiCall, type Responses, withDashboard } from './browser.ts';
+import { ORG } from './fixtures/index.ts';
+import { largeFixtures } from './fixtures/large.ts';
 
 declare global {
   interface Window {
-    // The durations of the long tasks since the last call to take(), in ms.
-    __longTasks: number[];
+    // The durations of the long tasks since the last call to takeLongTasks(), in ms.
+    longTasks: number[];
   }
 }
 
@@ -26,133 +23,141 @@ interface StepResult {
   worstFrameMs?: number;
 }
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4186;
-const base = `http://localhost:${PORT}`;
+const VIEWPORT = { width: 1440, height: 900 };
+const SCROLL_STEP_PX = 400;
+// The pause after a step, so the long tasks that it leaves behind are still counted.
+const SETTLE_MS = 100;
+const KEY_DELAY_MS = 30;
 
-// Long tasks and slow frames since the last call to take().
-async function take(page: Page) {
-  return page.evaluate(() => {
-    const tasks = window.__longTasks.splice(0);
-    return {
-      longTasks: tasks.length,
-      blockedMs: Math.round(tasks.reduce((n, d) => n + d, 0)),
-      maxTaskMs: Math.round(Math.max(0, ...tasks)),
-    };
+async function main() {
+  await withDashboard(PORT, async (browser, baseUrl) => {
+    const page = await openDashboard(browser, baseUrl);
+    const results = [
+      ...(await measureKnowledge(page)),
+      ...(await measurePoints(page)),
+      await measure(page, 'activity: open 1,000 entries', async () => {
+        await page.goto(`/${ORG.prefix}/activity`);
+        await page.locator('main li').first().waitFor();
+      }),
+      await measure(page, 'store: open 600 orders', async () => {
+        await page.goto(`/${ORG.prefix}/store?tab=orders`);
+        await firstRow(page).waitFor();
+      }),
+    ];
+    console.table(results);
   });
 }
 
-async function step(page: Page, name: string, run: () => Promise<void>, results: StepResult[]) {
-  await take(page);
+// Opens the overview once first, so the steps do not measure the first load of the app.
+async function openDashboard(browser: Browser, baseUrl: string) {
+  const context = await browser.newContext({ baseURL: baseUrl, viewport: VIEWPORT });
+  await context.addInitScript(() => {
+    localStorage.setItem('platform.access_token', 'perf-placeholder');
+    window.longTasks = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.longTasks.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: true });
+  });
+  const responses: Responses = largeFixtures();
+  await context.route('**/api/**', (route) => (isApiCall(route, baseUrl) ? answerFrom(route, responses) : route.fallback()));
+
+  const page = await context.newPage();
+  await page.goto(`/${ORG.prefix}/`);
+  await page.waitForLoadState('networkidle');
+  return page;
+}
+
+async function measureKnowledge(page: Page) {
+  const search = page.getByLabel('Find a source');
+  const results = [
+    await measure(page, 'knowledge: open', async () => {
+      await page.goto(`/${ORG.prefix}/knowledge`);
+      await firstRow(page).waitFor();
+    }),
+    await measure(page, 'knowledge: domain filter', async () => {
+      await page.getByRole('tab', { name: /^club/ }).click();
+      await page.getByText(/^(?!2,?000 )[\d,]+ of 2,?000 sources/).waitFor();
+    }),
+    await measure(page, 'knowledge: other domain', async () => {
+      await page.getByRole('tab', { name: /^docs/ }).click();
+      await page.getByText(/^(?!334 )[\d,]+ of 2,?000 sources/).waitFor();
+    }),
+    await measure(page, 'knowledge: type in search', async () => {
+      await search.pressSequentially('safety', { delay: KEY_DELAY_MS });
+      await waitForFewerRows(page, 100);
+    }),
+  ];
+  await search.fill('');
+  await page.getByRole('tab', { name: /^All domains/ }).click();
+  results.push(await measureScroll(page, 'knowledge: scroll to end'));
+  return results;
+}
+
+async function measurePoints(page: Page) {
+  const search = page.getByLabel('Find a member');
+  const results = [
+    await measure(page, 'points: open', async () => {
+      await page.goto(`/${ORG.prefix}/points`);
+      await firstRow(page).waitFor();
+    }),
+    await measure(page, 'points: type in search', async () => {
+      await search.pressSequentially('lena park', { delay: KEY_DELAY_MS });
+      await waitForFewerRows(page, 200);
+    }),
+  ];
+  await search.fill('');
+  results.push(await measureScroll(page, 'points: scroll to end'));
+  return results;
+}
+
+const firstRow = (page: Page) => page.locator('tbody tr').first();
+
+const waitForFewerRows = (page: Page, rows: number) =>
+  page.waitForFunction((rows) => document.querySelectorAll('tbody tr').length < rows, rows);
+
+async function measure(page: Page, step: string, run: () => Promise<void>): Promise<StepResult> {
+  await takeLongTasks(page);
   const start = Date.now();
   await run();
   const ms = Date.now() - start;
-  await page.waitForTimeout(100);
-  results.push({ step: name, ms, ...(await take(page)) });
+  await page.waitForTimeout(SETTLE_MS);
+  return { step, ms, ...(await takeLongTasks(page)) };
 }
 
+async function measureScroll(page: Page, step: string): Promise<StepResult> {
+  let worstFrameMs = 0;
+  const result = await measure(page, step, async () => {
+    worstFrameMs = await scrollToEnd(page);
+  });
+  return { ...result, worstFrameMs };
+}
+
+// Long tasks since the last call to takeLongTasks().
+const takeLongTasks = (page: Page) =>
+  page.evaluate(() => {
+    const durations = window.longTasks.splice(0);
+    return {
+      longTasks: durations.length,
+      blockedMs: Math.round(durations.reduce((sum, duration) => sum + duration, 0)),
+      maxTaskMs: Math.round(Math.max(0, ...durations)),
+    };
+  });
+
 // Scrolls the page to the end in steps and returns the longest gap between two frames.
-async function scrollToEnd(page: Page) {
-  return page.evaluate(async () => {
+const scrollToEnd = (page: Page) =>
+  page.evaluate(async (stepPx) => {
     let worst = 0;
     let last = performance.now();
-    const target = document.documentElement.scrollHeight - innerHeight;
-    for (let y = 0; y <= target + 400; y += 400) {
-      scrollTo(0, y);
+    const end = document.documentElement.scrollHeight - innerHeight;
+    for (let top = 0; top <= end + stepPx; top += stepPx) {
+      scrollTo(0, top);
       await new Promise((done) => requestAnimationFrame(done));
       const now = performance.now();
       worst = Math.max(worst, now - last);
       last = now;
     }
     return Math.round(worst);
-  });
-}
+  }, SCROLL_STEP_PX);
 
-async function main() {
-  const server = await preview({ root, preview: { port: PORT, strictPort: true }, logLevel: 'warn' });
-  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined });
-  const results: StepResult[] = [];
-  try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript(() => {
-      localStorage.setItem('platform.access_token', 'perf-placeholder');
-      window.__longTasks = [];
-      new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) window.__longTasks.push(entry.duration);
-      }).observe({ type: 'longtask', buffered: true });
-    });
-    const data: Record<string, unknown> = largeFixtures();
-    await context.route('**/api/**', (route) => {
-      const url = new URL(route.request().url());
-      if (url.origin === base) return route.fallback();
-      const body = data[url.pathname];
-      if (body === undefined) return route.fulfill({ status: 404, json: { error: `No fixture for ${url.pathname}` } });
-      return route.fulfill({ status: 200, json: body });
-    });
-    const page = await context.newPage();
-    const go = (path: string) => page.goto(`${base}/${ORG.prefix}/${path}`);
-
-    await go('');
-    await page.waitForLoadState('networkidle');
-
-    await step(page, 'knowledge: open', async () => {
-      await go('knowledge');
-      await page.locator('tbody tr').first().waitFor();
-    }, results);
-    await step(page, 'knowledge: domain filter', async () => {
-      await page.getByRole('tab', { name: /^club/ }).click();
-      await page.getByText(/^(?!2,?000 )[\d,]+ of 2,?000 sources/).waitFor();
-    }, results);
-    await step(page, 'knowledge: other domain', async () => {
-      await page.getByRole('tab', { name: /^docs/ }).click();
-      await page.getByText(/^(?!334 )[\d,]+ of 2,?000 sources/).waitFor();
-    }, results);
-    const sourceSearch = page.getByLabel('Find a source');
-    if (await sourceSearch.count()) {
-      await step(page, 'knowledge: type in search', async () => {
-        await sourceSearch.pressSequentially('safety', { delay: 30 });
-        await page.waitForFunction(() => document.querySelectorAll('tbody tr').length < 100);
-      }, results);
-      await sourceSearch.fill('');
-    }
-    await page.getByRole('tab', { name: /^All domains/ }).click();
-    let frame = 0;
-    await step(page, 'knowledge: scroll to end', async () => {
-      frame = await scrollToEnd(page);
-    }, results);
-    results[results.length - 1].worstFrameMs = frame;
-
-    await step(page, 'points: open', async () => {
-      await go('points');
-      await page.locator('tbody tr').first().waitFor();
-    }, results);
-    await step(page, 'points: type in search', async () => {
-      await page.getByLabel('Find a member').pressSequentially('lena park', { delay: 30 });
-      await page.waitForFunction(() => document.querySelectorAll('tbody tr').length < 200);
-    }, results);
-    await page.getByLabel('Find a member').fill('');
-    await step(page, 'points: scroll to end', async () => {
-      frame = await scrollToEnd(page);
-    }, results);
-    results[results.length - 1].worstFrameMs = frame;
-
-    await step(page, 'activity: open 1,000 entries', async () => {
-      await go('activity');
-      await page.locator('main li').first().waitFor();
-    }, results);
-    await step(page, 'store: open 600 orders', async () => {
-      await go('store?tab=orders');
-      await page.locator('tbody tr').first().waitFor();
-    }, results);
-    await context.close();
-  } finally {
-    await browser.close();
-    await new Promise((done) => server.httpServer.close(done));
-  }
-  console.table(results);
-}
-
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+await main();

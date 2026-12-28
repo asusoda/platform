@@ -74,7 +74,7 @@ To add a kind, such as Slack, add a `Kind` to `KINDS` in `modules/alerts/deliver
    ```
 
    `emit()` takes an org id or an org prefix. It never raises.
-3. Add the event to the table on this page and to `alertEvents` in `dashboard/scripts/fixtures.ts`.
+3. Add the event to the table on this page and to `ALERT_EVENTS` in `dashboard/scripts/fixtures/alerts.ts`.
 4. Add the action that sends it to `tests/contract/test_alerts_delivery.py`. It checks every event against a strict fake Discord (`sent` fixture, `sent.wait()` drains queued jobs).
 
 ## Routes

@@ -11,7 +11,7 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "screenshots": "vite build && node scripts/screenshots.ts",
-    "demo-video": "vite build && node scripts/demo-video.ts",
+    "demo-video": "vite build && node scripts/demo-video/index.ts",
     "perf": "vite build && node scripts/perf.ts"
   },
   "dependencies": {

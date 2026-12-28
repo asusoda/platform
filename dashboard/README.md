@@ -28,7 +28,8 @@ src/
     tabs.tsx               TabBar and useTabParam
     tooltip.tsx            Tooltip and Kbd
     module-gate.tsx        the note for a module that is off
-    shell.tsx              sidebar, top bar and page frame; the sidebar comes from pages/registry.tsx
+    shell/                 the frame around every page: frame (sidebar, top bar, page), sidebar, crumbs, theme-switch,
+                           and org-shell, which fills the frame of an org from pages/registry.tsx
     auth-frame.tsx         the frame of the sign-in, sign-in return and org list pages
     built-by.tsx           the marks of the orgs that build Platform
     activity-list.tsx, org-mark.tsx, logo.tsx, brand-icons.tsx
@@ -38,6 +39,7 @@ src/
     queries.ts             queries that two or more pages use
     links.ts               repo, docs and landing page links, and the orgs that build Platform
     sidebar.ts             the collapsed state of the sidebar and its shortcut
+    draft.ts               useDraft, the values of a form while the officer types
     modules.ts             the page, docs page, icon and label of each module
     activity.ts            the Activity timeline rows and their merge
     format.ts, branding.ts, theme.ts, org.ts
@@ -49,10 +51,11 @@ src/
   test/app.tsx             renders the whole dashboard at one path with the API answered from a table
 public/orgs/               logos for the org marks
 scripts/
-  fixtures.ts             API responses for a fictional org, and largeFixtures() with long lists
-  screenshots.ts          screenshots for the landing page
-  demo-video.ts           the demo video for the landing page
-  perf.ts                 timing and long tasks of the long lists
+  screenshots.ts           screenshots for the landing page
+  perf.ts                  timing and long tasks of the long lists
+  demo-video/              the demo video for the landing page: index records, then renders. story is what happens in it
+  browser.ts               what the three share: the built dashboard on a port, and fixtures that answer the API
+  fixtures/                API responses for a fictional org, one file for each part of the API. large.ts has long lists
 ```
 
 Node runs the TypeScript in `scripts/` directly, so those files use only types that Node can remove. `npm run typecheck` checks them with `scripts/tsconfig.json`.

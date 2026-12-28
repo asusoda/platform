@@ -1,30 +1,32 @@
-// Takes screenshots of the built dashboard for the site, with every API call answered from fixtures.ts.
-// Run with npm run screenshots. Needs Chromium for Playwright (npx playwright install chromium), or PLAYWRIGHT_CHROMIUM
-// set to a Chromium binary, for example when the installed browser does not match the Playwright version.
+// Takes screenshots of the built dashboard for the site, with every API call answered from fixtures/.
+// Run with npm run screenshots. browser.ts says which Chromium it needs.
 // SCREENS takes a comma-separated list of screen names to take only those.
 
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-import type { Page } from 'playwright';
-import { preview } from 'vite';
-import { asuDuoFixtures, fixtures, ORG } from './fixtures.ts';
+import { join, resolve } from 'node:path';
+import type { Browser, Page } from 'playwright';
+import { answerFrom, DASHBOARD_ROOT, isApiCall, type Responses, withDashboard } from './browser.ts';
+import { asuDuoFixtures, fixtures, ORG } from './fixtures/index.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = resolve(root, process.env.SCREENSHOT_DIR ?? '../site/public/screenshots');
+const PORT = 4179;
+const OUTPUT_DIR = resolve(DASHBOARD_ROOT, process.env.SCREENSHOT_DIR ?? '../site/public/screenshots');
 // SCREENSHOT_WIDTH and SCREENSHOT_HEIGHT take other sizes, such as 390 x 844 for a phone
-const WIDTH = Number(process.env.SCREENSHOT_WIDTH ?? 1440);
-const HEIGHT = Number(process.env.SCREENSHOT_HEIGHT ?? 900);
-const QUALITY = 0.86;
-const SCALE = 2;
+const VIEWPORT = {
+  width: Number(process.env.SCREENSHOT_WIDTH ?? 1440),
+  height: Number(process.env.SCREENSHOT_HEIGHT ?? 900),
+};
+const DEVICE_SCALE = 2;
+const WEBP_QUALITY = 0.86;
+
+const THEMES = ['light', 'dark'] as const;
+type Theme = (typeof THEMES)[number];
 
 // Each screen is a dashboard path and, optionally, a step that runs before the screenshot and its own fixtures.
 // A path that starts with / is from the root, such as /admin; any other path is under the org.
 interface Screen {
   name: string;
   path: string;
-  fixtures?: () => Record<string, unknown>;
+  fixtures?: () => Responses;
   before?: (page: Page) => Promise<void>;
 }
 
@@ -173,69 +175,77 @@ const SCREENS: Screen[] = [
   { name: 'knowledge-source', path: 'knowledge/sources/club/build-nights?chunk=c1' },
 ];
 
-const only = process.env.SCREENS?.split(',').filter(Boolean);
-
 async function main() {
-  const server = await preview({ root, preview: { port: 4179, strictPort: true }, logLevel: 'warn' });
-  const base = 'http://localhost:4179';
-  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined });
-  mkdirSync(out, { recursive: true });
-  try {
-    for (const theme of ['light', 'dark'] as const) {
-      const context = await browser.newContext({
-        viewport: { width: WIDTH, height: HEIGHT },
-        deviceScaleFactor: SCALE,
-        colorScheme: theme,
-        reducedMotion: 'reduce',
-      });
-      await context.addInitScript((t) => {
-        localStorage.setItem('platform.access_token', 'screenshot-placeholder');
-        localStorage.setItem('platform.theme', t);
-      }, theme);
-      let data: Record<string, unknown> = fixtures();
-      await context.route('**/api/**', (route) => {
-        const url = new URL(route.request().url());
-        if (url.origin === base) return route.fallback();
-        const body = data[url.pathname];
-        if (body === undefined) return route.fulfill({ status: 404, json: { error: `No fixture for ${url.pathname}` } });
-        return route.fulfill({ status: 200, json: body });
-      });
-      const page = await context.newPage();
-      for (const screen of SCREENS.filter((s) => !only?.length || only.includes(s.name))) {
-        data = (screen.fixtures ?? fixtures)();
-        const path = screen.path.startsWith('/') ? screen.path : `/${ORG.prefix}${screen.path ? `/${screen.path}` : ''}`;
-        await page.goto(`${base}${path}`);
-        await page.waitForLoadState('networkidle');
-        if (screen.before) await screen.before(page);
-        await page.evaluate(() => document.fonts.ready);
-        await page.mouse.move(0, HEIGHT - 1);
-        const png = await page.screenshot({ type: 'png' });
-        const webp = await page.evaluate(
-          async ({ b64, quality }) => {
-            const image = new Image();
-            image.src = `data:image/png;base64,${b64}`;
-            await image.decode();
-            const canvas = document.createElement('canvas');
-            canvas.width = image.width;
-            canvas.height = image.height;
-            canvas.getContext('2d')!.drawImage(image, 0, 0);
-            return canvas.toDataURL('image/webp', quality).split(',')[1];
-          },
-          { b64: png.toString('base64'), quality: QUALITY },
-        );
-        const file = join(out, `${screen.name}-${theme}.webp`);
-        writeFileSync(file, Buffer.from(webp, 'base64'));
-        console.log(`${file} ${Math.round(statSync(file).size / 1024)} KB`);
-      }
-      await context.close();
-    }
-  } finally {
-    await browser.close();
-    await new Promise((done) => server.httpServer.close(done));
-  }
+  await withDashboard(PORT, async (browser, baseUrl) => {
+    mkdirSync(OUTPUT_DIR, { recursive: true });
+    for (const theme of THEMES) await takeScreenshots(browser, baseUrl, theme);
+  });
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+async function takeScreenshots(browser: Browser, baseUrl: string, theme: Theme) {
+  const context = await browser.newContext({
+    baseURL: baseUrl,
+    viewport: VIEWPORT,
+    deviceScaleFactor: DEVICE_SCALE,
+    colorScheme: theme,
+    reducedMotion: 'reduce',
+  });
+  await context.addInitScript((value) => {
+    localStorage.setItem('platform.access_token', 'screenshot-placeholder');
+    localStorage.setItem('platform.theme', value);
+  }, theme);
+
+  // each screen starts from fresh fixtures, so the times on it are always counted from now
+  let responses: Responses = {};
+  await context.route('**/api/**', (route) => (isApiCall(route, baseUrl) ? answerFrom(route, responses) : route.fallback()));
+
+  const page = await context.newPage();
+  for (const screen of selectedScreens()) {
+    responses = (screen.fixtures ?? fixtures)();
+    await openScreen(page, screen);
+    const webp = await toWebp(page, await page.screenshot({ type: 'png' }));
+    const file = join(OUTPUT_DIR, `${screen.name}-${theme}.webp`);
+    writeFileSync(file, webp);
+    console.log(`${file} ${Math.round(statSync(file).size / 1024)} KB`);
+  }
+  await context.close();
+}
+
+function selectedScreens() {
+  const names = process.env.SCREENS?.split(',').filter(Boolean) ?? [];
+  return names.length ? SCREENS.filter((screen) => names.includes(screen.name)) : SCREENS;
+}
+
+async function openScreen(page: Page, screen: Screen) {
+  await page.goto(pathOf(screen));
+  await page.waitForLoadState('networkidle');
+  if (screen.before) await screen.before(page);
+  await page.evaluate(() => document.fonts.ready);
+  // the pointer goes to the corner, so nothing on the page shows its hover state
+  await page.mouse.move(0, VIEWPORT.height - 1);
+}
+
+function pathOf({ path }: Screen) {
+  if (path.startsWith('/')) return path;
+  return path ? `/${ORG.prefix}/${path}` : `/${ORG.prefix}`;
+}
+
+// Playwright only writes png and jpeg, so the page itself draws the png on a canvas and saves it as webp.
+async function toWebp(page: Page, png: Buffer) {
+  const webpBase64 = await page.evaluate(
+    async ({ pngBase64, quality }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${pngBase64}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      return canvas.toDataURL('image/webp', quality).split(',')[1];
+    },
+    { pngBase64: png.toString('base64'), quality: WEBP_QUALITY },
+  );
+  return Buffer.from(webpBase64, 'base64');
+}
+
+await main();

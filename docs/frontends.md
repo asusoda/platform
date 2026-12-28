@@ -111,14 +111,14 @@ Settings has General, Branding, Secrets and Limits ([Limits](./limits.md)). Old 
 1. Put a square SVG logo with a transparent background in `dashboard/public/orgs/` and in `site/public/orgs/`.
 2. Add one entry to `BUILT_BY` in `dashboard/src/lib/links.ts` and to `orgs` in `site/lib/orgs.ts`: the name, the short name, the website, the logo path and the fill of the disk. The fill is fixed, so the logo looks the same on light and dark pages.
 
-To check that long lists stay fast, run `npm run perf` in `dashboard/`. It answers the API from `largeFixtures()` in `scripts/fixtures.ts` (2,000 knowledge sources, 1,500 members, 600 orders, 1,000 audit log entries) and prints the time of each step and its long tasks.
+To check that long lists stay fast, run `npm run perf` in `dashboard/`. It answers the API from `largeFixtures()` in `scripts/fixtures/large.ts` (2,000 knowledge sources, 1,500 members, 600 orders, 1,000 audit log entries) and prints the time of each step and its long tasks.
 
-After a UI change, refresh the landing assets from `dashboard/`. Both use the fictional org in `scripts/fixtures.ts` and need Playwright Chromium (or `PLAYWRIGHT_CHROMIUM`).
+After a UI change, refresh the landing assets from `dashboard/`. Both use the fictional org in `scripts/fixtures/` and need Playwright Chromium (or `PLAYWRIGHT_CHROMIUM`).
 
 | Command | Writes | Notes |
 | --- | --- | --- |
 | `npm run screenshots` | `site/public/screenshots/` | |
-| `npm run demo-video` | `site/public/demo/` (mp4, webm, poster) | needs ffmpeg with x264, vp9, webp. About 15 minutes. Story in `story()` of `scripts/demo-video.ts` |
+| `npm run demo-video` | `site/public/demo/` (mp4, webm, poster) | needs ffmpeg with x264, vp9, webp. About 15 minutes. Story in `scripts/demo-video/story.ts` |
 
 Officers sign in at `/api/auth/login?client=dashboard`. After Discord, the API sends them to `DASHBOARD_URL/auth/` with a one-time code.
 
@@ -150,7 +150,7 @@ flowchart LR
 
 ### Code layout
 
-`dashboard/src/pages/registry.tsx` lists every org page (path, label, description, docs, icon, section, module, component). `src/app.tsx` builds routes and `src/components/shell.tsx` builds the sidebar from it. A small page is one file. A large page is a folder with `index.tsx` and a `shared.tsx`.
+`dashboard/src/pages/registry.tsx` lists every org page (path, label, description, docs, icon, section, module, component). `src/app.tsx` builds routes and `src/components/shell/org-shell.tsx` builds the sidebar from it. A small page is one file. A large page is a folder with `index.tsx` and a `shared.tsx`.
 
 These files hold the parts that two or more pages use. Use them on a new page. Do not style a one-off control.
 
@@ -178,7 +178,7 @@ Put a part in `src/components/` or `src/lib/` only when two or more pages use it
 1. Write the page in `dashboard/src/pages/`. For a large page, make a folder with an `index.tsx` that exports the page.
 2. Add one entry to `PAGES` in `src/pages/registry.tsx`, with a `description` of one short line and the `docs` page. The order of `PAGES` is the order in the sidebar. `src/pages/registry.test.ts` checks that the docs page and its anchor exist.
 3. Add the types of the API responses to the domain file in `src/lib/types/`. If you add a file, export it from `src/lib/types/index.ts`.
-4. Add a response for each API path the page reads to `dashboard/scripts/fixtures.ts`.
+4. Add a response for each API path the page reads to the file of its part in `dashboard/scripts/fixtures/`.
 5. Add a row for the page to the page table in this file.
 6. Add a test file for the page and add it to `PAGE_TESTS` in `src/pages/registry.test.ts`. See [Testing](./testing.md).
 7. Run `npm run coverage` and `npm run build`.
