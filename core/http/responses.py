@@ -33,13 +33,13 @@ def internal_error(where: str, key: str = "error", **fields: str):
     return jsonify({**fields, key: message, "error_id": error_id}), 500
 
 
-def error_handler(f):
+def error_handler(view):
     """Turn a ServiceError into its message and status. The app handler answers any other exception."""
 
-    @functools.wraps(f)
+    @functools.wraps(view)
     def wrapper(*args, **kwargs):
         try:
-            return f(*args, **kwargs)
+            return view(*args, **kwargs)
         except ServiceError as error:
             return error_response(error.message, error.status)
 
@@ -53,7 +53,7 @@ def register_error_responses(app) -> None:
     """
 
     @app.errorhandler(Exception)
-    def unhandled(e: Exception):
-        if isinstance(e, HTTPException):
-            return e
+    def unhandled(error: Exception):
+        if isinstance(error, HTTPException):
+            return error
         return internal_error(request.endpoint or request.path)

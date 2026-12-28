@@ -126,11 +126,11 @@ def problems(db, org_id: int) -> list[dict]:
     )
     for feed in rows:
         if feed.kind in on:
-            found.append(_notice("feeds", cast(str, feed.key), cast(str, feed.last_error), FEED_PAGES[str(feed.kind)]))
+            found.append(_notice("feeds", feed.key, feed.last_error, FEED_PAGES[feed.kind]))
     for app in db.query(App).filter_by(organization_id=org_id).order_by(App.name):
         latest = db.query(AppDeployment).filter_by(app_id=app.id).order_by(AppDeployment.started_at.desc()).first()
         if latest and latest.status == "failed":
-            found.append(_notice("apps", cast(str, app.name), cast(str, latest.error or "Deploy failed"), "apps"))
+            found.append(_notice("apps", app.name, cast(str, latest.error or "Deploy failed"), "apps"))
     sources = (
         db.query(KnowledgeSource)
         .filter_by(organization_id=org_id)
@@ -138,9 +138,7 @@ def problems(db, org_id: int) -> list[dict]:
         .order_by(KnowledgeSource.key)
         .limit(MAX_KNOWLEDGE)
     )
-    found += [
-        _notice("knowledge", cast(str, source.key), (source.last_error or "")[:300], "knowledge") for source in sources
-    ]
+    found += [_notice("knowledge", source.key, (source.last_error or "")[:300], "knowledge") for source in sources]
     org = db.get(Organization, org_id)
     if org is not None and org.calendar_last_error and org.calendar_sync_enabled:
         missing = list(org.calendar_missing_properties or [])
@@ -152,7 +150,7 @@ def problems(db, org_id: int) -> list[dict]:
 
 
 def _resolved(org: Organization) -> dict[str, dict]:
-    config = cast(dict, org.config) or {}
+    config = org.config or {}
     entries = (config.get("dashboard") or {}).get("resolved") or []
     return {entry["id"]: entry for entry in entries if isinstance(entry, dict) and "id" in entry}
 
@@ -193,7 +191,7 @@ def _ids(value: object) -> list[str]:
 
 # keep only the ids that still exist, otherwise the list of resolved ones grows forever.
 def _save(db, org: Organization, kept: dict[str, dict], ids: set[str]) -> None:
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     entries = [entry for notice_id, entry in kept.items() if notice_id in ids]
     config["dashboard"] = {**(config.get("dashboard") or {}), "resolved": entries}
     org.config = config

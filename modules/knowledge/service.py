@@ -15,7 +15,7 @@ import hashlib
 import math
 import os
 import re
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm.attributes import flag_modified
@@ -108,7 +108,7 @@ def can_publish(db, org_prefix: str) -> bool:
     if org_prefix in env_publishers():
         return True
     org = db.query(Organization).filter_by(prefix=org_prefix).first()
-    return org is not None and bool(((cast(dict, org.config) or {}).get(ACCESS_KEY) or {}).get("knowledge_publisher"))
+    return org is not None and bool(((org.config or {}).get(ACCESS_KEY) or {}).get("knowledge_publisher"))
 
 
 def publishers(db) -> list[dict]:
@@ -116,8 +116,8 @@ def publishers(db) -> list[dict]:
     listed = env_publishers()
     result = []
     for org in db.query(Organization).order_by(Organization.id).all():
-        prefix = str(org.prefix)
-        flagged = bool(((cast(dict, org.config) or {}).get(ACCESS_KEY) or {}).get("knowledge_publisher"))
+        prefix = org.prefix
+        flagged = bool(((org.config or {}).get(ACCESS_KEY) or {}).get("knowledge_publisher"))
         if prefix in listed or flagged:
             result.append({"org_id": org.id, "prefix": prefix, "source": "env" if prefix in listed else "superadmin"})
     return result
@@ -130,7 +130,7 @@ def set_publisher(db, org_id: int, on: object) -> list[dict]:
     org = db.query(Organization).filter_by(id=org_id).first()
     if org is None:
         raise KnowledgeError("No such organization", 404)
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     access = {key: value for key, value in (config.get(ACCESS_KEY) or {}).items() if key != "knowledge_publisher"}
     config[ACCESS_KEY] = access | ({"knowledge_publisher": True} if on else {})
     org.config = config

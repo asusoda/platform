@@ -98,12 +98,9 @@ def clear_tool_counters(app):
     from core.limits import UsageCounter
 
     def clear():
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             db.query(UsageCounter).filter(UsageCounter.key.like("tools.%")).delete(synchronize_session=False)
             db.commit()
-        finally:
-            db.close()
 
     clear()
     yield

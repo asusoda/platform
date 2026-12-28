@@ -59,12 +59,9 @@ def test_only_the_hash_is_stored(client, officer_headers, soda_id):
     from modules.auth.models import MachineToken
 
     token = _issue(client, officer_headers, soda_id).get_json()["token"]
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         rows = db.query(MachineToken).all()
         assert all(token not in (r.token_hash, r.display) for r in rows)
-    finally:
-        db.close()
 
 
 @pytest.mark.parametrize(
@@ -80,13 +77,10 @@ def test_expired_token_is_refused(client, officer_headers, soda_id):
     from modules.auth.models import MachineToken
 
     body = _issue(client, officer_headers, soda_id, expires_days=1).get_json()
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         row = db.query(MachineToken).filter_by(id=body["id"]).one()
         row.expires_at = datetime.datetime(2020, 1, 1)
         db.commit()
-    finally:
-        db.close()
     assert client.get("/api/auth/machine/whoami", headers=_bearer(body["token"])).status_code == 401
 
 

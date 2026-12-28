@@ -64,7 +64,7 @@ def _finish(db, org: Organization, result: dict[str, Any], missing: list[Propert
         logger.warning("calendar sync failed org=%s error=%s missing=%s", org.id, message, ",".join(labels) or "-")
         fields = [("Missing Notion properties", ", ".join(labels))] if labels else []
         events.emit(
-            int(org.id),
+            org.id,
             "calendar.sync_failed",
             events.Message(title="Calendar sync failed", text=message, fields=tuple(fields), color=events.RED),
         )
@@ -126,8 +126,7 @@ class MultiOrgCalendarService:
 
     def ensure_organization_calendar(self, org_id: int, organization_name: str) -> str | None:
         """The org's Google Calendar id, made now when the org has none. None when Google fails."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             org = db.get(Organization, org_id)
             if not org:
                 self.logger.error("calendar setup org=%s: no such org", org_id)
@@ -145,13 +144,10 @@ class MultiOrgCalendarService:
             db.commit()
             self.logger.info("calendar setup org=%s calendar=%s", org_id, created["id"])
             return created["id"]
-        finally:
-            db.close()
 
     def sync_organization_notion_to_google(self, org_id: int) -> dict[str, Any]:
         """Sync Notion events to Google Calendar for one org, and save the time, error and missing properties."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             org = db.get(Organization, org_id)
             if not org:
                 return {"status": "error", "message": f"Organization {org_id} not found"}
@@ -164,8 +160,6 @@ class MultiOrgCalendarService:
                 result = {"status": "error", "message": "The sync crashed. The server log has the error."}
             _finish(db, org, result, missing)
             return result
-        finally:
-            db.close()
 
     # in order: is there a database -> does it have the columns we need -> is there a google calendar (make one if
     # not) -> read notion -> make google look the same.
@@ -204,8 +198,7 @@ class MultiOrgCalendarService:
     @cachedmethod(cache=lambda _self: _FRONTEND_CACHE, key=lambda _self, org_id: keys.hashkey(org_id))
     def get_organization_events_for_frontend(self, organization_id: int) -> dict[str, Any]:
         """The org's published Notion events as the website shows them, with Google links. Cached 5 minutes."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             org = db.get(Organization, organization_id)
             if not org:
                 return {"status": "error", "message": f"Organization {organization_id} not found"}
@@ -226,8 +219,6 @@ class MultiOrgCalendarService:
                 "events": frontend_events,
                 "total_events": len(frontend_events),
             }
-        finally:
-            db.close()
 
     def _add_event_links(self, db, org: Organization, frontend_events: list[dict[str, Any]]) -> None:
         """Set jump_url on each event that the sync copied to the org's Google Calendar, from the event's htmlLink."""
@@ -235,7 +226,7 @@ class MultiOrgCalendarService:
         if not org.google_calendar_id or time_min is None:
             return
         try:
-            links = sync.event_links(self.gcal_for(db, org), cast(str, org.google_calendar_id), time_min)
+            links = sync.event_links(self.gcal_for(db, org), org.google_calendar_id, time_min)
         except Exception as error:
             # The events are still useful without the links
             self.logger.warning("calendar links not read org=%s %s: %s", org.id, type(error).__name__, error)
@@ -256,16 +247,13 @@ class MultiOrgCalendarService:
 
     def sync_all_organizations(self) -> dict[str, Any]:
         """Sync every active org with calendar sync on. Counts processed, failed and skipped orgs."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             rows = (
                 db.query(Organization)
                 .filter(Organization.is_active.is_(True), Organization.calendar_sync_enabled.is_(True))
                 .all()
             )
-            orgs = [(int(org.id), str(org.name), bool(org.notion_database_id)) for org in rows]
-        finally:
-            db.close()
+            orgs = [(org.id, org.name, bool(org.notion_database_id)) for org in rows]
         rows = [self._sync_for_all(org_id, name, has_database) for org_id, name, has_database in orgs]
         counts = {status: sum(1 for row in rows if row["status"] == status) for status in ("success", "skipped")}
         failed = len(rows) - counts["success"] - counts["skipped"]
@@ -384,13 +372,10 @@ def due_organizations(db, now: datetime | None = None) -> list[Organization]:
 
 def sync_due() -> dict[str, int]:
     """Sync each org whose schedule fired since its last attempt."""
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         # only keep the ids and close the session. the syncs talk to notion and google and take a while, no reason
         # to hold a db connection for all that time.
-        due = [int(org.id) for org in due_organizations(db)]
-    finally:
-        db.close()
+        due = [org.id for org in due_organizations(db)]
     failed = 0
     for org_id in due:
         result = get_service().sync_organization_notion_to_google(org_id)

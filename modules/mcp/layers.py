@@ -30,18 +30,14 @@ MAX_SKILL = 20_000
 GUIDES = ROOT / "skills"
 
 
-def domain(name: str) -> str:
-    return name.split(".", 1)[0]
-
-
 def is_service(spec: ToolSpec) -> bool:
     """A tool of a connected service: GitHub, RunPod, Notion, Google and the like."""
-    return spec.integration is not None and (domain(spec.name) == spec.integration or domain(spec.name) in SERVERS)
+    return spec.integration is not None and (spec.group == spec.integration or spec.group in SERVERS)
 
 
 def layer(spec: ToolSpec) -> str:
     """base, service or module."""
-    if spec.name in TOP or domain(spec.name) in BASE:
+    if spec.name in TOP or spec.group in BASE:
         return "base"
     return "service" if is_service(spec) else "module"
 
@@ -51,7 +47,7 @@ def grouped(specs: list[ToolSpec], kind: str) -> dict[str, list[ToolSpec]]:
     found: dict[str, list[ToolSpec]] = {}
     for spec in sorted(specs, key=lambda tool: tool.name):
         if layer(spec) == kind:
-            found.setdefault(domain(spec.name), []).append(spec)
+            found.setdefault(spec.group, []).append(spec)
     return found
 
 

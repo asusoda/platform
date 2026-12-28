@@ -124,16 +124,13 @@ def test_an_expired_token_is_refreshed(client, officer_headers, soda, notion):
 
     state = _connect(client, officer_headers)
     client.get(f"/api/dashboard/integrations/oauth/callback?state={state}&code=abc")
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         raw = oauth.secrets.get_secret(db, soda, "oauth_notion")
         assert raw is not None
         saved = json.loads(raw)
         saved["expires_at"] = time.time() + 10
         oauth.secrets.set_secret(db, soda, "oauth_notion", json.dumps(saved))
         assert oauth.access_token(db, soda, "notion") == "access-2"
-    finally:
-        db.close()
     assert notion["tokens"][-1]["grant_type"] == "refresh_token"
 
 

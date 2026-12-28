@@ -281,12 +281,9 @@ def restore_soda_config(app):
     original = copy.deepcopy(db.query(Organization).filter_by(prefix="soda").one().config)
     db.close()
     yield
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(Organization).filter_by(prefix="soda").one().config = original
         db.commit()
-    finally:
-        db.close()
 
 
 def discord_problems(payload: dict) -> list[str]:

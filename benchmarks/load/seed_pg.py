@@ -36,8 +36,7 @@ def main() -> None:
     a = p.parse_args()
     rnd = random.Random(1)  # nosec B311 - seeded synthetic data
     now = datetime.now(UTC).replace(tzinfo=None)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         for i in range(a.orgs):
             org = Organization(
                 name=f"Bench Org {i}",
@@ -95,8 +94,6 @@ def main() -> None:
             for m in (Organization, User, Points, Product)
         }
         print(json.dumps(counts))
-    finally:
-        db.close()
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ PRODUCT = {
     module="points.store",
 )
 def store_products(db, org, caller):
-    return {"products": [service.product_dict(product) for product in service.products(db, int(org.id))]}
+    return {"products": [service.product_dict(product) for product in service.products(db, org.id)]}
 
 
 @tool(
@@ -33,7 +33,7 @@ def store_products(db, org, caller):
     input_schema={"type": "object", "properties": {"status": STATUS}, "additionalProperties": False},
 )
 def store_orders(db, org, caller, status: str | None = None):
-    return {"orders": service.order_list(db, int(org.id), status)}
+    return {"orders": service.order_list(db, org.id, status)}
 
 
 @tool(
@@ -49,7 +49,7 @@ def store_orders(db, org, caller, status: str | None = None):
     },
 )
 def store_save_product(db, org, caller, id: int | None = None, **data):
-    return {"product": service.save_product(db, int(org.id), data, id)}
+    return {"product": service.save_product(db, org.id, data, id)}
 
 
 @tool(
@@ -60,7 +60,7 @@ def store_save_product(db, org, caller, id: int | None = None, **data):
     input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
 )
 def store_delete_products(db, org, caller, ids: list[int]):
-    return service.delete_products(db, int(org.id), ids)
+    return service.delete_products(db, org.id, ids)
 
 
 @tool(
@@ -81,7 +81,7 @@ def store_delete_products(db, org, caller, ids: list[int]):
     },
 )
 def store_update_orders(db, org, caller, ids: list[int], **data):
-    return {"orders": service.update_orders(db, int(org.id), ids, data)}
+    return {"orders": service.update_orders(db, org.id, ids, data)}
 
 
 @tool(
@@ -95,4 +95,4 @@ def store_update_orders(db, org, caller, ids: list[int], **data):
     input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
 )
 def store_delete_orders(db, org, caller, ids: list[int]):
-    return service.delete_orders(db, int(org.id), ids)
+    return service.delete_orders(db, org.id, ids)

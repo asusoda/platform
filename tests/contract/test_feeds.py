@@ -160,12 +160,9 @@ def _run(key="internships", **kwargs):
     from modules.feeds import service
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.query(Organization).filter_by(prefix="soda").one()
         return service.run_now(db, org.id, key, **kwargs)
-    finally:
-        db.close()
 
 
 def test_feed_lifecycle(client, officer_headers, alerts):
@@ -253,16 +250,13 @@ def test_an_item_another_run_claimed_is_not_posted_again(client, officer_headers
 
     def post_while_another_run_claims_the_rest(url, json, **kwargs):
         alerts["sent"].append((url, json))
-        other = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as other:
             feed_id = other.query(Feed.id).filter_by(key="internships").scalar()
             known = {k for (k,) in other.query(FeedPost.item_key).filter_by(feed_id=feed_id)}
             for item in listed:
                 if item.key not in known:
                     other.add(FeedPost(feed_id=feed_id, item_key=item.key, title=item.title, posted=True))
             other.commit()
-        finally:
-            other.close()
         return FakeResponse({}, 204)
 
     monkeypatch.setattr(net, "post", post_while_another_run_claims_the_rest)
@@ -329,26 +323,20 @@ def test_due_feeds_respect_schedule_and_switch(client, officer_headers, alerts, 
 
     _put(client, officer_headers)
     _put(client, officer_headers, key="paused", enabled=False)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         now = datetime.datetime(2026, 10, 8, 12)
         assert [f.key for f in service.due(db, now)] == ["internships"]
         assert service.run_due(db, now) == {"ran": 1, "failed": 0}
         assert service.due(db, now + datetime.timedelta(hours=2)) == []
         assert [f.key for f in service.due(db, now + datetime.timedelta(hours=3))] == ["internships"]
-    finally:
-        db.close()
 
     orgs = client.get("/api/organizations/", headers=officer_headers).get_json()
     soda_id = next(o["id"] for o in orgs if o["prefix"] == "soda")
     client.put(f"/api/organizations/{soda_id}/modules", json={"modules": {"feeds": False}}, headers=officer_headers)
     assert client.get("/api/feeds/soda/feeds", headers=officer_headers).get_json()["feeds"] == []
     assert client.get("/api/feeds/soda/feeds/internships", headers=officer_headers).status_code == 404
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert service.due(db, datetime.datetime(2026, 10, 9)) == []
-    finally:
-        db.close()
 
 
 @pytest.fixture

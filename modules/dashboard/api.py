@@ -6,7 +6,6 @@ sign in to the dashboard. The officer routes of apps are in hosting/officer_api.
 
 from functools import partial
 from html import escape
-from typing import cast
 
 from flask import Blueprint, redirect, request
 
@@ -40,15 +39,6 @@ audit_hook.SKIPPED_ROUTES.add("/api/dashboard/<string:org_prefix>/integrations/<
 audit_hook.SKIPPED_ROUTES.add("/api/dashboard/<string:org_prefix>/errors/report")
 
 
-def _org_id(org) -> int:
-    return cast(int, org.id)
-
-
-def _actor() -> str:
-    principal = access.current_principal()
-    return f"officer:{principal.discord_id}" if principal and principal.discord_id else "officer"
-
-
 @_route("/overview", ["GET"])
 def overview(db, org):
     return service.overview(db, org)
@@ -67,7 +57,7 @@ def list_notifications(db, org):
 
 @_route("/notifications/resolve", ["POST"])
 def resolve_notifications(db, org):
-    return notices.resolve(db, org, json_body().get("ids"), _actor())
+    return notices.resolve(db, org, json_body().get("ids"), access.actor_name("officer"))
 
 
 @_route("/notifications/reopen", ["POST"])
@@ -91,9 +81,9 @@ def list_integrations(db, org):
     return {
         "integrations": [
             integration | {"unlocks": unlocks.get(integration["key"], [])}
-            for integration in integrations.status(db, _org_id(org))
+            for integration in integrations.status(db, org.id)
         ],
-        "oauth": oauth.status(db, _org_id(org)),
+        "oauth": oauth.status(db, org.id),
         "secrets_key": secrets.configured(),
     }
 
@@ -113,30 +103,30 @@ def set_tool_groups(db, org):
 @_route("/submodules/asu/signin", ["GET"])
 def asu_signin(db, org):
     """The ASU sign-in of the org. Only for an org with knowledge.asu and knowledge.asu_signin on."""
-    asu.require_subscribed(db, _org_id(org))
-    return asu.status(db, _org_id(org))
+    asu.require_subscribed(db, org.id)
+    return asu.status(db, org.id)
 
 
 @_route("/submodules/asu/signin", ["POST"])
 def start_asu_signin(db, org):
     body = json_body()
-    return asu.start(db, _org_id(org), body.get("netid"), body.get("password"), _actor()), 202
+    return asu.start(db, org.id, body.get("netid"), body.get("password"), access.actor_name("officer")), 202
 
 
 @_route("/submodules/asu/signin", ["DELETE"])
 def stop_asu_signin(db, org):
     """Sign out. Allowed with the sub-modules off, so the saved session can go."""
-    return asu.sign_out(db, _org_id(org))
+    return asu.sign_out(db, org.id)
 
 
 @_route("/integrations/<string:key>/oauth", ["POST"])
 def start_oauth(db, org, key):
-    return {"url": oauth.start(db, _org_id(org), key, _actor())}
+    return {"url": oauth.start(db, org.id, key, access.actor_name("officer"))}
 
 
 @_route("/integrations/<string:key>/oauth", ["DELETE"])
 def stop_oauth(db, org, key):
-    oauth.disconnect(db, _org_id(org), key)
+    oauth.disconnect(db, org.id, key)
     return list_integrations(db, org)
 
 
@@ -150,7 +140,7 @@ def oauth_callback():
     try:
         org_id, key = oauth.finish(db, state, code)
         org = db.query(Organization).filter_by(id=org_id).first()
-        prefix = str(org.prefix) if org else ""
+        prefix = org.prefix if org else ""
     except oauth.OAuthError as error:
         return _oauth_page(error.message, error.status)
     finally:
@@ -167,14 +157,14 @@ def _oauth_page(message: str, status: int):
 
 @_route("/integrations/<string:key>", ["PUT"])
 def save_integration(db, org, key):
-    integrations.save(db, _org_id(org), key, json_body().get("fields"), _actor())
+    integrations.save(db, org.id, key, json_body().get("fields"), access.actor_name("officer"))
     return list_integrations(db, org)
 
 
 @_route("/integrations/<string:key>/test", ["POST"])
 def test_integration(db, org, key):
     try:
-        return {"ok": True, "message": integrations.test(db, _org_id(org), key)}
+        return {"ok": True, "message": integrations.test(db, org.id, key)}
     except integrations.IntegrationError as error:
         return {"ok": False, "message": error.message}
 
@@ -202,7 +192,7 @@ def list_errors(db, org):
 
 @_route("/errors/resolve", ["POST"])
 def resolve_errors(db, org):
-    return errors.resolve(db, org, json_body().get("ids"), _actor())
+    return errors.resolve(db, org, json_body().get("ids"), access.actor_name("officer"))
 
 
 @_route("/errors/reopen", ["POST"])
@@ -230,8 +220,8 @@ def set_ci_repos(db, org):
 
 @_route("/knowledge/sources", ["GET"], module="knowledge")
 def list_sources(db, org):
-    sources = knowledge.list_sources(db, _org_id(org), request.args.get("category"))
-    return {"sources": sources, "can_publish": knowledge.can_publish(db, str(org.prefix))}
+    sources = knowledge.list_sources(db, org.id, request.args.get("category"))
+    return {"sources": sources, "can_publish": knowledge.can_publish(db, org.prefix)}
 
 
 @_route("/knowledge/sources/<path:key>", ["GET"], module="knowledge")
@@ -240,7 +230,7 @@ def read_source(db, org, key):
     offset = request.args.get("offset")
     return knowledge.read_source(
         db,
-        _org_id(org),
+        org.id,
         key,
         chunk_id=request.args.get("chunk") or None,
         offset=int(offset) if offset is not None and offset.isdigit() else offset,
@@ -249,25 +239,25 @@ def read_source(db, org, key):
 
 @_route("/knowledge/sources/<path:key>", ["DELETE"], module="knowledge")
 def delete_source(db, org, key):
-    knowledge.delete_source(db, _org_id(org), key)
+    knowledge.delete_source(db, org.id, key)
     return {"deleted": True}
 
 
 @_route("/knowledge/crawls/<path:key>", ["PUT"], module="knowledge")
 def schedule_crawl(db, org, key):
-    return crawl.schedule(db, _org_id(org), str(org.prefix), key, json_body())
+    return crawl.schedule(db, org.id, org.prefix, key, json_body())
 
 
 @_route("/knowledge/crawls/<path:key>/run", ["POST"], module="knowledge")
 def run_crawl(db, org, key):
     """Queue a crawl of one source now."""
-    crawl.queue(db, _org_id(org), str(org.prefix), key, force=json_body().get("force") is True)
+    crawl.queue(db, org.id, org.prefix, key, force=json_body().get("force") is True)
     return {"queued": True}, 202
 
 
 @_route("/knowledge/submodules", ["GET"], module="knowledge")
 def list_submodules(db, org):
-    return {"submodules": shared.list_submodules(db, _org_id(org))}
+    return {"submodules": shared.list_submodules(db, org.id)}
 
 
 @_route("/knowledge/submodules/<string:name>/sync", ["POST"], module="knowledge")
@@ -280,14 +270,14 @@ def sync_submodule(db, org, name):
 
 @_route("/submodules", ["GET"])
 def list_shared_submodules(db, org):
-    return {"submodules": shared.list_submodules(db, _org_id(org))}
+    return {"submodules": shared.list_submodules(db, org.id)}
 
 
 @_route("/submodules/<string:name>/subscription", ["PUT"])
 def subscribe_submodule(db, org, name):
     """Turn the shared sub-module on for the org (its pages, feeds and other parts), then start the crawl of its due
     pages."""
-    result = shared.subscribe(db, org, name, actor=_actor())
+    result = shared.subscribe(db, org, name, actor=access.actor_name("officer"))
     crawl.start_crawl_due()
     return result
 
@@ -302,11 +292,11 @@ def search(db, org):
     data = json_body()
     return search_chunks(
         db,
-        _org_id(org),
+        org.id,
         data.get("query"),
         category=data.get("category"),
         top_k=data.get("top_k"),
-        embedder=embedder.for_org(db, _org_id(org)),
+        embedder=embedder.for_org(db, org.id),
     )
 
 
@@ -316,17 +306,17 @@ def upload_documents(db, org):
     uploads = [documents.Upload(file.filename or "document", file.read()) for file in request.files.getlist("files")]
     form = {"category": request.form.get("category"), "folder": request.form.get("folder")}
     form["public"] = request.form.get("public") == "true"
-    return documents.upload(db, _org_id(org), str(org.prefix), uploads, form, embedder.for_org(db, _org_id(org)))
+    return documents.upload(db, org.id, org.prefix, uploads, form, embedder.for_org(db, org.id))
 
 
 @_route("/knowledge/settings", ["GET"], module="knowledge")
 def get_knowledge_settings(db, org):
-    return _settings_body(db, _org_id(org), settings.for_org(db, _org_id(org)))
+    return _settings_body(db, org.id, settings.for_org(db, org.id))
 
 
 @_route("/knowledge/settings", ["PUT"], module="knowledge")
 def set_knowledge_settings(db, org):
-    return _settings_body(db, _org_id(org), settings.update(db, _org_id(org), json_body()))
+    return _settings_body(db, org.id, settings.update(db, org.id, json_body()))
 
 
 def _settings_body(db, org_id: int, values: dict) -> dict:
@@ -342,17 +332,17 @@ def _settings_body(db, org_id: int, values: dict) -> dict:
 @_route("/knowledge/reindex", ["POST"], module="knowledge")
 def reindex(db, org):
     """Start a job that crawls every crawled source again, so new chunk settings apply."""
-    crawl.queue_job(db, _org_id(org), "knowledge.reindex", org_id=_org_id(org))
+    crawl.queue_job(db, org.id, "knowledge.reindex", org_id=org.id)
     return {"queued": True}, 202
 
 
 @_route("/knowledge/reembed", ["POST"], module="knowledge")
 def reembed_passages(db, org):
     """Start a job that embeds every passage that is not on the org's current embedding model."""
-    return reembed.queue(db, _org_id(org)), 202
+    return reembed.queue(db, org.id), 202
 
 
 @_route("/knowledge/runs", ["GET"], module="knowledge")
 def knowledge_runs(db, org):
     limit = request.args.get("limit", type=int)
-    return {"runs": runs.recent(db, _org_id(org), limit, failed_only=request.args.get("failed") == "1")}
+    return {"runs": runs.recent(db, org.id, limit, failed_only=request.args.get("failed") == "1")}

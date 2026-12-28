@@ -34,10 +34,10 @@ ROLES = {"type": "array", "items": {"type": "string", "pattern": "^[0-9]{1,25}$"
     },
 )
 def members_list(db, org, caller, query: str | None = None, limit: int = 500):
-    totals = points.totals_by_user(db, int(org.id))
+    totals = points.totals_by_user(db, org.id)
     found = []
     text = (query or "").lower()
-    for membership, user in service.active_members(db, int(org.id)):
+    for membership, user in service.active_members(db, org.id):
         if text and not any(text in str(value or "").lower() for value in (user.name, user.username, user.email)):
             continue
         found.append(service.member_dict(user, membership) | {"points": totals.get(user.id) or 0})
@@ -59,7 +59,7 @@ def members_list(db, org, caller, query: str | None = None, limit: int = 500):
     },
 )
 def members_add(db, org, caller, discord_id: str | None = None, **fields):
-    user, ok, message = service.manage_user_in_organization(db, int(org.id), fields, discord_id, by_officer=True)
+    user, ok, message = service.manage_user_in_organization(db, org.id, fields, discord_id, by_officer=True)
     if not ok or user is None:
         raise ToolError(message, 400)
     return {"message": message, "member": service.member_dict(user, service.active_membership(db, user.id, org.id))}
@@ -81,7 +81,7 @@ def members_add(db, org, caller, discord_id: str | None = None, **fields):
     },
 )
 def members_update(db, org, caller, member: str, **changes):
-    result = service.update_member(db, int(org.id), member, changes)
+    result = service.update_member(db, org.id, member, changes)
     if result["errors"]:
         raise ToolError("Some fields failed to update: " + "; ".join(result["errors"]), 400)
     return {
@@ -100,7 +100,7 @@ def members_discord_roles(db, org, caller):
 
 
 def _sync_preview(db, org, caller, roles: list[str] | None = None):
-    return service.sync_from_discord(db, int(org.id), org.guild_id, service.bot_directory(), roles or [], True)
+    return service.sync_from_discord(db, org.id, org.guild_id, service.bot_directory(), roles or [], True)
 
 
 @tool(
@@ -114,4 +114,4 @@ def _sync_preview(db, org, caller, roles: list[str] | None = None):
     input_schema={"type": "object", "properties": {"roles": ROLES}, "additionalProperties": False},
 )
 def members_discord_sync(db, org, caller, roles: list[str] | None = None):
-    return service.sync_from_discord(db, int(org.id), org.guild_id, service.bot_directory(), roles or [], False)
+    return service.sync_from_discord(db, org.id, org.guild_id, service.bot_directory(), roles or [], False)

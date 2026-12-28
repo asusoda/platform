@@ -13,7 +13,7 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from core.db import db_connect
+from core.db import db_connect, session
 from core.log import get_logger
 from core.time import utcnow
 from modules.auth.models import AppToken, RefreshToken, RevokedToken
@@ -41,10 +41,10 @@ class TokenManager:
         """The key pair from disk. Makes and saves a new pair if the files are missing or unreadable."""
         if os.path.exists(self.private_key_file) and os.path.exists(self.public_key_file):
             try:
-                with open(self.private_key_file, encoding="utf-8") as f:
-                    private_key = f.read()
-                with open(self.public_key_file, encoding="utf-8") as f:
-                    public_key = f.read()
+                with open(self.private_key_file, encoding="utf-8") as file:
+                    private_key = file.read()
+                with open(self.public_key_file, encoding="utf-8") as file:
+                    public_key = file.read()
                 logger.info("Loaded existing RSA keys from %s", self.keys_path)
                 return private_key, public_key
             except Exception as error:
@@ -53,10 +53,10 @@ class TokenManager:
         private_key, public_key = self.generate_keys()
         try:
             os.makedirs(self.keys_path, exist_ok=True)
-            with open(self.private_key_file, "w") as f:
-                f.write(private_key)
-            with open(self.public_key_file, "w") as f:
-                f.write(public_key)
+            with open(self.private_key_file, "w") as file:
+                file.write(private_key)
+            with open(self.public_key_file, "w") as file:
+                file.write(public_key)
             os.chmod(self.private_key_file, 0o600)
             logger.info("Generated and saved new RSA keys to %s", self.keys_path)
         except Exception as error:
@@ -100,80 +100,63 @@ class TokenManager:
     def generate_refresh_token(self, username, discord_id=None, exp_days=7):
         """A random refresh token. Only its hash is stored, so the raw value is returned once."""
         raw_token = secrets.token_urlsafe(32)
-        db = db_connect.SessionLocal()
+        row = RefreshToken(
+            token=self._hash_token(raw_token),
+            username=username,
+            discord_id=str(discord_id) if discord_id else None,
+            expires_at=utcnow() + datetime.timedelta(days=exp_days),
+        )
         try:
-            db.add(
-                RefreshToken(
-                    token=self._hash_token(raw_token),
-                    username=username,
-                    discord_id=str(discord_id) if discord_id else None,
-                    expires_at=utcnow() + datetime.timedelta(days=exp_days),
-                )
-            )
-            db.commit()
+            with session() as db:
+                db.add(row)
         except Exception as error:
-            db.rollback()
             logger.error("Error storing refresh token: %s", error)
             raise
-        finally:
-            db.close()
         return raw_token
 
     def refresh_access_token(self, refresh_token):
         """A new access token for a stored, unexpired refresh token, else None."""
-        db = db_connect.SessionLocal()
         try:
-            db_token = db.query(RefreshToken).filter(RefreshToken.token == self._hash_token(refresh_token)).first()
-            if not db_token:
-                return None
-
-            expires_at = db_token.expires_at
-            if expires_at.tzinfo is not None:
-                expires_at = expires_at.replace(tzinfo=None)
-            if utcnow() > expires_at:
-                db.delete(db_token)
-                db.commit()
-                return None
-
-            return self.generate_token(username=db_token.username, discord_id=db_token.discord_id, exp_minutes=30)
+            with session() as db:
+                row = self._find_refresh_token(db, refresh_token)
+                if row is None:
+                    return None
+                if utcnow() > row.expires_at.replace(tzinfo=None):
+                    db.delete(row)
+                    return None
+                return self.generate_token(username=row.username, discord_id=row.discord_id, exp_minutes=30)
         except Exception as error:
             logger.error("Error refreshing access token: %s", error)
             return None
-        finally:
-            db.close()
 
     def revoke_refresh_token(self, refresh_token):
         """Delete a stored refresh token. True if it was found."""
-        db = db_connect.SessionLocal()
         try:
-            db_token = db.query(RefreshToken).filter(RefreshToken.token == self._hash_token(refresh_token)).first()
-            if db_token:
-                db.delete(db_token)
-                db.commit()
-                return True
-            return False
+            with session() as db:
+                row = self._find_refresh_token(db, refresh_token)
+                if row is None:
+                    return False
+                db.delete(row)
+            return True
         except Exception as error:
-            db.rollback()
             logger.error("Error revoking refresh token: %s", error)
             return False
-        finally:
-            db.close()
+
+    def _find_refresh_token(self, db, refresh_token) -> RefreshToken | None:
+        return db.query(RefreshToken).filter(RefreshToken.token == self._hash_token(refresh_token)).first()
 
     def cleanup_expired_refresh_tokens(self):
         """Remove expired refresh tokens, and revocations of tokens that have expired anyway."""
-        db = db_connect.SessionLocal()
+        now = utcnow()
         try:
-            now = utcnow()
-            deleted = db.query(RefreshToken).filter(RefreshToken.expires_at < now).delete()
-            db.query(RevokedToken).filter(RevokedToken.expires_at < now).delete()
-            db.commit()
-            if deleted:
-                logger.info("Cleaned up %s expired refresh tokens", deleted)
+            with session() as db:
+                deleted = db.query(RefreshToken).filter(RefreshToken.expires_at < now).delete()
+                db.query(RevokedToken).filter(RevokedToken.expires_at < now).delete()
         except Exception as error:
-            db.rollback()
             logger.error("Error cleaning up expired refresh tokens: %s", error)
-        finally:
-            db.close()
+            return
+        if deleted:
+            logger.info("Cleaned up %s expired refresh tokens", deleted)
 
     def _claims(self, token):
         """The token's claims, also when it has expired. None if an expired token does not decode."""
@@ -210,8 +193,7 @@ class TokenManager:
 
     def _is_revoked(self, token, claims):
         """Revocations live in the database so they survive restarts and are shared by every process."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             if db.query(RevokedToken.id).filter(RevokedToken.token_hash == self._hash_token(token)).first():
                 self.blacklist.add(token)
                 return True
@@ -220,8 +202,6 @@ class TokenManager:
                 if app_token is None or app_token.revoked_at is not None:
                     return True
             return False
-        finally:
-            db.close()
 
     def is_token_expired(self, token):
         try:
@@ -247,8 +227,7 @@ class TokenManager:
         if discord_id:
             payload["discord_id"] = str(discord_id)
 
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             db.add(
                 AppToken(
                     jti=jti,
@@ -259,8 +238,6 @@ class TokenManager:
                 )
             )
             db.commit()
-        finally:
-            db.close()
         return jwt.encode(payload, self.private_key, algorithm=self.algorithm)
 
     # we only need to remember it until it would have expired anyway. after that cleanup throws the row away.
@@ -273,16 +250,12 @@ class TokenManager:
             return
         expires_at = datetime.datetime.fromtimestamp(claims.get("exp", 0), datetime.UTC).replace(tzinfo=None)
         token_hash = self._hash_token(token)
-        db = db_connect.SessionLocal()
         try:
-            if not db.query(RevokedToken.id).filter(RevokedToken.token_hash == token_hash).first():
-                db.add(RevokedToken(token_hash=token_hash, expires_at=expires_at))
-                db.commit()
+            with session() as db:
+                if not db.query(RevokedToken.id).filter(RevokedToken.token_hash == token_hash).first():
+                    db.add(RevokedToken(token_hash=token_hash, expires_at=expires_at))
         except Exception as error:
-            db.rollback()
             logger.error("Error storing token revocation: %s", error)
-        finally:
-            db.close()
 
 
 token_manager = TokenManager()

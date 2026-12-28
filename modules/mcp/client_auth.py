@@ -226,11 +226,8 @@ def cleanup(db) -> int:
 
 
 def _verify(client: dict, assertion: str) -> None:
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         verify_assertion(db, client, assertion)
-    finally:
-        db.close()
 
 
 def basic_credentials(header: str) -> tuple[str, str] | None:

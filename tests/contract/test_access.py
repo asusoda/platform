@@ -213,15 +213,12 @@ def test_settings_config_keeps_keys_that_have_their_own_routes(client, restore_s
     assert client.put("/api/organizations/1/settings", json=body, headers=headers).status_code == 200
     for bad in ({"config": None}, {"config": ["x"]}, {"description": 5}, {"description": "x" * 501}, ["x"]):
         assert client.put("/api/organizations/1/settings", json=bad, headers=headers).status_code == 400, bad
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.query(Organization).filter_by(id=1).one()
         config = org.config or {}
         assert config.get("theme") == "dark"
         assert "access" not in config
         assert org.description != "x" * 501
-    finally:
-        db.close()
 
 
 def test_officer_cannot_edit_a_member_of_another_org(client):
@@ -231,8 +228,7 @@ def test_officer_cannot_edit_a_member_of_another_org(client):
     body = {"name": "Taken", "email": "bob@asu.edu", "discord_id": "900000000000000077"}
     response = client.post("/api/points/ais/users", json=body, headers=headers_for(AIS_OFFICER_ID))
     assert response.status_code in (200, 201)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         bob = db.query(User).filter_by(email="bob@asu.edu").one()
         rows = db.query(UserOrganizationMembership).filter_by(user_id=bob.id, organization_id=2).all()
         try:
@@ -242,8 +238,6 @@ def test_officer_cannot_edit_a_member_of_another_org(client):
             for row in rows:
                 db.delete(row)
             db.commit()
-    finally:
-        db.close()
 
 
 def test_superadmin_check_refuses_an_expired_token_with_401(client):

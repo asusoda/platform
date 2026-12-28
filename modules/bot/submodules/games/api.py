@@ -44,11 +44,8 @@ def _games_on() -> bool:
     guilds = officer_guild_ids(principal.discord_id)
     if not guilds:
         return True
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         return service.enabled_for_guilds(session, guilds)
-    finally:
-        session.close()
 
 
 def _errors(view: Callable) -> Callable:
@@ -84,12 +81,9 @@ def _allowed_guilds() -> frozenset[str] | None:
 
 def _game_org() -> tuple[int, str]:
     """The id and guild id of the org whose games this request works on. Raises GameError."""
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         org = service.game_org(session, _allowed_guilds(), request.values.get("org"), request.values.get("guild_id"))
-        return org.id, str(org.guild_id)
-    finally:
-        session.close()
+        return org.id, org.guild_id
 
 
 def _ready_bot() -> BotFork | None:
@@ -155,11 +149,8 @@ def game_index():
 @_errors
 def get_available_games():
     org_id, _guild_id = _game_org()
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         games = [game["game"] for game in service.list_games(session, org_id)]
-    finally:
-        session.close()
     logger.debug("games listed org_id=%s count=%s", org_id, len(games))
     return jsonify(
         [{"name": shown["name"], "description": shown["description"], "uuid": shown["uuid"]} for shown in games]
@@ -177,11 +168,8 @@ def get_game_data():
 def start_game():
     game_name = request.form["name"]
     org_id, _guild_id = _game_org()
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         service.get_game(session, org_id, game_name)
-    finally:
-        session.close()
     return jsonify({"message": f"Game {game_name} started", "status": "success"}), 200
 
 
@@ -207,11 +195,8 @@ def upload_game():
     if not isinstance(game_data, dict) or not service.is_valid_game(game_data):
         logger.warning("game upload has a bad format org_id=%s file=%s", org_id, file.filename)
         return jsonify({"error": "Invalid game JSON format"}), 400
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         service.save_game(session, org_id, game_data)
-    finally:
-        session.close()
     logger.info("game uploaded org_id=%s game=%s", org_id, game_data["game"]["name"])
     return jsonify({"message": "File uploaded and validated successfully"}), 200
 
@@ -223,11 +208,8 @@ def get_game():
     if not name:
         return jsonify({"error": "Game not found"}), 404
     org_id, _guild_id = _game_org()
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         game_doc = service.get_game(session, org_id, name)
-    finally:
-        session.close()
     return jsonify({"info": game_doc["game"], "questions": game_doc["questions"]}), 200
 
 
@@ -236,11 +218,8 @@ def get_game():
 async def set_active_game():
     bot, cog, org_id, guild = _live()
     name = request.args.get("name") or ""
-    session = db.SessionLocal()
-    try:
+    with db.SessionLocal() as session:
         game = service.get_game(session, org_id, name)
-    finally:
-        session.close()
     if cog.is_setup(guild.id):
         return jsonify({"error": "A game is set up in Discord. Clean it with /cleanactivegame first"}), 409
     date, time = request.args.get("date"), request.args.get("time")

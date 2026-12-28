@@ -133,7 +133,7 @@ def _org_id(db, org: int | str) -> int | None:
     if isinstance(org, int):
         return org
     row = db.execute(_organizations.select().where(_organizations.c.prefix == org)).first()
-    return int(row.id) if row is not None else None
+    return row.id if row is not None else None
 
 
 def save(db, org_id: int, event: str, message: Message) -> None:
@@ -160,24 +160,33 @@ def save(db, org_id: int, event: str, message: Message) -> None:
 def deliver(org: int | str | None, event: str, message: dict, server: bool = False) -> None:
     """Save the event as a notification, then call each handler. Never raises, so it sends no job.failed itself."""
     parsed = Message.from_dict(message)
+    org_id = _save_notification(org, event, parsed) if org is not None else None
+    if org_id is not None or server:
+        _call_handlers(org_id, event, parsed, server)
+
+
+def _save_notification(org: int | str, event: str, message: Message) -> int | None:
+    """Save the event for the org and return the org's id, or None for an org that is not there. Never raises."""
     org_id = None
     try:
-        if org is not None:
-            with session() as db:
-                org_id = _org_id(db, org)
-                if org_id is None:
-                    logger.warning("event for an unknown org event=%s org=%s", event, org)
-                else:
-                    save(db, org_id, event, parsed)
+        with session() as db:
+            org_id = _org_id(db, org)
+            if org_id is None:
+                logger.warning("event for an unknown org event=%s org=%s", event, org)
+            else:
+                save(db, org_id, event, message)
     except Exception as error:
         logger.warning("notification not saved event=%s org=%s error=%s: %s", event, org, type(error).__name__, error)
-    if org_id is None and not server:
-        return
+    return org_id
+
+
+# one handler that breaks doesnt stop the others. discord being down is no reason to skip slack.
+def _call_handlers(org_id: int | None, event: str, message: Message, server: bool) -> None:
     if not _handlers:
         logger.warning("no event handler in this process event=%s; the process did not call load_jobs()", event)
     for handler in _handlers:
         try:
-            handler(org_id, event, parsed, server)
+            handler(org_id, event, message, server)
         except Exception as error:
             logger.warning(
                 "event handler failed event=%s org=%s handler=%s error=%s: %s",

@@ -14,12 +14,12 @@ BROWSER_MAX_PAGES browsers are open at one time in a process; the others wait.
 # some pages are empty until javascript runs. a normal GET gets you a loading spinner. so for those we open a real
 # browser, wait, and take what a human would see. its slow and heavy, so only when the cheap way didnt work.
 
-import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 
 from core import browser as browsers
 from core import limits
+from core.env import env_int
 from core.log import get_logger
 from modules.knowledge import extract, fetch
 from modules.knowledge.fetch import Fetched, FetchError
@@ -36,15 +36,7 @@ IDLE_MS = 5_000
 NOSCRIPT_CUES = ("enable javascript", "javascript is required", "javascript is disabled", "turn on javascript")
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        value = int(os.environ.get(name, default))
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
-THIN_CHARS = _env_int("KNOWLEDGE_RENDER_THIN_CHARS", 400)
+THIN_CHARS = env_int("KNOWLEDGE_RENDER_THIN_CHARS", 400)
 
 
 def browser_url() -> str:

@@ -9,6 +9,8 @@ The checks start in report mode. Each request that would be refused logs one
 lines into 403 responses (`decision=deny`). Run in report mode until the log is clean.
 """
 
+from dataclasses import dataclass
+
 import jwt
 from flask import current_app, request, session
 
@@ -28,12 +30,12 @@ logger = get_logger("access")
 OFFICER_CACHE_SECONDS = 60
 
 
+@dataclass(frozen=True)
 class Principal:
     """The caller behind a platform credential."""
 
-    def __init__(self, kind: str, discord_id: str | None):
-        self.kind = kind
-        self.discord_id = discord_id
+    kind: str
+    discord_id: str | None
 
 
 # why report mode? if you turn on a new check for everybody and its wrong, you lock out all officers at once. so
@@ -42,23 +44,31 @@ def enforcing() -> bool:
     return bool(getattr(config, "ACCESS_ENFORCE", False))
 
 
+def platform_token() -> str | None:
+    """The platform token of this request: the one in the session cookie, else the one in the header."""
+    return session.get("token") or bearer_token()
+
+
 def current_principal() -> Principal | None:
     """Read the platform credential on this request without re-validating it."""
-    token = session.get("token")
-    if not token:
-        token = bearer_token()
+    token = platform_token()
     if not token:
         return None
     try:
         claims = jwt.decode(token, token_manager.public_key, algorithms=[token_manager.algorithm])
     except jwt.InvalidTokenError:
         return None
-    if "app_name" in claims:
-        kind = "app"
-    else:
-        kind = str(claims.get("type", "untyped"))
+    kind = "app" if "app_name" in claims else str(claims.get("type", "untyped"))
     discord_id = claims.get("discord_id")
     return Principal(kind, str(discord_id) if discord_id else None)
+
+
+def actor_name(role: str) -> str:
+    """How updated_by fields and the audit log name the caller, such as officer:1234, or officer without an id."""
+    principal = current_principal()
+    if principal is None or not principal.discord_id:
+        return role
+    return f"{role}:{principal.discord_id}"
 
 
 def awarded_by(typed_name: str | None) -> str | None:
@@ -67,9 +77,7 @@ def awarded_by(typed_name: str | None) -> str | None:
     The signed-in officer's name comes from their token. A different name typed in the form is
     kept, with the signed-in officer appended, so the record shows who actually entered it.
     """
-    token = session.get("token")
-    if not token:
-        token = bearer_token()
+    token = platform_token()
     try:
         signed_in = token_manager.retrieve_username(token) if token else None
     except jwt.InvalidTokenError:
@@ -98,14 +106,11 @@ def officer_guilds(directory, discord_id) -> list:
     """
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_roles = [
-            (str(organization.guild_id), organization.officer_role_id)
+            (organization.guild_id, organization.officer_role_id)
             for organization in db.query(Organization).filter_by(is_active=True)
         ]
-    finally:
-        db.close()
     if is_superadmin(discord_id):
         return [guild_id for guild_id, _ in org_roles]
     return directory.officer_guilds(discord_id, org_roles)
@@ -151,11 +156,8 @@ def _route_org():
         criteria = {"id": args["org_id"]}
     else:
         return None
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return db.query(Organization).filter_by(**criteria).first()
-    finally:
-        db.close()
 
 
 def decide(reason: str, principal: Principal | None = None, org: str | None = None) -> bool:
@@ -194,7 +196,7 @@ def org_officer_denial() -> tuple[str, int] | None:
         if decide("bot_unavailable", principal, org.prefix):
             return "Bot not available for verification", 503
         return None
-    if str(org.guild_id) not in guilds:
+    if org.guild_id not in guilds:
         if decide("not_org_officer", principal, org.prefix):
             return "You are not an officer of this organization", 403
     return None
@@ -229,7 +231,7 @@ def is_org_officer(org) -> bool:
     if is_superadmin(principal.discord_id):
         return True
     guilds = officer_guild_ids(principal.discord_id)
-    return bool(guilds) and str(org.guild_id) in guilds
+    return bool(guilds) and org.guild_id in guilds
 
 
 def member_details_allowed(org) -> bool:

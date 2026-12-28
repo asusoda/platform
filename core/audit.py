@@ -1,8 +1,9 @@
 """Audit log: a database row for every change made through the API and every job with side effects.
 
 API writes are recorded after the response by core/http/audit_hook.py (POST, PUT, PATCH, DELETE with a
-status below 400). Request bodies are not stored. This file has no Flask, so services can record. Jobs record their runs from core/jobs.py. Rows older
-than AUDIT_RETENTION_DAYS (default 365) are deleted daily by the audit.prune job.
+status below 400). Request bodies are not stored. This file has no Flask, so services can record. Jobs
+record their runs from core/jobs.py. Rows older than AUDIT_RETENTION_DAYS (default 365) are deleted daily
+by the audit.prune job.
 """
 
 # "who deleted the store products?" thats the question this answers. every write leaves a row: who, what, which org,
@@ -20,6 +21,8 @@ from core.jobs import job
 from core.log import get_logger
 
 logger = get_logger("audit")
+
+RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "365"))
 
 
 class AuditEntry(Base):
@@ -91,9 +94,6 @@ def list_entries(db, *, org: str | None = None, limit: int = 100, before_id: int
         query = query.filter(AuditEntry.id < before_id)
     rows = query.order_by(AuditEntry.id.desc()).limit(max(1, min(limit, 500))).all()
     return [row.to_dict() for row in rows]
-
-
-RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "365"))
 
 
 @job("audit.prune", cron="30 3 * * *", audit=False)

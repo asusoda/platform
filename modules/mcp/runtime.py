@@ -26,7 +26,7 @@ from core import audit, limits
 from core.cache import publish
 from core.errors import ServiceError
 from core.log import get_logger
-from core.tools import TOOLS, ToolError, ToolSpec, rate_limit
+from core.tools import TOOLS, ToolError, ToolSpec, group, rate_limit
 from modules import manifest
 from modules.auth.machine_tokens import OAUTH_KIND, MachineCaller
 from modules.integrations import service as remote
@@ -339,7 +339,7 @@ def _gate(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, sou
         if tool in GATEWAYS or tool in (BATCH, GUIDE):
             raise ToolError(f"{spec.name} cannot run {tool}", 400)
         target = TOOLS.get(tool)
-        found = layers.layer(target) if target else ("service" if layers.domain(tool) in layers.SERVERS else "module")
+        found = layers.layer(target) if target else ("service" if group(tool) in layers.SERVERS else "module")
         if found != "module":
             raise ToolError(f"{tool} is in the tool list. Call it by its name, not through {spec.name}", 400)
         return call(db, caller, tool, args.get("arguments"), source=source)
@@ -381,7 +381,7 @@ def _preview(spec: ToolSpec, args: dict) -> dict:
 
 def _prefix(db, caller: MachineCaller) -> str | None:
     org = db.query(Organization).filter_by(id=caller.organization_id).first()
-    return str(org.prefix) if org else None
+    return org.prefix if org else None
 
 
 def described(spec: ToolSpec, caller: MachineCaller) -> str:

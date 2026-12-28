@@ -146,7 +146,7 @@ def errors_delete(db, org, caller, ids: list[int]):
     },
 )
 def activity_log(db, org, caller, limit: int = 50, before_id: int | None = None):
-    return {"entries": audit.list_entries(db, org=str(org.prefix), limit=limit, before_id=before_id)}
+    return {"entries": audit.list_entries(db, org=org.prefix, limit=limit, before_id=before_id)}
 
 
 @tool(
@@ -155,7 +155,7 @@ def activity_log(db, org, caller, limit: int = 50, before_id: int | None = None)
     scope="integrations:manage",
 )
 def integrations_list(db, org, caller):
-    return {"integrations": integrations.status(db, int(org.id))}
+    return {"integrations": integrations.status(db, org.id)}
 
 
 @tool(
@@ -173,7 +173,7 @@ def integrations_list(db, org, caller):
     },
 )
 def integrations_save(db, org, caller, key: str, fields: dict):
-    integrations.save(db, int(org.id), key, fields, caller.actor)
+    integrations.save(db, org.id, key, fields, caller.actor)
     return {"saved": key}
 
 
@@ -185,7 +185,7 @@ def integrations_save(db, org, caller, key: str, fields: dict):
 )
 def integrations_test(db, org, caller, key: str):
     try:
-        return {"ok": True, "message": integrations.test(db, int(org.id), key)}
+        return {"ok": True, "message": integrations.test(db, org.id, key)}
     except integrations.IntegrationError as error:
         return {"ok": False, "message": error.message}
 
@@ -197,7 +197,7 @@ def integrations_test(db, org, caller, key: str):
     input_schema={"type": "object", "properties": {"key": KEY}, "required": ["key"], "additionalProperties": False},
 )
 def integrations_disconnect(db, org, caller, key: str):
-    oauth.disconnect(db, int(org.id), key)
+    oauth.disconnect(db, org.id, key)
     return {"disconnected": key}
 
 

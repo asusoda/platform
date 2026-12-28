@@ -27,20 +27,14 @@ def test_superadmin_marks_publishers(client, monkeypatch):
     monkeypatch.setattr(config, "SUPERADMIN_USER_ID", SUPERADMIN_ID)
     monkeypatch.setattr(config, "ACCESS_ENFORCE", True)
     monkeypatch.setenv("KNOWLEDGE_PUBLISHERS", "soda")
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         ais = db.query(Organization).filter_by(prefix="ais").one().id
-    finally:
-        db.close()
     path = f"/api/superadmin/publishers/{ais}"
     assert client.put(path, json={"publisher": True}, headers=headers_for("900000000000000003")).status_code == 403
     assert client.put(path, json={"publisher": "yes"}, headers=headers_for(SUPERADMIN_ID)).status_code == 400
     on = client.put(path, json={"publisher": True}, headers=headers_for(SUPERADMIN_ID)).get_json()["publishers"]
     assert {(p["prefix"], p["source"]) for p in on} == {("soda", "env"), ("ais", "superadmin")}
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert service.can_publish(db, "ais")
-    finally:
-        db.close()
     off = client.put(path, json={"publisher": False}, headers=headers_for(SUPERADMIN_ID)).get_json()["publishers"]
     assert [p["prefix"] for p in off] == ["soda"]

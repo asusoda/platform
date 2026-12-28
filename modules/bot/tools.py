@@ -34,7 +34,7 @@ def _directory() -> DiscordDirectory:
 def _guild(org) -> str:
     if not org.guild_id:
         raise ToolError("This org has no Discord server", 400)
-    return str(org.guild_id)
+    return org.guild_id
 
 
 def _run(func):

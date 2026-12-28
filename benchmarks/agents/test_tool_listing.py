@@ -32,11 +32,8 @@ def test_layered_listing_is_smaller(app, client):
     from modules.auth import machine_tokens
     from modules.auth.scopes import SCOPES
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         value, _ = machine_tokens.issue(db, org_id=1, name="listing", kind="agent", scopes=sorted(SCOPES))
-    finally:
-        db.close()
     headers = {"Authorization": f"Bearer {value}"}
     listed = client.get("/api/tools", headers=headers).get_json()["tools"]
     flat = every_tool(client, headers)

@@ -67,18 +67,18 @@ def _pod_dict(row: ComputePod, live: dict | None) -> dict:
         "provider": provider.name,
         "status": provider.status(live),
         "is_public": bool(row.is_public),
-        "allowed_users": list(cast(list, row.allowed_users) or []),
+        "allowed_users": list(row.allowed_users or []),
         "created_by": row.created_by,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "machine": provider.machine(live),
         "cost_per_hour": (live or {}).get("cost"),
-        "image": (cast(dict, row.config) or {}).get("image_name"),
+        "image": (row.config or {}).get("image_name"),
         "image_version": row.image_version,
         "image_current": base.image_current(row),
         "admin_enabled": bool(row.admin_enabled),
         "admin_enabled_by": row.admin_enabled_by,
         "owner": row.created_by,
-        "member_setup": (cast(dict, row.config) or {}).get("member_setup"),
+        "member_setup": (row.config or {}).get("member_setup"),
     }
 
 
@@ -98,7 +98,7 @@ def list_pods(db, org_id: int, client: hosting.HostingClient | None = None) -> l
 
 def get_pod(db, org_id: int, pod_id: str, client: hosting.HostingClient | None = None) -> dict:
     row = base.find_pod(db, org_id, pod_id)
-    client = client or base.get_client(db, org_id, str(row.provider))
+    client = client or base.get_client(db, org_id, row.provider)
     return _pod_dict(row, base.call(client.get_pod, pod_id))
 
 
@@ -275,7 +275,7 @@ def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.H
         if error.status != 404:
             logger.warning("Godfather recreate left the old pod org=%s pod=%s: %s", org_id, pod_id, error.message)
     logger.info("Godfather pod recreated org=%s old=%s new=%s", org_id, pod_id, row.pod_id)
-    base.announce(org_id, str(row.name), str(row.pod_id), "recreate", "an officer or a tool")
+    base.announce(org_id, row.name, str(row.pod_id), "recreate", "an officer or a tool")
     return {"id": row.pod_id, "replaced": pod_id, "env_not_copied": list(saved.get("env_names") or [])}
 
 
@@ -313,7 +313,7 @@ def update_pod(db, org_id: int, pod_id: str, data: object) -> dict:
         setup = member_setup(data["member_setup"])
         if setup and not setup_supported(row.image_version):
             raise GodfatherError(f"{SETUP_NEEDS_IMAGE}. Recreate the pod first.", 422)
-        saved = {key: value for key, value in (cast(dict, row.config) or {}).items() if key != "member_setup"}
+        saved = {key: value for key, value in (row.config or {}).items() if key != "member_setup"}
         # member_setup_clear asks the next connection to remove the files from the pod
         saved |= {"member_setup": setup} if setup else {"member_setup_clear": True}
         row.config = saved
@@ -336,8 +336,8 @@ def act(
     if action == "recreate":
         return recreate(db, org_id, pod_id, default_image or config.GODFATHER_POD_IMAGE, client)
     row = base.find_pod(db, org_id, pod_id)
-    name = str(row.name)
-    client = client or base.get_client(db, org_id, str(row.provider))
+    name = row.name
+    client = client or base.get_client(db, org_id, row.provider)
     if action == "start":
         base.call(client.start_pod, pod_id)
     elif action == "stop":

@@ -65,7 +65,7 @@ def set_groups(db, org: Organization, groups: object) -> dict:
         unknown = sorted(set(groups) - set(known()))
         if unknown:
             raise ToolGroupError(f"Unknown tool groups: {', '.join(unknown)}")
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     section = dict(config.get(CONFIG_KEY) or {})
     if groups is None:
         section.pop(GROUPS_KEY, None)

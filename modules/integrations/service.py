@@ -152,7 +152,7 @@ def _call(server: RemoteServer, tool_name: str, write: bool, db, org, caller: Ma
         reason = server.target_check(arguments, target_limits)
         if reason:
             raise ToolError(reason, 403)
-    headers = server.headers(db, int(org.id))
+    headers = server.headers(db, org.id)
     if headers is None:
         raise ToolError(f"Connect {server.key} on the Integrations page first", 409)
     if write and server.guard is not None:
@@ -161,7 +161,7 @@ def _call(server: RemoteServer, tool_name: str, write: bool, db, org, caller: Ma
         result = mcp_client.call_tool(server.url(), headers, tool_name, arguments)
     except mcp_client.RemoteError as error:
         raise ToolError(f"{server.key}: {error}", error.status) from error
-    hidden = [value for value in secrets.org_values(db, int(org.id)) if len(value) >= MIN_SECRET_CHARS]
+    hidden = [value for value in secrets.org_values(db, org.id) if len(value) >= MIN_SECRET_CHARS]
     text = _masked(_text(result), hidden)
     if result.get("isError") is True:
         raise ToolError(f"{server.key}: {text[:1000] or 'the tool failed'}", 422)

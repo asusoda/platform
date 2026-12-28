@@ -9,11 +9,8 @@ def check_due() -> None:
     """Check every enabled monitor whose interval has passed."""
     from modules.uptime import service
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         service.check_due(db)
-    finally:
-        db.close()
 
 
 @job("uptime.prune", cron="50 3 * * *", always=True)
@@ -21,8 +18,5 @@ def prune() -> None:
     """Delete checks older than UPTIME_RETENTION_DAYS (default 30)."""
     from modules.uptime import service
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         service.prune(db)
-    finally:
-        db.close()

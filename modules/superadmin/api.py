@@ -8,7 +8,7 @@ from core.errors import ServiceError
 from core.log import get_logger
 from hosting import deploys, shared
 from hosting import service as apps
-from modules.auth.access import current_principal, discord_directory
+from modules.auth.access import actor_name, current_principal, discord_directory
 from modules.auth.decorators import header_token_refusal, superadmin_required
 from modules.auth.routes import respond
 from modules.auth.tokens import token_manager
@@ -24,16 +24,8 @@ superadmin_blueprint = Blueprint("superadmin", __name__)
 # it.
 def _run(work):
     """work(db) in a new session, through respond."""
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return respond(db, work)
-    finally:
-        db.close()
-
-
-def _actor() -> str:
-    principal = current_principal()
-    return f"superadmin:{principal.discord_id}" if principal and principal.discord_id else "superadmin"
 
 
 @superadmin_blueprint.route("/check", methods=["GET"])
@@ -182,7 +174,7 @@ def get_server_services():
 def put_server_service(name):
     """Set who owns a service. Body: {"owner": "org", "organization_id": 1}, or {"owner": null} for the labels."""
     body = request.get_json(silent=True)
-    actor = _actor()
+    actor = actor_name("superadmin")
     return _run(lambda db: service.set_service_owner(db, name, body, actor))
 
 
@@ -191,7 +183,7 @@ def put_server_service(name):
 def server_service_action(name):
     """Start, stop or restart a service on the server, if the runner's policy lists it. Body: {"action": "restart"}."""
     action = (request.get_json(silent=True) or {}).get("action")
-    actor = _actor()
+    actor = actor_name("superadmin")
     return _run(lambda db: service.service_action(db, name, action, actor))
 
 
@@ -224,7 +216,7 @@ def put_org_limits(org_id):
     A number sets the limit, null removes the limit, "default" goes back to the default.
     """
     changes = (request.get_json(silent=True) or {}).get("limits")
-    actor = _actor()
+    actor = actor_name("superadmin")
     return _run(lambda db: service.set_org_limits(db, service.find_org(db, org_id), changes, actor))
 
 
@@ -271,7 +263,7 @@ def delete_shared_app(name):
 def deploy_shared_app(name):
     """Deploy a tag of a shared app. Body: {"tag": "1.2.3", "dry_run": false}."""
     body = request.get_json(silent=True) or {}
-    actor = _actor()
+    actor = actor_name("superadmin")
     return _run(
         lambda db: (deploys.deploy(db, None, None, name, body.get("tag"), actor, bool(body.get("dry_run"))), 202)
     )
@@ -282,7 +274,7 @@ def deploy_shared_app(name):
 def rollback_shared_app(name):
     """Deploy the last healthy tag before the current one."""
     body = request.get_json(silent=True) or {}
-    actor = _actor()
+    actor = actor_name("superadmin")
     return _run(lambda db: (deploys.rollback(db, None, None, name, actor, bool(body.get("dry_run"))), 202))
 
 
@@ -298,7 +290,7 @@ def shared_app_pod(name):
 def put_shared_app_secrets(name):
     """Save secrets of a shared app. Body: {"secrets": {"ADMIN_TOKEN": "...", "OLD_KEY": null}}."""
     values = (request.get_json(silent=True) or {}).get("secrets")
-    actor = _actor()
+    actor = actor_name("superadmin")
     return _run(lambda db: shared.set_secrets(db, name, values, actor))
 
 

@@ -48,19 +48,13 @@ def test_an_unknown_or_expired_refresh_token_is_refused(client, pair):
     _, refresh = pair
     assert client.post("/api/auth/refresh", json={"refresh_token": "nope"}).status_code == 401
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         row = db.query(RefreshToken).filter_by(token=token_manager._hash_token(refresh)).one()
         row.expires_at = datetime.datetime(2020, 1, 1)
         db.commit()
-    finally:
-        db.close()
     assert client.post("/api/auth/refresh", json={"refresh_token": refresh}).status_code == 401
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert db.query(RefreshToken).filter_by(token=token_manager._hash_token(refresh)).first() is None
-    finally:
-        db.close()
 
 
 def test_logout_revocation_holds_across_processes(client, pair):

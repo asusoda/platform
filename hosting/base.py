@@ -42,4 +42,4 @@ def find(db, org_id: int | None, name: str) -> App:
 
 
 def manifest_of(app: App) -> dict:
-    return json.loads(str(app.manifest))
+    return json.loads(app.manifest)

@@ -155,22 +155,16 @@ def _org_id(prefix: str) -> int:
     from core.db import db_connect
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return db.query(Organization).filter_by(prefix=prefix).one().id
-    finally:
-        db.close()
 
 
 def _rows():
     from core.db import db_connect
     from modules.bot.submodules.games import service
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return {row.organization_id: row for row in service.states(db)}
-    finally:
-        db.close()
 
 
 def _headers(discord_id):

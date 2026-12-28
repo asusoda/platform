@@ -4,8 +4,6 @@ It also holds the org's linked repos (config key dashboard.repos) and the REST r
 of the github.* tools needs: a repo's default branch and the checks of a pull request.
 """
 
-from typing import cast
-
 import requests
 
 from core import secrets
@@ -59,7 +57,7 @@ register(
 
 def linked_repos(org) -> list[str]:
     """The org's linked repos as owner/name, from the config key dashboard.repos."""
-    config = cast(dict, org.config) or {}
+    config = org.config or {}
     return list((config.get("dashboard") or {}).get("repos") or [])
 
 

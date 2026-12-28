@@ -170,11 +170,8 @@ def _with_cookie(response: Response, value: str | None) -> Response:
 
 
 def _session(func, *args):
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return func(db, *args)
-    finally:
-        db.close()
 
 
 async def login(request: Request) -> Response:
@@ -349,8 +346,8 @@ def _consent_page(db, row, consent_key: str, error: str | None = None, chosen: d
     requested = sorted(set(oauth.strings(row.requested_scopes)) & set(SCOPES))
     picked = set(chosen["scopes"]) if "scopes" in chosen else set(requested)
     options = "".join(
-        f'<option value="{int(org.id)}"{" selected" if str(org.id) == chosen.get("org") else ""}>'
-        f"{html.escape(str(org.name))} ({html.escape(str(org.prefix))})</option>"
+        f'<option value="{org.id}"{" selected" if str(org.id) == chosen.get("org") else ""}>'
+        f"{html.escape(org.name)} ({html.escape(org.prefix)})</option>"
         for org in orgs
     )
     notice = f'<p style="color: #b00020">{html.escape(error)}</p>' if error else ""

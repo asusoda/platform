@@ -24,11 +24,8 @@ def _org_id(prefix: str) -> int:
     from core.db import db_connect
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return cast(int, db.query(Organization.id).filter_by(prefix=prefix).scalar())
-    finally:
-        db.close()
 
 
 @pytest.fixture

@@ -16,7 +16,7 @@ from . import connections, files, members, pod_spec, schedule, service, settings
     module="godfather",
 )
 def godfather_pods(db, org, caller):
-    return {"pods": service.list_pods(db, int(org.id))}
+    return {"pods": service.list_pods(db, org.id)}
 
 
 @tool(
@@ -38,8 +38,8 @@ def godfather_pods(db, org, caller):
     },
 )
 def godfather_pod_action(db, org, caller, pod_id: str, action: str):
-    image = settings.pod_image(db, int(org.id), config.GODFATHER_POD_IMAGE)
-    return service.act(db, int(org.id), pod_id, action, default_image=image)
+    image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
+    return service.act(db, org.id, pod_id, action, default_image=image)
 
 
 @tool(
@@ -55,7 +55,7 @@ def godfather_pod_action(db, org, caller, pod_id: str, action: str):
     },
 )
 def godfather_pod_members(db, org, caller, pod_id: str):
-    return members.pod_members(db, int(org.id), pod_id)
+    return members.pod_members(db, org.id, pod_id)
 
 
 POD_ID = {"type": "string", "minLength": 1, "maxLength": 64}
@@ -107,8 +107,8 @@ def _object(properties: dict, required: tuple[str, ...] = (), **extra) -> dict:
     ),
 )
 def godfather_create_pod(db, org, caller, **data):
-    image = settings.pod_image(db, int(org.id), config.GODFATHER_POD_IMAGE)
-    return {"pod": service.create_pod(db, int(org.id), data, caller.actor, image)}
+    image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
+    return {"pod": service.create_pod(db, org.id, data, caller.actor, image)}
 
 
 @tool(
@@ -123,7 +123,7 @@ def godfather_create_pod(db, org, caller, **data):
     ),
 )
 def godfather_update_pod(db, org, caller, pod_id: str, **data):
-    return {"pod": service.update_pod(db, int(org.id), pod_id, data)}
+    return {"pod": service.update_pod(db, org.id, pod_id, data)}
 
 
 @tool(
@@ -134,7 +134,7 @@ def godfather_update_pod(db, org, caller, pod_id: str, **data):
     input_schema=_object({"pod_id": POD_ID}, ("pod_id",)),
 )
 def godfather_connected(db, org, caller, pod_id: str):
-    return members.connected_now(db, int(org.id), pod_id)
+    return members.connected_now(db, org.id, pod_id)
 
 
 @tool(
@@ -144,7 +144,7 @@ def godfather_connected(db, org, caller, pod_id: str):
     module="godfather",
 )
 def godfather_settings(db, org, caller):
-    return {"settings": settings.godfather_settings(db, int(org.id), config.GODFATHER_POD_IMAGE)}
+    return {"settings": settings.godfather_settings(db, org.id, config.GODFATHER_POD_IMAGE)}
 
 
 @tool(
@@ -156,7 +156,7 @@ def godfather_settings(db, org, caller):
 )
 def godfather_update_settings(db, org, caller, pod_image: str | None):
     data = {"pod_image": pod_image}
-    return {"settings": settings.update_godfather_settings(db, int(org.id), data, config.GODFATHER_POD_IMAGE)}
+    return {"settings": settings.update_godfather_settings(db, org.id, data, config.GODFATHER_POD_IMAGE)}
 
 
 @tool(
@@ -167,7 +167,7 @@ def godfather_update_settings(db, org, caller, pod_image: str | None):
     input_schema=_object({"pod_id": POD_ID}, ("pod_id",)),
 )
 def godfather_sessions(db, org, caller, pod_id: str):
-    return {"sessions": schedule.list_sessions(db, int(org.id), pod_id)}
+    return {"sessions": schedule.list_sessions(db, org.id, pod_id)}
 
 
 @tool(
@@ -189,7 +189,7 @@ def godfather_sessions(db, org, caller, pod_id: str):
     ),
 )
 def godfather_add_session(db, org, caller, pod_id: str, **data):
-    return {"session": schedule.add_session(db, int(org.id), pod_id, data, caller.actor)}
+    return {"session": schedule.add_session(db, org.id, pod_id, data, caller.actor)}
 
 
 @tool(
@@ -200,7 +200,7 @@ def godfather_add_session(db, org, caller, pod_id: str, **data):
     input_schema=_object({"pod_id": POD_ID, "session_id": {"type": "integer"}}, ("pod_id", "session_id")),
 )
 def godfather_delete_session(db, org, caller, pod_id: str, session_id: int):
-    schedule.delete_session(db, int(org.id), pod_id, session_id)
+    schedule.delete_session(db, org.id, pod_id, session_id)
     return {"deleted": session_id}
 
 
@@ -212,7 +212,7 @@ def godfather_delete_session(db, org, caller, pod_id: str, session_id: int):
     input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id",)),
 )
 def godfather_list_files(db, org, caller, pod_id: str, path: str = "/workspace"):
-    with connections.pod_files(db, int(org.id), pod_id) as pod:
+    with connections.pod_files(db, org.id, pod_id) as pod:
         return {"path": files.clean_path(path), "files": pod.list(path)}
 
 
@@ -224,7 +224,7 @@ def godfather_list_files(db, org, caller, pod_id: str, path: str = "/workspace")
     input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id", "path")),
 )
 def godfather_read_file(db, org, caller, pod_id: str, path: str):
-    with connections.pod_files(db, int(org.id), pod_id) as pod:
+    with connections.pod_files(db, org.id, pod_id) as pod:
         return {"path": files.clean_path(path), "content": pod.read_text(path)}
 
 
@@ -239,7 +239,7 @@ def godfather_read_file(db, org, caller, pod_id: str, path: str):
     ),
 )
 def godfather_write_file(db, org, caller, pod_id: str, path: str, content: str):
-    with connections.pod_files(db, int(org.id), pod_id) as pod:
+    with connections.pod_files(db, org.id, pod_id) as pod:
         pod.write_text(path, content)
     return {"path": files.clean_path(path)}
 
@@ -252,7 +252,7 @@ def godfather_write_file(db, org, caller, pod_id: str, path: str, content: str):
     input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id", "path")),
 )
 def godfather_make_folder(db, org, caller, pod_id: str, path: str):
-    with connections.pod_files(db, int(org.id), pod_id) as pod:
+    with connections.pod_files(db, org.id, pod_id) as pod:
         pod.mkdir(path)
     return {"path": files.clean_path(path)}
 
@@ -265,7 +265,7 @@ def godfather_make_folder(db, org, caller, pod_id: str, path: str):
     input_schema=_object({"pod_id": POD_ID, "old_path": PATH, "new_path": PATH}, ("pod_id", "old_path", "new_path")),
 )
 def godfather_move_file(db, org, caller, pod_id: str, old_path: str, new_path: str):
-    with connections.pod_files(db, int(org.id), pod_id) as pod:
+    with connections.pod_files(db, org.id, pod_id) as pod:
         pod.rename(old_path, new_path)
     return {"path": files.clean_path(new_path)}
 
@@ -278,6 +278,6 @@ def godfather_move_file(db, org, caller, pod_id: str, old_path: str, new_path: s
     input_schema=_object({"pod_id": POD_ID, "path": PATH}, ("pod_id", "path")),
 )
 def godfather_delete_file(db, org, caller, pod_id: str, path: str):
-    with connections.pod_files(db, int(org.id), pod_id) as pod:
+    with connections.pod_files(db, org.id, pod_id) as pod:
         pod.delete(path)
     return {"deleted": files.clean_path(path)}

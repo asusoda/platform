@@ -19,11 +19,8 @@ ONCE = sorted(name for name, entry in jobs.JOBS.items() if entry.once is not Non
 
 
 def _soda_id() -> int:
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return db.query(Organization.id).filter_by(prefix="soda").scalar()
-    finally:
-        db.close()
 
 
 @pytest.fixture

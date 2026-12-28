@@ -6,7 +6,6 @@ github_token. Responses are cached per repository for CACHE_SECONDS.
 
 import re
 import time
-from typing import cast
 
 import requests
 from sqlalchemy.orm.attributes import flag_modified
@@ -45,7 +44,7 @@ def set_repos(db, org: Organization, value: object) -> list[str]:
             raise DashboardError(f"Not an owner/name repository: {repo}")
         if repo not in cleaned:
             cleaned.append(repo)
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     config["dashboard"] = {**(config.get("dashboard") or {}), "repos": cleaned}
     org.config = config
     flag_modified(org, "config")

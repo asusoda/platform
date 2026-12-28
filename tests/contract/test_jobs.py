@@ -32,15 +32,12 @@ def _csv_points():
     from core.db import db_connect
     from modules.points.models import Points
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         total = 0.0
         for row in db.query(Points).filter_by(event="CSV Night").all():
             assert row.points is not None
             total += row.points
         return total
-    finally:
-        db.close()
 
 
 def test_csv_upload_awards_points_through_a_job(client, officer_headers, run_jobs):

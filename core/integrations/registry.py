@@ -10,9 +10,10 @@ services they own and use() for the services they read.
 # every outside service has the same boring needs: which keys, is it connected, test it, who uses it. so a service
 # only describes itself here, and the connections page draws itself from that. a new integration needs no new page.
 
+import dataclasses
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -56,9 +57,13 @@ class Integration:
     deployment: Callable[[], bool] | None = None
     # Connects with the org's keys, or the deployment default, and returns a short result
     test: Callable[[object, int], str] | None = None
-    used_by: list[str] = field(default_factory=list)
+    used_by: list[str] = dataclasses.field(default_factory=list)
     # Called with the session and org id after the org's keys change
     on_save: Callable[[object, int], None] | None = None
+
+    def has_default(self) -> bool:
+        """Whether .env gives a default for orgs with no keys of their own."""
+        return bool(self.deployment and self.deployment())
 
 
 INTEGRATIONS: dict[str, Integration] = {}
@@ -86,45 +91,43 @@ def secret_names() -> set[str]:
 def status(db, org_id: int) -> list[dict]:
     """Each integration with its fields, whether the org set them, and where the keys come from."""
     saved = {secret["name"]: secret for secret in secrets.list_secrets(db, org_id)}
-    result = []
-    for integration in sorted(INTEGRATIONS.values(), key=lambda integration: integration.title.lower()):
-        fields = []
-        set_names: set[str] = set()
-        for field in integration.fields:
-            is_set = bool(saved.get(field.name, {}).get("set"))
-            if is_set:
-                set_names.add(field.name)
-            fields.append(
-                {
-                    "name": field.name,
-                    "label": field.label,
-                    "hint": field.hint,
-                    "kind": field.kind,
-                    "secret": field.secret,
-                    "optional": field.optional,
-                    "set": is_set,
-                    "value": secrets.get_secret(db, org_id, field.name) if is_set and not field.secret else None,
-                    "updated_at": saved.get(field.name, {}).get("updated_at"),
-                }
-            )
-        org_set = _org_set(integration, set_names)
-        deployment = bool(integration.deployment and integration.deployment())
-        result.append(
-            {
-                "key": integration.key,
-                "title": integration.title,
-                "description": integration.description,
-                "docs": integration.docs,
-                "fields": fields,
-                "editable": bool(fields),
-                "source": "org" if org_set else "deployment" if deployment else None,
-                # With the deployment's keys, the org's use counts against these limits
-                "metered_by": limits.metering(integration.key) if not org_set and deployment else [],
-                "testable": integration.test is not None,
-                "used_by": sorted(integration.used_by),
-            }
-        )
-    return result
+    by_title = sorted(INTEGRATIONS.values(), key=lambda integration: integration.title.lower())
+    return [_integration_status(db, org_id, integration, saved) for integration in by_title]
+
+
+def _integration_status(db, org_id: int, integration: Integration, saved: dict[str, dict]) -> dict:
+    fields = [_field_status(db, org_id, field, saved.get(field.name, {})) for field in integration.fields]
+    org_set = _org_set(integration, {field["name"] for field in fields if field["set"]})
+    uses_default = not org_set and integration.has_default()
+    return {
+        "key": integration.key,
+        "title": integration.title,
+        "description": integration.description,
+        "docs": integration.docs,
+        "fields": fields,
+        "editable": bool(fields),
+        "source": "org" if org_set else "deployment" if uses_default else None,
+        # With the deployment's keys, the org's use counts against these limits
+        "metered_by": limits.metering(integration.key) if uses_default else [],
+        "testable": integration.test is not None,
+        "used_by": sorted(integration.used_by),
+    }
+
+
+def _field_status(db, org_id: int, field: Field, secret: dict) -> dict:
+    """The field and its saved state. The value of a secret field never goes out."""
+    is_set = bool(secret.get("set"))
+    return {
+        "name": field.name,
+        "label": field.label,
+        "hint": field.hint,
+        "kind": field.kind,
+        "secret": field.secret,
+        "optional": field.optional,
+        "set": is_set,
+        "value": secrets.get_secret(db, org_id, field.name) if is_set and not field.secret else None,
+        "updated_at": secret.get("updated_at"),
+    }
 
 
 # half filled in = not set. using the orgs url with our key would send our key to someone elses server. so its all
@@ -139,9 +142,7 @@ def connected(db, org_id: int, key: str) -> bool:
     integration = INTEGRATIONS.get(key)
     if integration is None:
         return False
-    if org_values(db, org_id, key) is not None:
-        return True
-    return bool(integration.deployment and integration.deployment())
+    return org_values(db, org_id, key) is not None or integration.has_default()
 
 
 def org_values(db, org_id: int, key: str) -> dict[str, str] | None:
@@ -149,7 +150,8 @@ def org_values(db, org_id: int, key: str) -> dict[str, str] | None:
     integration = INTEGRATIONS.get(key)
     if integration is None or not integration.fields:
         return None
-    found = {field.name: v for field in integration.fields if (v := secrets.get_secret(db, org_id, field.name))}
+    values = {field.name: secrets.get_secret(db, org_id, field.name) for field in integration.fields}
+    found = {name: value for name, value in values.items() if value}
     return found if _org_set(integration, set(found)) else None
 
 
@@ -161,45 +163,10 @@ def save(db, org_id: int, key: str, values: object, actor: str | None) -> None:
     integration = INTEGRATIONS.get(key)
     if integration is None or not integration.fields:
         raise IntegrationError("This integration has no keys to set")
-    if not isinstance(values, dict) or not values:
-        raise IntegrationError("fields must be an object of field names and values")
-    names = {field.name for field in integration.fields}
-    unknown = set(values) - names
-    if unknown:
-        raise IntegrationError(f"Unknown fields: {', '.join(sorted(unknown))}")
-    changes = cast(dict[str, Any], values)
-    kinds = {field.name: field.kind for field in integration.fields}
-    https_only = {field.name for field in integration.fields if field.https_only}
-    if any(change is not None for change in changes.values()) and not secrets.configured():
-        raise IntegrationError("SECRETS_KEY is not configured on this server")
+    changes = _checked_changes(integration, values)
+    _ensure_complete(db, org_id, integration, changes)
     for name, value in changes.items():
-        if value is not None and (not isinstance(value, str) or not value.strip()):
-            raise IntegrationError(f"{name} must be a non-empty string")
-        if value is not None and kinds[name] == "json" and not _json_object(value):
-            raise IntegrationError(f"{name} must be a JSON object")
-        if value is not None and kinds[name] == "url":
-            try:
-                net.check_public(str(value))
-            except ValueError as error:
-                raise IntegrationError(str(error)) from error
-            if name in https_only and urlsplit(str(value)).scheme != "https":
-                raise IntegrationError("Use an https URL: the key would be sent in clear text")
-    saved = {secret["name"] for secret in secrets.list_secrets(db, org_id) if secret["set"]} & names
-    # work out how it would look AFTER saving and check that, before we write anything.
-    after = (saved | {field_name for field_name, change in changes.items() if change is not None}) - {
-        field_name for field_name, change in changes.items() if change is None
-    }
-    if after and not _org_set(integration, after):
-        missing = [field.label for field in integration.fields if not field.optional and field.name not in after]
-        raise IntegrationError(f"Also set: {', '.join(missing)}")
-    for name, value in changes.items():
-        if value is None:
-            secrets.delete_secret(db, org_id, name)
-        else:
-            try:
-                secrets.set_secret(db, org_id, name, value, actor)
-            except secrets.SecretsError as error:
-                raise IntegrationError(str(error)) from error
+        _write(db, org_id, name, value, actor)
     if integration.on_save is not None:
         try:
             integration.on_save(db, org_id)
@@ -207,9 +174,63 @@ def save(db, org_id: int, key: str, values: object, actor: str | None) -> None:
             logger.exception("on_save failed integration=%s org=%s", key, org_id)
 
 
-def _json_object(value: object) -> bool:
+def _checked_changes(integration: Integration, values: object) -> dict[str, str | None]:
+    """values as field name to new value, or an IntegrationError that names the first problem."""
+    if not isinstance(values, dict) or not values:
+        raise IntegrationError("fields must be an object of field names and values")
+    fields = {field.name: field for field in integration.fields}
+    unknown = set(values) - set(fields)
+    if unknown:
+        raise IntegrationError(f"Unknown fields: {', '.join(sorted(unknown))}")
+    changes = cast(dict[str, Any], values)
+    if any(value is not None for value in changes.values()) and not secrets.configured():
+        raise IntegrationError("SECRETS_KEY is not configured on this server")
+    for name, value in changes.items():
+        if value is not None:
+            _validate_value(fields[name], value)
+    return changes
+
+
+def _validate_value(field: Field, value: object) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise IntegrationError(f"{field.name} must be a non-empty string")
+    if field.kind == "json" and not _is_json_object(value):
+        raise IntegrationError(f"{field.name} must be a JSON object")
+    if field.kind == "url":
+        try:
+            net.check_public(value)
+        except ValueError as error:
+            raise IntegrationError(str(error)) from error
+        if field.https_only and urlsplit(value).scheme != "https":
+            raise IntegrationError("Use an https URL: the key would be sent in clear text")
+
+
+def _ensure_complete(db, org_id: int, integration: Integration, changes: dict[str, str | None]) -> None:
+    """Refuse a change that would leave the integration half set."""
+    names = {field.name for field in integration.fields}
+    saved = {secret["name"] for secret in secrets.list_secrets(db, org_id) if secret["set"]} & names
+    # work out how it would look AFTER saving and check that, before we write anything.
+    set_now = {name for name, value in changes.items() if value is not None}
+    cleared = set(changes) - set_now
+    after = (saved | set_now) - cleared
+    if after and not _org_set(integration, after):
+        missing = [field.label for field in integration.fields if not field.optional and field.name not in after]
+        raise IntegrationError(f"Also set: {', '.join(missing)}")
+
+
+def _write(db, org_id: int, name: str, value: str | None, actor: str | None) -> None:
+    if value is None:
+        secrets.delete_secret(db, org_id, name)
+        return
     try:
-        return isinstance(value, str) and isinstance(json.loads(value), dict)
+        secrets.set_secret(db, org_id, name, value, actor)
+    except secrets.SecretsError as error:
+        raise IntegrationError(str(error)) from error
+
+
+def _is_json_object(value: str) -> bool:
+    try:
+        return isinstance(json.loads(value), dict)
     except ValueError:
         return False
 

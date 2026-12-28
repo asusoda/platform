@@ -22,6 +22,7 @@ import sys
 import threading
 import traceback
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -32,12 +33,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from core.db import Base, session
 from core.jobs import current_job, job
 from core.log import get_logger
+from core.time import iso
 
 logger = get_logger("error_log")
 
 SOURCES = ("api", "bot", "worker", "mcp", "browser")
 MAX_MESSAGE = 1000
 MAX_STACK = 20_000
+RETENTION_DAYS = int(os.environ.get("ERROR_RETENTION_DAYS", "90"))
 REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
 # The org and route of the current API request, set by core/http/request_log.py
@@ -83,16 +86,12 @@ class ErrorGroup(Base):
             "route": self.route,
             "stack": self.stack if stack else None,
             "count": self.count,
-            "first_seen": _iso(self.first_seen),
-            "last_seen": _iso(self.last_seen),
-            "resolved_at": _iso(self.resolved_at),
+            "first_seen": iso(self.first_seen),
+            "last_seen": iso(self.last_seen),
+            "resolved_at": iso(self.resolved_at),
             "resolved_by": self.resolved_by,
             "context": self.context or {},
         }
-
-
-def _iso(value: object) -> str | None:
-    return value.isoformat() if isinstance(value, datetime) else None
 
 
 def on_new_group(handler: Callable[[dict], None]) -> None:
@@ -106,19 +105,19 @@ def set_org_resolver(resolver: Callable[[str | None], str | None]) -> None:
     _org_resolver[:] = [resolver]
 
 
-def _fingerprint(*parts: str | None) -> str:
-    return hashlib.sha256("\x1f".join(part or "" for part in parts).encode()).hexdigest()
+def _repo_path(filename: str) -> str:
+    return os.path.relpath(filename, REPO_ROOT)
 
 
 # a stack trace often ends deep inside some library. "KeyError in requests/models.py" helps nobody. so take the last
 # line that is OUR code, thats where i would start to look.
 def _repo_frame(frames: list[traceback.FrameSummary]) -> str | None:
     """file:function of the innermost frame in this repo, outside .venv, else of the innermost frame."""
-    inside = [f for f in frames if f.filename.startswith(REPO_ROOT) and "/.venv/" not in f.filename]
-    frame = (inside or frames or [None])[-1]
-    if frame is None:
+    if not frames:
         return None
-    return f"{os.path.relpath(frame.filename, REPO_ROOT)}:{frame.name}"
+    ours = [entry for entry in frames if entry.filename.startswith(REPO_ROOT) and "/.venv/" not in entry.filename]
+    frame = (ours or frames)[-1]
+    return f"{_repo_path(frame.filename)}:{frame.name}"
 
 
 def _context(extra: dict | None) -> dict:
@@ -139,65 +138,88 @@ def _context(extra: dict | None) -> dict:
     }
 
 
-def capture(
-    *,
-    source: str,
-    kind: str,
-    message: str,
-    location: str | None = None,
-    stack: str | None = None,
-    org: str | None = None,
-    route: str | None = None,
-    group_key: str | None = None,
-    context: dict | None = None,
-) -> dict | None:
-    """Add one error to its group and return the group, or None when the write fails. Never raises.
+@dataclass(frozen=True)
+class CapturedError:
+    """One error as the process saw it, before it joins its group."""
 
-    group_key replaces the message in the fingerprint, so messages with ids in them still group together.
-    """
+    source: str
+    kind: str
+    message: str
+    location: str | None = None
+    stack: str | None = None
+    org: str | None = None
+    route: str | None = None
+    # Replaces the message in the fingerprint, so messages with ids in them still group together
+    group_key: str | None = None
+    context: dict | None = None
+
+    def fingerprint(self) -> str:
+        key = self.message if self.group_key is None else self.group_key
+        parts = (self.source, self.org, self.kind, self.location, key)
+        return hashlib.sha256("\x1f".join(part or "" for part in parts).encode()).hexdigest()
+
+
+def capture(error: CapturedError) -> dict | None:
+    """Add one error to its group and return the group, or None when the write fails. Never raises."""
     # saving an error can fail, which logs an error, which wants to be saved... the guard breaks that circle. its
     # per thread, so it only blocks itself.
     if getattr(_guard, "active", False):
         return None
     _guard.active = True
     try:
-        source = source if source in SOURCES else "api"
-        if org and _org_resolver:
-            org = _org_resolver[0](org)
-        fingerprint = _fingerprint(source, org, kind, location, group_key if group_key is not None else message)
-        now = datetime.now(UTC)
-        with session() as db:
-            group = db.query(ErrorGroup).filter(ErrorGroup.fingerprint == fingerprint).first()
-            # two reasons to tell someone: never seen before, or we said it was fixed and its back. everything else
-            # is just +1.
-            fresh = group is None or group.resolved_at is not None
-            if group is None:
-                group = ErrorGroup(fingerprint=fingerprint, source=source, org=org, kind=kind[:200], count=0)
-                group.first_seen = now
-                db.add(group)
-            group.count = cast(int, group.count or 0) + 1
-            group.message = message[:MAX_MESSAGE]
-            group.location = location[:255] if location else None
-            group.route = route[:255] if route else None
-            group.stack = stack[-MAX_STACK:] if stack else None
-            group.last_seen = now
-            group.resolved_at = None
-            group.resolved_by = None
-            group.context = _context(context)
-            db.flush()
-            result = group.to_dict()
-        if fresh:
-            for handler in list(_new_group_handlers):
-                try:
-                    handler(result)
-                except Exception:
-                    logger.warning("error_log handler failed handler=%s", getattr(handler, "__name__", handler))
-        return result
+        group, is_new = _add_to_group(_with_known_origin(error))
+        if is_new:
+            _tell_handlers(group)
+        return group
     except Exception:
-        logger.warning("error_log write failed kind=%s", kind)
+        logger.warning("error_log write failed kind=%s", error.kind)
         return None
     finally:
         _guard.active = False
+
+
+def _with_known_origin(error: CapturedError) -> CapturedError:
+    """The error with a source from SOURCES and the org as its prefix."""
+    source = error.source if error.source in SOURCES else "api"
+    org = _org_resolver[0](error.org) if error.org and _org_resolver else error.org
+    return replace(error, source=source, org=org)
+
+
+def _add_to_group(error: CapturedError) -> tuple[dict, bool]:
+    """Count the error in its group, and make the group when it is the first. Returns the group and whether someone
+    should hear about it."""
+    fingerprint = error.fingerprint()
+    now = datetime.now(UTC)
+    with session() as db:
+        group = db.query(ErrorGroup).filter(ErrorGroup.fingerprint == fingerprint).first()
+        # two reasons to tell someone: never seen before, or we said it was fixed and its back. everything else
+        # is just +1.
+        is_new = group is None or group.resolved_at is not None
+        if group is None:
+            group = ErrorGroup(
+                fingerprint=fingerprint, source=error.source, org=error.org, kind=error.kind[:200], count=0
+            )
+            group.first_seen = now
+            db.add(group)
+        group.count = (group.count or 0) + 1
+        group.message = error.message[:MAX_MESSAGE]
+        group.location = error.location[:255] if error.location else None
+        group.route = error.route[:255] if error.route else None
+        group.stack = error.stack[-MAX_STACK:] if error.stack else None
+        group.last_seen = now
+        group.resolved_at = None
+        group.resolved_by = None
+        group.context = _context(error.context)
+        db.flush()
+        return group.to_dict(), is_new
+
+
+def _tell_handlers(group: dict) -> None:
+    for handler in list(_new_group_handlers):
+        try:
+            handler(group)
+        except Exception:
+            logger.warning("error_log handler failed handler=%s", getattr(handler, "__name__", handler))
 
 
 class ErrorLogHandler(logging.Handler):
@@ -211,41 +233,42 @@ class ErrorLogHandler(logging.Handler):
         if record.name == logger.name:
             return
         try:
-            message = record.getMessage()
-            # logger.error inside an except block has no exc_info; the exception being handled is still known
-            exc_info = record.exc_info if record.exc_info and record.exc_info[1] is not None else sys.exc_info()
-            if exc_info[1] is not None:
-                error = exc_info[1]
-                frames = traceback.extract_tb(exc_info[2])
-                kind = type(error).__name__
-                location = _repo_frame(frames)
-                stack = "".join(traceback.format_exception(*exc_info))
-                text = f"{message}: {error}" if message else str(error)
-                group_key = None if location else text
-            else:
-                kind = record.name
-                location = f"{os.path.relpath(record.pathname, REPO_ROOT)}:{record.funcName}"
-                stack = None
-                text = message
-                # record.msg is the template before the values go in: "user %s not found". so user 5 and user 9 land
-                # in the same group.
-                group_key = str(record.msg)
-            capture(
-                source=self.source,
-                kind=kind,
-                message=text,
-                location=location,
-                stack=stack,
-                org=current_org.get(),
-                route=current_route.get(),
-                group_key=group_key,
-                context={
-                    "logger": record.name,
-                    "line": f"{os.path.relpath(record.pathname, REPO_ROOT)}:{record.lineno}",
-                },
-            )
+            capture(self._to_error(record))
         except Exception:
             self.handleError(record)
+
+    def _to_error(self, record: logging.LogRecord) -> CapturedError:
+        """The log line as an error. When an exception is behind it, the exception says what and where."""
+        message = record.getMessage()
+        origin: dict[str, Any] = {
+            "source": self.source,
+            "org": current_org.get(),
+            "route": current_route.get(),
+            "context": {"logger": record.name, "line": f"{_repo_path(record.pathname)}:{record.lineno}"},
+        }
+        # logger.error inside an except block has no exc_info; the exception being handled is still known
+        exc_info = record.exc_info if record.exc_info and record.exc_info[1] is not None else sys.exc_info()
+        error = exc_info[1]
+        if error is None:
+            return CapturedError(
+                kind=record.name,
+                message=message,
+                location=f"{_repo_path(record.pathname)}:{record.funcName}",
+                # record.msg is the template before the values go in: "user %s not found". so user 5 and user 9 land
+                # in the same group.
+                group_key=str(record.msg),
+                **origin,
+            )
+        location = _repo_frame(traceback.extract_tb(exc_info[2]))
+        text = f"{message}: {error}" if message else str(error)
+        return CapturedError(
+            kind=type(error).__name__,
+            message=text,
+            location=location,
+            stack="".join(traceback.format_exception(*exc_info)),
+            group_key=None if location else text,
+            **origin,
+        )
 
 
 def install(source: str) -> None:
@@ -299,9 +322,6 @@ def delete_groups(db, ids: list[int], *, org: str | None = None) -> int:
     deleted = query.delete(synchronize_session=False)
     db.commit()
     return deleted
-
-
-RETENTION_DAYS = int(os.environ.get("ERROR_RETENTION_DAYS", "90"))
 
 
 @job("error_log.prune", cron="40 3 * * *", audit=False)

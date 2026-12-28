@@ -156,8 +156,7 @@ def test_crawls_are_logged(app, monkeypatch):
     from modules.knowledge.models import KnowledgeSource
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="ais").scalar()
         key = "logged-" + uuid.uuid4().hex[:8]
         source = KnowledgeSource(
@@ -175,5 +174,3 @@ def test_crawls_are_logged(app, monkeypatch):
         assert logged[0]["kind"] == "crawl" and logged[0]["error"] == "robots.txt disallows this page"
         db.delete(source)
         db.commit()
-    finally:
-        db.close()

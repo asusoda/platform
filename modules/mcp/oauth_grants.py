@@ -178,7 +178,7 @@ def _still_officer(db, token: MachineToken) -> bool | None:
 def client_of_token(db, token_id: int) -> str | None:
     """The OAuth client id of a machine token, or None for a token that an officer made."""
     grant = db.query(OAuthGrant).filter_by(machine_token_id=token_id).first()
-    return str(grant.client_id) if grant is not None else None
+    return grant.client_id if grant is not None else None
 
 
 def revoke(db, token_id: int) -> None:

@@ -12,7 +12,7 @@ A job polls the health path and marks the deployment healthy or failed.
 
 import datetime
 import json
-from typing import Any, Literal, NoReturn, cast
+from typing import Any, Literal, NoReturn
 
 from core import events, hosting, secrets
 from core.log import get_logger
@@ -35,7 +35,7 @@ FIRST_DEPLOY_RUNS = "The first deploy of this app still runs. Wait for it to fin
 def announce(app: App, deployment: AppDeployment) -> None:
     """Send the app.deployed event for a deployment that ended."""
     healthy = deployment.status == "healthy"
-    fields = [("Tag", str(deployment.tag)), ("By", str(deployment.actor or "-"))]
+    fields = [("Tag", deployment.tag), ("By", str(deployment.actor or "-"))]
     if not healthy:
         fields.append(("Error", str(deployment.error or "-")))
     message = events.Message(
@@ -43,7 +43,7 @@ def announce(app: App, deployment: AppDeployment) -> None:
         fields=tuple(fields),
         color=events.GREEN if healthy else events.RED,
     )
-    events.emit(cast(int, app.organization_id), "app.deployed", message)
+    events.emit(app.organization_id, "app.deployed", message)
 
 
 # the manifest never has secret values in it, only the NAME of the secret. the real value goes in right here, at the
@@ -196,14 +196,14 @@ def deploy(
     elif ref is not None and manifest is None:
         raise AppError("ref applies only to apps registered with a repo")
     manifest = manifest if manifest is not None else base.manifest_of(app)
-    manifests.validated(manifest, str(app.provider))
+    manifests.validated(manifest, app.provider)
     if app.provider == base.SERVER and org_id is not None:
         service.check_server(db, org_id, name, manifest, new=False)
     pod_id = str(app.pod_id) if app.pod_id else None
     # does all the same work and stops right before sending. so what you see is exactly what would go out.
     if dry_run:
         try:
-            preview_client = base.client_for(db, org_id, str(app.provider))
+            preview_client = base.client_for(db, org_id, app.provider)
         except AppError:
             preview_client = None
         call = _Call(db, org_id, org_prefix, app, manifest, tag, redact=True)
@@ -215,7 +215,7 @@ def deploy(
             "request": {"method": method, "path": path, "body": body},
         }
 
-    client = base.client_for(db, org_id, str(app.provider))
+    client = base.client_for(db, org_id, app.provider)
     call = _Call(db, org_id, org_prefix, app, manifest, tag, redact=False)
     if not app.pod_id:
         # Checks the create call before the claim, so a manifest the provider cannot place records no deploy

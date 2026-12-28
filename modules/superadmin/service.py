@@ -65,7 +65,7 @@ def delete_organization(db, org_id: int) -> str:
     apps = db.query(App.id).filter(App.organization_id == org_id, App.pod_id.is_not(None)).first()
     if pods is not None or apps is not None:
         raise ServiceError(ORG_HAS_PODS, 409)
-    name = str(org.name)
+    name = org.name
     tables = Base.metadata.sorted_tables
     owned: dict[str, Any] = {}
     for table in tables:

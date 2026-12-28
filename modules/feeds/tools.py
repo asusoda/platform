@@ -14,7 +14,7 @@ ONLY_KEY = {"type": "object", "properties": {"key": KEY}, "required": ["key"], "
     scope="feeds:manage",
 )
 def feeds_list(db, org, caller):
-    return {"feeds": service.list_feeds(db, int(org.id))}
+    return {"feeds": service.list_feeds(db, org.id)}
 
 
 @tool(
@@ -24,7 +24,7 @@ def feeds_list(db, org, caller):
     scope="feeds:manage",
 )
 def feeds_presets(db, org, caller):
-    return {"presets": service.presets(db, int(org.id))}
+    return {"presets": service.presets(db, org.id)}
 
 
 @tool(
@@ -34,7 +34,7 @@ def feeds_presets(db, org, caller):
     input_schema=ONLY_KEY,
 )
 def feeds_history(db, org, caller, key: str):
-    return service.history(db, int(org.id), key)
+    return service.history(db, org.id, key)
 
 
 @tool(
@@ -60,7 +60,7 @@ def feeds_history(db, org, caller, key: str):
     },
 )
 def feeds_save(db, org, caller, key: str, **body):
-    feed, created = service.put_feed(db, int(org.id), key, body, caller.actor)
+    feed, created = service.put_feed(db, org.id, key, body, caller.actor)
     return {"feed": feed, "created": created}
 
 
@@ -71,7 +71,7 @@ def feeds_save(db, org, caller, key: str, **body):
     input_schema=ONLY_KEY,
 )
 def feeds_delete(db, org, caller, key: str):
-    service.delete_feed(db, int(org.id), key)
+    service.delete_feed(db, org.id, key)
     return {"deleted": key}
 
 
@@ -87,4 +87,4 @@ def feeds_delete(db, org, caller, key: str):
     },
 )
 def feeds_run(db, org, caller, key: str, post_existing: bool = False):
-    return service.run_now(db, int(org.id), key, post_existing=post_existing)
+    return service.run_now(db, org.id, key, post_existing=post_existing)

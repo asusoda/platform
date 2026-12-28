@@ -103,7 +103,7 @@ def game_org(
     orgs = [
         org
         for org in query.order_by(Organization.id).all()
-        if (allowed is None or str(org.guild_id) in allowed) and organizations.module_enabled(org, "bot.games")
+        if (allowed is None or org.guild_id in allowed) and organizations.module_enabled(org, "bot.games")
     ]
     if len(orgs) == 1:
         return orgs[0]

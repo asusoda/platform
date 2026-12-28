@@ -29,8 +29,7 @@ def _soda_members(client, officer_headers):
     from core.db import db_connect
     from modules.members.models import User, UserOrganizationMembership
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         rows = (
             db.query(User)
             .join(UserOrganizationMembership, UserOrganizationMembership.user_id == User.id)
@@ -38,8 +37,6 @@ def _soda_members(client, officer_headers):
             .all()
         )
         return {u.discord_id: {"name": u.name, "username": u.username} for u in rows}
-    finally:
-        db.close()
 
 
 def test_dry_run_counts_and_changes_nothing(client, officer_headers, server):

@@ -63,7 +63,7 @@ def member_sessions(db, org_id: int, discord_id: str, now=None) -> list[dict]:
     """Upcoming sessions on the pods this member may connect to, running or not, soonest first."""
     now = now or utcnow()
     pods = {
-        str(row.pod_id): row
+        row.pod_id: row
         for row in db.query(ComputePod).filter_by(organization_id=org_id)
         if base.may_connect(row, discord_id)
     }
@@ -84,7 +84,7 @@ def member_sessions(db, org_id: int, discord_id: str, now=None) -> list[dict]:
     return [
         {
             "pod_id": row.pod_id,
-            "pod_name": pods[str(row.pod_id)].name,
+            "pod_name": pods[row.pod_id].name,
             "title": row.title,
             "start_at": _iso(row.start_at),
             "stop_at": _iso(row.stop_at),
@@ -167,7 +167,7 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
     )
     pods: dict[tuple[int, str], list[ComputeSession]] = {}
     for row in due:
-        pods.setdefault((int(row.organization_id), str(row.pod_id)), []).append(row)
+        pods.setdefault((row.organization_id, row.pod_id), []).append(row)
     clients: dict[tuple[int, str], hosting.HostingClient] = {}
     result = {"started": [], "stopped": [], "failed": []}
     # look at all sessions of one pod together. two workshops can overlap, and the end of the first one shouldnt
@@ -181,7 +181,7 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
                 for r in rows:
                     r.finished = True
                 continue
-            provider = str(pod.provider)
+            provider = pod.provider
             if (org_id, provider) not in clients:
                 clients[(org_id, provider)] = client_for(db, org_id, provider)
             client = clients[(org_id, provider)]
@@ -189,13 +189,13 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
                 if base.pod_status(base.call(client.get_pod, pod_id), provider) != "RUNNING":
                     base.call(client.start_pod, pod_id)
                     result["started"].append(pod_id)
-                    base.announce(org_id, str(pod.name), pod_id, "start", "the session schedule")
+                    base.announce(org_id, pod.name, pod_id, "start", "the session schedule")
                 for r in active:
                     r.started = True
             if ended and not active and any(session.started for session in ended):
                 base.call(client.stop_pod, pod_id)
                 result["stopped"].append(pod_id)
-                base.announce(org_id, str(pod.name), pod_id, "stop", "the session schedule")
+                base.announce(org_id, pod.name, pod_id, "stop", "the session schedule")
             for r in ended:
                 r.finished = True
         # nothing gets marked as done here, so the next run just tries again.

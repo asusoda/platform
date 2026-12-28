@@ -10,11 +10,8 @@ def check_deployments() -> None:
     """Queue one deployment check for each org with a deploying app, and one for the shared apps."""
     from hosting import deploys
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         orgs = deploys.deploying_orgs(db)
-    finally:
-        db.close()
     for org_id in orgs:
         try:
             defer("hosting.check_org_deployments", org_id=org_id)
@@ -27,10 +24,7 @@ def check_org_deployments(org_id: int | None) -> None:
     """Mark the org's deploying apps healthy or failed from their health path. None checks the shared apps."""
     from hosting import deploys
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         result = deploys.check_deployments(db, org_id=org_id)
         if result["healthy"] or result["failed"]:
             deploys.logger.info("deployments checked org=%s %s", org_id, result)
-    finally:
-        db.close()

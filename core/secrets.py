@@ -70,7 +70,13 @@ def declare_prefix(prefix: str, description: str) -> None:
 def _allowed(name: str) -> bool:
     if name in KNOWN:
         return True
-    return any(name.startswith(prefix) and len(name) > len(prefix) and len(name) <= 100 for prefix in PREFIXES)
+    prefix = _prefix_of(name)
+    return prefix is not None and len(prefix) < len(name) <= 100
+
+
+def _prefix_of(name: str) -> str | None:
+    """The declared prefix that name starts with, or None."""
+    return next((prefix for prefix in PREFIXES if name.startswith(prefix)), None)
 
 
 # a list of keys, thats how you change the key without downtime. MultiFernet encrypts with the first one and tries
@@ -103,16 +109,21 @@ def decrypt(ciphertext: str) -> str | None:
         return None
 
 
+def _encrypt_value(value: object) -> str:
+    """The ciphertext of a value someone typed. Raises SecretsError when it is empty or SECRETS_KEY is missing."""
+    if not isinstance(value, str) or not value.strip():
+        raise SecretsError("Value must be a non-empty string")
+    ciphertext = encrypt(value.strip())
+    if ciphertext is None:
+        raise SecretsError("SECRETS_KEY is not configured on this server")
+    return ciphertext
+
+
 def set_secret(db, org_id: int, name: str, value: object, updated_by: str | None = None) -> None:
     """Encrypt and store a secret. Commits."""
     if not _allowed(name):
         raise SecretsError(f"Unknown secret: {name}")
-    if not isinstance(value, str) or not value.strip():
-        raise SecretsError("Value must be a non-empty string")
-    fernet = _fernet()
-    if fernet is None:
-        raise SecretsError("SECRETS_KEY is not configured on this server")
-    ciphertext = fernet.encrypt(value.strip().encode()).decode()
+    ciphertext = _encrypt_value(value)
     row = db.query(OrgSecret).filter_by(organization_id=org_id, name=name).first()
     if row is None:
         row = OrgSecret(organization_id=org_id, name=name)
@@ -133,7 +144,7 @@ def get_secret(db, org_id: int, name: str) -> str | None:
         logger.warning("org secret id=%s of org %s is set but SECRETS_KEY is missing", row.id, org_id)
         return None
     try:
-        return fernet.decrypt(str(row.ciphertext).encode()).decode()
+        return fernet.decrypt(row.ciphertext.encode()).decode()
     except InvalidToken:
         logger.error("org secret id=%s of org %s cannot be decrypted with SECRETS_KEY", row.id, org_id)
         return None
@@ -148,7 +159,7 @@ def org_values(db, org_id: int) -> list[str]:
     values = []
     for row in db.query(OrgSecret).filter_by(organization_id=org_id).all():
         try:
-            values.append(fernet.decrypt(str(row.ciphertext).encode()).decode())
+            values.append(fernet.decrypt(row.ciphertext.encode()).decode())
         except InvalidToken:
             continue
     return values
@@ -169,7 +180,7 @@ def list_secrets(db, org_id: int) -> list[dict]:
     rows = {row.name: row for row in db.query(OrgSecret).filter_by(organization_id=org_id).all()}
     named = dict(KNOWN)
     for name in rows:
-        prefix = next((p for p in PREFIXES if name.startswith(p)), None)
+        prefix = _prefix_of(name)
         if name not in named and prefix is not None:
             named[name] = PREFIXES[prefix]
     return [
@@ -186,23 +197,21 @@ def list_secrets(db, org_id: int) -> list[dict]:
 
 def set_deployment_secret(db, name: str, value: object, updated_by: str | None = None) -> None:
     """Encrypt and store a secret of the deployment. Commits."""
-    if not isinstance(value, str) or not value.strip():
-        raise SecretsError("Value must be a non-empty string")
-    ciphertext = encrypt(value.strip())
-    if ciphertext is None:
-        raise SecretsError("SECRETS_KEY is not configured on this server")
+    ciphertext = _encrypt_value(value)
     row = db.get(DeploymentSecret, name)
     if row is None:
         row = DeploymentSecret(name=name)
         db.add(row)
-    row.ciphertext, row.updated_at, row.updated_by = ciphertext, datetime.now(UTC), updated_by
+    row.ciphertext = ciphertext
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = updated_by
     db.commit()
 
 
 def get_deployment_secret(db, name: str) -> str | None:
     """The decrypted value of a deployment secret, or None when it is unset or cannot be decrypted."""
     row = db.get(DeploymentSecret, name)
-    return decrypt(str(row.ciphertext)) if row is not None else None
+    return decrypt(row.ciphertext) if row is not None else None
 
 
 def delete_deployment_secret(db, name: str) -> bool:

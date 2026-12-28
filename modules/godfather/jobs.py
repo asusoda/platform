@@ -9,8 +9,5 @@ def schedule() -> None:
     """Start pods before their sessions and stop them after."""
     from modules.godfather import schedule as sessions
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         sessions.run(db)
-    finally:
-        db.close()

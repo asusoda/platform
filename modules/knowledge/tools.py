@@ -34,12 +34,12 @@ def knowledge_search(
 ):
     return search.search(
         db,
-        int(org.id),
+        org.id,
         query,
         category=category,
         top_k=top_k,
         window=window,
-        embedder=embedder.for_org(db, int(org.id)),
+        embedder=embedder.for_org(db, org.id),
     )
 
 
@@ -58,7 +58,7 @@ NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
     },
 )
 def knowledge_sources(db, org, caller, category: str | None = None):
-    return {"sources": service.list_sources(db, int(org.id), category)}
+    return {"sources": service.list_sources(db, org.id, category)}
 
 
 @tool(
@@ -76,7 +76,7 @@ def knowledge_sources(db, org, caller, category: str | None = None):
     },
 )
 def knowledge_read_source(db, org, caller, key: str, offset: int | None = None):
-    page = service.read_source(db, int(org.id), key, offset=offset)
+    page = service.read_source(db, org.id, key, offset=offset)
     return {
         "source": page["source"],
         "text": "\n".join(passage["text"] for passage in page["passages"]),
@@ -111,7 +111,7 @@ def knowledge_add_document(
 ):
     upload = documents.Upload(name, content.encode())
     form = {"folder": folder, "category": category, "public": public}
-    return documents.upload(db, int(org.id), str(org.prefix), [upload], form, embedder.for_org(db, int(org.id)))
+    return documents.upload(db, org.id, org.prefix, [upload], form, embedder.for_org(db, org.id))
 
 
 @tool(
@@ -121,7 +121,7 @@ def knowledge_add_document(
     input_schema={"type": "object", "properties": {"key": KEY}, "required": ["key"], "additionalProperties": False},
 )
 def knowledge_delete_source(db, org, caller, key: str):
-    service.delete_source(db, int(org.id), key)
+    service.delete_source(db, org.id, key)
     return {"deleted": key}
 
 
@@ -145,7 +145,7 @@ def knowledge_delete_source(db, org, caller, key: str):
     },
 )
 def knowledge_set_crawl(db, org, caller, key: str, **data):
-    return crawl.schedule(db, int(org.id), str(org.prefix), key, data)
+    return crawl.schedule(db, org.id, org.prefix, key, data)
 
 
 @tool(
@@ -160,7 +160,7 @@ def knowledge_set_crawl(db, org, caller, key: str, **data):
     },
 )
 def knowledge_crawl_now(db, org, caller, key: str, force: bool = False):
-    crawl.queue(db, int(org.id), str(org.prefix), key, force=force)
+    crawl.queue(db, org.id, org.prefix, key, force=force)
     return {"queued": key}
 
 
@@ -170,7 +170,7 @@ def knowledge_crawl_now(db, org, caller, key: str, force: bool = False):
     scope="knowledge:read",
 )
 def knowledge_submodules(db, org, caller):
-    return {"submodules": shared.list_submodules(db, int(org.id))}
+    return {"submodules": shared.list_submodules(db, org.id)}
 
 
 @tool(
@@ -193,7 +193,7 @@ def knowledge_sync_submodule(db, org, caller, name: str):
 
 @tool("knowledge.settings", description="The org's chunking and search settings.", scope="knowledge:read")
 def knowledge_settings(db, org, caller):
-    return {"settings": settings.for_org(db, int(org.id)), "defaults": settings.defaults()}
+    return {"settings": settings.for_org(db, org.id), "defaults": settings.defaults()}
 
 
 @tool(
@@ -208,7 +208,7 @@ def knowledge_settings(db, org, caller):
     },
 )
 def knowledge_update_settings(db, org, caller, **arguments):
-    return {"settings": settings.update(db, int(org.id), arguments["settings"])}
+    return {"settings": settings.update(db, org.id, arguments["settings"])}
 
 
 @tool(
@@ -218,7 +218,7 @@ def knowledge_update_settings(db, org, caller, **arguments):
     input_schema=NO_ARGS,
 )
 def knowledge_reindex(db, org, caller):
-    crawl.queue_job(db, int(org.id), "knowledge.reindex", org_id=int(org.id))
+    crawl.queue_job(db, org.id, "knowledge.reindex", org_id=org.id)
     return {"queued": True}
 
 
@@ -229,7 +229,7 @@ def knowledge_reindex(db, org, caller):
     input_schema=NO_ARGS,
 )
 def knowledge_embeddings(db, org, caller):
-    return reembed.status(db, int(org.id), embedder.for_org(db, int(org.id)))
+    return reembed.status(db, org.id, embedder.for_org(db, org.id))
 
 
 @tool(
@@ -239,7 +239,7 @@ def knowledge_embeddings(db, org, caller):
     input_schema=NO_ARGS,
 )
 def knowledge_reembed(db, org, caller):
-    return reembed.queue(db, int(org.id))
+    return reembed.queue(db, org.id)
 
 
 @tool(
@@ -253,7 +253,7 @@ def knowledge_reembed(db, org, caller):
     },
 )
 def knowledge_runs(db, org, caller, limit: int = 50, failed: bool = False):
-    return {"runs": runs.recent(db, int(org.id), limit, failed_only=failed)}
+    return {"runs": runs.recent(db, org.id, limit, failed_only=failed)}
 
 
 # the description is built from the catalog. add a live source over there and it shows up here too, nobody has to
@@ -283,7 +283,7 @@ _LIST = "\n".join(
     },
 )
 def submodules_query(db, org, caller, submodule: str, source: str, params: dict | None = None):
-    return shared.query(db, int(org.id), str(org.prefix), submodule, source, params or {})
+    return shared.query(db, org.id, org.prefix, submodule, source, params or {})
 
 
 _SOURCE_HELP = " ".join(f"{key}: {query.description}" for key, (_, query) in find.SOURCES.items())
@@ -320,7 +320,7 @@ _SOURCE_HELP = " ".join(f"{key}: {query.description}" for key, (_, query) in fin
     },
 )
 def search_anything(db, org, caller, query: str, source: str | None = None):
-    return find.find(db, int(org.id), str(org.prefix), query, source)
+    return find.find(db, org.id, org.prefix, query, source)
 
 
 NAME = {
@@ -338,7 +338,7 @@ NAME = {
     scope="submodules:read",
 )
 def submodules_list(db, org, caller):
-    return {"submodules": shared.list_submodules(db, int(org.id))}
+    return {"submodules": shared.list_submodules(db, org.id)}
 
 
 @_tool(

@@ -35,11 +35,8 @@ def get_leaderboard(db, org):
 @public_blueprint.route("/leaderboard", methods=["GET"])
 def get_global_leaderboard():
     """The leaderboard of all orgs combined."""
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return leaderboards.global_leaderboard(db)
-    finally:
-        db.close()
 
 
 @public_route(public_blueprint, "/users", ["GET"])

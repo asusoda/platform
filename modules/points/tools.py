@@ -24,7 +24,7 @@ ENTRY_IDS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxI
     },
 )
 def points_entries(db, org, caller, event: str | None = None, limit: int = 200):
-    return {"entries": service.entries(db, int(org.id), event, limit)}
+    return {"entries": service.entries(db, org.id, event, limit)}
 
 
 @tool(
@@ -40,7 +40,7 @@ def points_entries(db, org, caller, event: str | None = None, limit: int = 200):
     },
 )
 def points_history(db, org, caller, member: str):
-    return service.member_history(db, int(org.id), member)
+    return service.member_history(db, org.id, member)
 
 
 @tool(
@@ -63,11 +63,11 @@ def points_history(db, org, caller, member: str):
     },
 )
 def points_award(db, org, caller, members: list[str], points: float, event: str | None = None):
-    return {"entries": service.award(db, int(org.id), list(dict.fromkeys(members)), points, event, caller.actor)}
+    return {"entries": service.award(db, org.id, list(dict.fromkeys(members)), points, event, caller.actor)}
 
 
 def _delete_preview(db, org, caller, ids: list[int] | None = None, event: str | None = None):
-    return service.delete_preview(db, int(org.id), ids, event)
+    return service.delete_preview(db, org.id, ids, event)
 
 
 @tool(
@@ -84,7 +84,7 @@ def _delete_preview(db, org, caller, ids: list[int] | None = None, event: str | 
     },
 )
 def points_delete(db, org, caller, ids: list[int] | None = None, event: str | None = None):
-    return service.delete_entries(db, int(org.id), ids, event)
+    return service.delete_entries(db, org.id, ids, event)
 
 
 @tool(
@@ -102,4 +102,4 @@ def points_delete(db, org, caller, ids: list[int] | None = None, event: str | No
     },
 )
 def points_imports(db, org, caller, limit: int = 10):
-    return {"imports": csv_import.runs(db, int(org.id), limit)}
+    return {"imports": csv_import.runs(db, org.id, limit)}

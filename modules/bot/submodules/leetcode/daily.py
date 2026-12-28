@@ -125,7 +125,7 @@ def targets(db) -> list[Target]:
                 channel,
                 _int(settings.get("role_ping"), f"org {org.id} leetcode role_ping"),
                 _time(settings.get("daily_time") or "09:00", f"org {org.id} leetcode daily_time"),
-                str(org.guild_id),
+                org.guild_id,
             )
         )
     return found
@@ -271,8 +271,8 @@ def verify(
     posts = [daily for daily in db.query(LeetCodeDaily).filter_by(post_date=today) if daily.message_id is not None]
     if not posts:
         return {"checked": 0, "verified": 0}
-    slugs = {str(daily.title_slug) for daily in posts}
-    if is_member is None and any(str(daily.scope).startswith("org:") for daily in posts):
+    slugs = {daily.title_slug for daily in posts}
+    if is_member is None and any(daily.scope.startswith("org:") for daily in posts):
         is_member = _member_check()
     pending = service.unsolved_links(db, today)
     verified = 0
@@ -307,7 +307,7 @@ def verify(
 
 def _announces(db, post: LeetCodeDaily, discord_id: str, is_member: Callable[[str, str], bool] | None) -> bool:
     """Whether a solve by discord_id is announced under this post."""
-    scope = str(post.scope)
+    scope = post.scope
     if not scope.startswith("org:"):
         return True
     from modules.organizations.models import Organization
@@ -316,7 +316,7 @@ def _announces(db, post: LeetCodeDaily, discord_id: str, is_member: Callable[[st
     if org is None or is_member is None:
         return False
     try:
-        return is_member(str(org.guild_id), discord_id)
+        return is_member(org.guild_id, discord_id)
     except DiscordUnavailable:
         logger.warning("Could not check membership of %s in %s", discord_id, org.guild_id, exc_info=True)
         return False

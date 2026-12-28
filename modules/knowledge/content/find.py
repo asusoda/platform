@@ -3,9 +3,9 @@
 # one search box, three places to look, cheapest first: what we already have -> the live page -> the whole web.
 
 import datetime
-import os
 from zoneinfo import ZoneInfo
 
+from core.env import env_int
 from modules.knowledge import embedder, search, shared
 from modules.knowledge.content import catalog, fill
 from modules.knowledge.content.types import Content, QueryError, QuerySource
@@ -36,11 +36,7 @@ SOURCES = _live_queries()
 
 
 def _stale_days() -> int:
-    try:
-        value = int(os.environ.get("SEARCH_STALE_DAYS", 14))
-    except ValueError:
-        return 14
-    return value if value >= 1 else 14
+    return env_int("SEARCH_STALE_DAYS", 14)
 
 
 def _old(fetched_at: str | None, now: datetime.datetime) -> bool:

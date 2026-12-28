@@ -12,12 +12,9 @@ from tests.contract.tool_names import every_name
 def _issue(*scopes, name="officer-agent"):
     from modules.auth import machine_tokens
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         value, _ = machine_tokens.issue(db, org_id=1, name=name, kind="agent", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 def _call(client, headers, tool, **arguments):
@@ -97,15 +94,12 @@ def new_member():
 
     email = "tool-member@asu.edu"
     yield email
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         user = db.query(User).filter_by(email=email).first()
         if user is not None:
             db.query(UserOrganizationMembership).filter_by(user_id=user.id).delete()
             db.delete(user)
             db.commit()
-    finally:
-        db.close()
 
 
 def test_members_list_add_and_update(client, new_member):
@@ -263,8 +257,7 @@ def test_child_token_expires_with_its_parent(client):
     from core.time import utcnow
     from modules.auth import machine_tokens
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         value, row = machine_tokens.issue_oauth(
             db,
             org_id=1,
@@ -275,8 +268,6 @@ def test_child_token_expires_with_its_parent(client):
         )
         db.commit()
         parent_expiry = row.expires_at
-    finally:
-        db.close()
     assert parent_expiry is not None
     headers = {"Authorization": f"Bearer {value}"}
     forever = _result(
@@ -364,12 +355,9 @@ def test_child_tokens_stop_when_the_parent_is_revoked(client):
 
     listed = _result(client, parent, "access.tokens")["tokens"]
     parent_row = next(t for t in listed if t["name"] == "parent-agent")
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert machine_tokens.revoke(db, 1, parent_row["id"])
         active = {t["id"] for t in machine_tokens.list_active(db, 1)}
-    finally:
-        db.close()
     assert _call(client, child, "org.info").status_code == 401
     assert _call(client, grandchild, "org.info").status_code == 401
     assert child_id not in active and grandchild_id not in active
@@ -382,11 +370,8 @@ def test_a_child_is_refused_when_a_parent_is_revoked_without_the_cascade(client)
     parent = _issue("tokens:manage", "org:read", name="bulk-parent")
     _, child = _create_child(client, parent, "child-of-bulk")
     _, grandchild = _create_child(client, child, "grandchild-of-bulk")
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(MachineToken).filter_by(name="bulk-parent", revoked_at=None).update({"revoked_at": utcnow()})
         db.commit()
-    finally:
-        db.close()
     assert _call(client, child, "org.info").status_code == 401
     assert _call(client, grandchild, "org.info").status_code == 401

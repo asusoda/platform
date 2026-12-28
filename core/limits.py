@@ -160,7 +160,7 @@ def _spec(key: str) -> Limit:
 
 def _overrides(db, org_id: int) -> dict[str, int | None]:
     rows = db.query(OrgLimit).filter_by(organization_id=org_id).all()
-    return {cast(str, row.key): cast(int | None, row.value) for row in rows}
+    return {row.key: row.value for row in rows}
 
 
 # three places to look, most specific first: this org -> this server (.env) -> the default in the code.
@@ -168,7 +168,7 @@ def value(db, org_id: int, key: str) -> int | None:
     """The limit for the org: its override, else .env, else the default. None means no limit."""
     spec = _spec(key)
     row = db.query(OrgLimit).filter_by(organization_id=org_id, key=key).first()
-    return cast(int | None, row.value) if row is not None else _env_value(spec)
+    return row.value if row is not None else _env_value(spec)
 
 
 # all the counting is about "which bucket are we in". 14:37:22 with an hour window -> the 14:00 bucket. a new hour

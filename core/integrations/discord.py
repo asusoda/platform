@@ -45,6 +45,12 @@ def _member_summary(member: dict) -> dict:
     }
 
 
+def _icon_url(guild: dict) -> str | None:
+    if not guild.get("icon"):
+        return None
+    return f"https://cdn.discordapp.com/icons/{guild['id']}/{guild['icon']}.png"
+
+
 class DiscordDirectory:
     def __init__(self, token: str | None, ttl_seconds: int = 60, http=None):
         self.token = token
@@ -100,16 +106,7 @@ class DiscordDirectory:
     def list_guilds(self) -> list[dict]:
         """Guilds the bot is in: [{id, name, icon_url}]."""
         guilds = self._get("/users/@me/guilds", ttl=300) or []
-        return [
-            {
-                "id": str(guild["id"]),
-                "name": guild["name"],
-                "icon_url": f"https://cdn.discordapp.com/icons/{guild['id']}/{guild['icon']}.png"
-                if guild.get("icon")
-                else None,
-            }
-            for guild in guilds
-        ]
+        return [{"id": str(guild["id"]), "name": guild["name"], "icon_url": _icon_url(guild)} for guild in guilds]
 
     def get_guild(self, guild_id) -> dict | None:
         return next((guild for guild in self.list_guilds() if guild["id"] == str(guild_id)), None)
@@ -195,7 +192,9 @@ class DiscordDirectory:
 
     def check_user_officer_status(self, user_id, guild_id, role_id) -> bool:
         member = self.get_member(guild_id, user_id)
-        return bool(member) and str(role_id) in {str(r) for r in member.get("roles", [])}
+        if not member:
+            return False
+        return str(role_id) in [str(held) for held in member.get("roles", [])]
 
     # if one server doesnt answer, skip it, the person can still get into their other orgs. but if NONE answered we
     # dont know anything, and "you are not an officer" would be a lie, so raise.

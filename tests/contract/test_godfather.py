@@ -908,16 +908,13 @@ def test_the_request_id_is_unique_for_each_org(app, runpod):
     from core.db import db_connect
     from modules.godfather.models import ComputePod
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = _soda_id(db)
         db.add(ComputePod(organization_id=org_id, pod_id="a1", name="a", request_id=REQUEST_ID))
         db.add(ComputePod(organization_id=org_id, pod_id="b1", name="b", request_id=REQUEST_ID))
         with pytest.raises(IntegrityError):
             db.commit()
         db.rollback()
-    finally:
-        db.close()
 
 
 def test_a_create_that_times_out_adopts_the_pod_by_name(client, officer_headers, runpod):
@@ -1313,12 +1310,9 @@ def godfather_agent(app, restore_soda_config, clear_tool_rates):
     from core.db import db_connect
     from modules.auth import machine_tokens
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = _soda_id(db)
         value, _ = machine_tokens.issue(db, org_id=org_id, name="gf-agent", kind="agent", scopes=["godfather:manage"])
-    finally:
-        db.close()
     return {"Authorization": f"Bearer {value}"}
 
 

@@ -16,30 +16,21 @@ def agent(app):
 @pytest.fixture(autouse=True)
 def _cleanup(app):
     yield
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(KnowledgeSource).filter(KnowledgeSource.key.like("read/%") | (KnowledgeSource.key == "news-a")).delete(
             synchronize_session=False
         )
         db.commit()
-    finally:
-        db.close()
 
 
 def _source(key):
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return db.query(KnowledgeSource).filter_by(key=key).one()
-    finally:
-        db.close()
 
 
 def _due_keys():
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return {s.key for s in crawl.due(db, limit=1000)}
-    finally:
-        db.close()
 
 
 def test_asu_page_is_saved_and_crawled(client, agent):

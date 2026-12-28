@@ -8,6 +8,16 @@ such as knowledge:read, which embeds the query with the org's embeddings key. Th
 SCOPES: dict[str, str] = {}
 INTEGRATION_SCOPES: dict[str, str] = {}
 SCOPE_USES: dict[str, tuple[str, ...]] = {}
+# The groups of the Connections page and the MCP consent page, by the part of a scope name before the colon. A scope of an
+# integration shows under its integration instead. tests/contract/test_mcp_oauth.py checks that each other scope is in
+# a group.
+GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Org", ("org", "settings", "activity", "submodules")),
+    ("Members", ("members", "discord", "points", "store")),
+    ("Content", ("calendar", "knowledge", "feeds", "asu")),
+    ("Hosting", ("apps", "godfather", "uptime", "server")),
+    ("Access and keys", ("tokens", "secrets", "integrations", "alerts")),
+)
 
 
 # every module calls this for its own scopes when its imported. so this file doesnt need to know any module, and a
@@ -20,17 +30,6 @@ def declare(name: str, description: str, integration: str | None = None, uses: t
         SCOPE_USES[name] = uses
 
 
-# The groups of the Connections page and the MCP consent page, by the part of a scope name before the colon. A scope of an
-# integration shows under its integration instead. tests/contract/test_mcp_oauth.py checks that each other scope is in
-# a group.
-GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Org", ("org", "settings", "activity", "submodules")),
-    ("Members", ("members", "discord", "points", "store")),
-    ("Content", ("calendar", "knowledge", "feeds", "asu")),
-    ("Hosting", ("apps", "godfather", "uptime", "server")),
-    ("Access and keys", ("tokens", "secrets", "integrations", "alerts")),
-)
-
 # Scopes that give tokens, secrets or keys. The "Read and write" preset leaves them out.
 ADMIN = frozenset({"tokens:manage", "secrets:manage", "integrations:manage", "alerts:manage", "server:manage"})
 
@@ -41,18 +40,17 @@ def is_read(name: str) -> bool:
 
 def groups() -> list[tuple[str, list[str]]]:
     """The scopes that no integration owns, in the groups of GROUPS, read scopes first. Other has the rest."""
-    order = {
-        prefix: (group, position)
-        for group, (_, prefixes) in enumerate(GROUPS)
-        for position, prefix in enumerate(prefixes)
-    }
-    found: list[tuple[str, list[str]]] = [(title, []) for title, _ in GROUPS] + [("Other", [])]
-    for name in SCOPES:
-        if name not in INTEGRATION_SCOPES:
-            found[order.get(name.split(":")[0], (len(GROUPS), 0))[0]][1].append(name)
-    for _, names in found:
-        names.sort(key=lambda name: (order.get(name.split(":")[0], (0, 0))[1], not is_read(name), name))
-    return [(title, names) for title, names in found if names]
+    names = [name for name in SCOPES if name not in INTEGRATION_SCOPES]
+    names.sort(key=lambda name: (not is_read(name), name))
+    found = [(title, _names_with_prefixes(names, prefixes)) for title, prefixes in GROUPS]
+    placed = {name for _, group in found for name in group}
+    found.append(("Other", [name for name in names if name not in placed]))
+    return [(title, group) for title, group in found if group]
+
+
+def _names_with_prefixes(names: list[str], prefixes: tuple[str, ...]) -> list[str]:
+    """The names of each prefix in turn, such as every org: scope and then every settings: scope."""
+    return [name for prefix in prefixes for name in names if name.startswith(f"{prefix}:")]
 
 
 def presets() -> dict[str, tuple[str, list[str]]]:

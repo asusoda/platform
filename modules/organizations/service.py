@@ -96,7 +96,7 @@ def find_by_prefix(db, prefix: str | None, *, active_only: bool = False) -> Orga
 def name_for_guild(db, guild_id: object) -> str | None:
     """The name of the active org on this Discord server, or None."""
     org = db.query(Organization).filter_by(guild_id=str(guild_id), is_active=True).first()
-    return cast(str, org.name) if org else None
+    return org.name if org else None
 
 
 # the one question the whole platform keeps asking: is this on for this org? careful, "not set" means two different
@@ -196,7 +196,7 @@ def set_modules(db, org: Organization, changes: object, actor: str | None = None
         sub = submodules.get(key)
         if sub is not None and sub.shared:
             submodules.set_subscription(db, org.id, sub, is_on, actor)
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     config["modules"] = {**(config.get("modules") or {}), **mapped}
     org.config = config
     flag_modified(org, "config")
@@ -259,7 +259,7 @@ def create_organization(
 
 def branding(org: Organization) -> dict:
     """The org's logo URL, accent color and website URL from config.branding, each None when unset."""
-    saved = (cast(dict, org.config) or {}).get("branding") or {}
+    saved = (org.config or {}).get("branding") or {}
     return {key: saved.get(key) or None for key in BRANDING_KEYS}
 
 
@@ -298,7 +298,7 @@ def set_branding(db, org: Organization, changes: object) -> dict:
             current[field] = _clean_url(field, cast(dict, changes)[field])
     if "accent_color" in changes:
         current["accent_color"] = _clean_accent(cast(dict, changes)["accent_color"])
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     config["branding"] = {key: value for key, value in current.items() if value}
     org.config = config
     flag_modified(org, "config")

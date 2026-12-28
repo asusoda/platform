@@ -32,12 +32,9 @@ def test_an_app_adopts_a_pod_and_its_mcp_address_is_the_pod_proxy(client, manage
     from core.db import db_connect
     from hosting.base import find
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = _find_org(db)
         assert app_mcp.endpoint(find(db, org_id, name)) == "https://8pgxxcyb1slrc6-6006.proxy.runpod.net/mcp"
-    finally:
-        db.close()
 
 
 def _find_org(db):

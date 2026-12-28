@@ -88,12 +88,9 @@ class Http:
 def discord(monkeypatch):
     from modules.members import service as users
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.query(Organization).filter_by(id=1).one()
         guild = str(org.guild_id)
-    finally:
-        db.close()
     http = Http(guild)
     monkeypatch.setattr(users, "bot_directory", lambda: DiscordDirectory("token", http=http))
     return http

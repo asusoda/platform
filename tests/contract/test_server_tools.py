@@ -85,10 +85,7 @@ def test_the_shell_needs_confirm_and_is_audited(client, superadmin, monkeypatch)
     ran = client.post("/api/tools/server.shell", json={"command": "ls /srv", "confirm": True}, headers=headers)
     assert ran.status_code == 200 and ran.get_json()["result"]["user"] == "agent"
     assert sent[0][:2] == ("POST", "/host/shell") and sent[0][2]["command"] == "ls /srv"
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         entry = db.query(AuditEntry).filter_by(action="server.shell").order_by(AuditEntry.id.desc()).first()
         details = entry.details if entry is not None else None
         assert isinstance(details, dict) and details["command"] == "ls /srv"
-    finally:
-        db.close()

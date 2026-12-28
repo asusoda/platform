@@ -30,12 +30,9 @@ def test_a_dashboard_path_cannot_be_an_org_prefix(app):
     from core.db import db_connect
     from modules.organizations import service
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         with pytest.raises(service.OrganizationError, match="reserved"):
             service.create_organization(db, name="Admin", prefix="admin", guild_id="9911")
-    finally:
-        db.close()
 
 
 def test_the_superadmin_gets_in_while_the_bot_is_down(client, monkeypatch, app):
@@ -86,8 +83,7 @@ def _org_with_data(prefix):
     from modules.points.models import Points
     from modules.points.submodules.store.models import Order, OrderItem, Product
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = Organization(name=prefix, prefix=prefix, guild_id=str(uuid.uuid4().int)[:18], is_active=True, config={})
         db.add(org)
         db.flush()
@@ -106,8 +102,6 @@ def _org_with_data(prefix):
         machine_tokens.issue(db, org_id=org.id, name="ci", kind="app", scopes=["apps:read"])
         db.commit()
         return org.id, user.id
-    finally:
-        db.close()
 
 
 def test_remove_org_deletes_its_rows_and_keeps_shared_ones(client, monkeypatch):
@@ -125,8 +119,7 @@ def test_remove_org_deletes_its_rows_and_keeps_shared_ones(client, monkeypatch):
     assert response.status_code == 200, response.get_json()
     assert response.get_json() == {"message": "Organization doomed removed successfully!"}
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert db.get(Organization, org_id) is None
         for model in (Points, Order, OrderItem):
             assert db.query(model).filter_by(organization_id=org_id).count() == 0
@@ -137,8 +130,6 @@ def test_remove_org_deletes_its_rows_and_keeps_shared_ones(client, monkeypatch):
             .filter_by(organization_id=db.query(Organization.id).filter_by(prefix="soda").scalar_subquery())
             .count()
         )
-    finally:
-        db.close()
     assert client.delete(f"/api/superadmin/remove_org/{org_id}", headers=headers_for(SUPERADMIN_ID)).status_code == 404
 
 
@@ -149,12 +140,9 @@ def test_remove_org_refuses_while_an_app_has_a_pod(client, monkeypatch):
 
     monkeypatch.setattr(config, "SUPERADMIN_USER_ID", SUPERADMIN_ID)
     org_id, _ = _org_with_data("running")
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(App).filter_by(organization_id=org_id).update({"pod_id": "pod1"})
         db.commit()
-    finally:
-        db.close()
     response = client.delete(f"/api/superadmin/remove_org/{org_id}", headers=headers_for(SUPERADMIN_ID))
     assert response.status_code == 409
     assert "Delete them first" in response.get_json()["error"]
@@ -173,8 +161,7 @@ def test_add_org_creates_the_org_with_new_org_modules(client, monkeypatch, app):
     assert response.status_code == 200, response.get_json()
     assert response.get_json() == {"message": "Organization Admin added successfully!"}
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.query(Organization).filter_by(guild_id="880088").one()
         assert org.prefix == "admin_org"
         assert org.icon_url == guild["icon_url"]
@@ -183,8 +170,6 @@ def test_add_org_creates_the_org_with_new_org_modules(client, monkeypatch, app):
         assert client.post("/api/superadmin/add_org/880088", headers=headers_for(SUPERADMIN_ID)).status_code == 409
         db.delete(org)
         db.commit()
-    finally:
-        db.close()
 
 
 def test_org_list_needs_no_bot(client, monkeypatch, app):

@@ -62,6 +62,10 @@ class Job:
     # Runs on schedule also when no org has the module on
     always: bool = False
 
+    @property
+    def queue(self) -> str:
+        return HEAVY_QUEUE if self.heavy else DEFAULT_QUEUE
+
 
 class JobBusy(ServiceError):
     """The same job with the same arguments is already queued."""
@@ -72,6 +76,7 @@ JOBS: dict[str, Job] = {}
 current_job: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_job", default=None)
 
 _app = None
+_open_lock = threading.Lock()
 # fn(module) -> bool: whether any org has the module on. None runs every periodic job.
 _module_gate: Callable[[str], bool] | None = None
 
@@ -126,30 +131,32 @@ def job(
             module=module or name.partition(".")[0],
             always=always,
         )
-        app = procrastinate_app()
-        queue = HEAVY_QUEUE if heavy else DEFAULT_QUEUE
-        if cron:
-
-            def periodic(timestamp: int) -> None:
-                # no org uses the module -> dont bother. no point in checking feeds every few minutes if nobody
-                # turned feeds on.
-                if gate_open(entry):
-                    _execute(entry, {})
-
-            task = app.task(name=name, retry=retry, queue=queue, queueing_lock=name)(periodic)
-            if _periodic_enabled():
-                app.periodic(cron=cron, periodic_id=name)(task)
-        else:
-
-            def queued(**kwargs) -> None:
-                _execute(entry, kwargs)
-
-            task = app.task(name=name, retry=retry, queue=queue)(queued)
-        entry.task = task
+        entry.task = _periodic_task(entry, cron) if cron else _queued_task(entry)
         JOBS[name] = entry
         return func
 
     return register
+
+
+def _periodic_task(entry: Job, cron: str):
+    def periodic(timestamp: int) -> None:
+        # no org uses the module -> dont bother. no point in checking feeds every few minutes if nobody
+        # turned feeds on.
+        if gate_open(entry):
+            _execute(entry, {})
+
+    app = procrastinate_app()
+    task = app.task(name=entry.name, retry=entry.retry, queue=entry.queue, queueing_lock=entry.name)(periodic)
+    if _periodic_enabled():
+        app.periodic(cron=cron, periodic_id=entry.name)(task)
+    return task
+
+
+def _queued_task(entry: Job):
+    def queued(**kwargs) -> None:
+        _execute(entry, kwargs)
+
+    return procrastinate_app().task(name=entry.name, retry=entry.retry, queue=entry.queue)(queued)
 
 
 def gate_open(entry: Job) -> bool:
@@ -247,14 +254,13 @@ def defer(name: str, **kwargs) -> None:
     if entry.heavy:
         options["lock"] = org_lock(kwargs.get("org_id"))
     task = cast(Any, entry.task)
+    if options:
+        task = task.configure(**options)
     try:
-        (task.configure(**options) if options else task).defer(**kwargs)
+        task.defer(**kwargs)
     except AlreadyEnqueued as error:
         raise JobBusy(BUSY, 409) from error
     logger.info("job queued name=%s", name)
-
-
-_open_lock = threading.Lock()
 
 
 def _open_app() -> None:
@@ -270,7 +276,7 @@ def _open_app() -> None:
             connector.open()
 
 
-def _positive(name: str, default: int) -> int:
+def _positive_env(name: str, default: int) -> int:
     raw = os.environ.get(name, "").strip() or str(default)
     try:
         value = int(raw)
@@ -285,8 +291,8 @@ def worker_concurrency() -> dict[str, int]:
     """How many jobs the worker runs at the same time on each queue: WORKER_CONCURRENCY (default 4) and
     WORKER_HEAVY_CONCURRENCY (default 2). Raises ValueError for a value below 1."""
     return {
-        DEFAULT_QUEUE: _positive("WORKER_CONCURRENCY", 4),
-        HEAVY_QUEUE: _positive("WORKER_HEAVY_CONCURRENCY", 2),
+        DEFAULT_QUEUE: _positive_env("WORKER_CONCURRENCY", 4),
+        HEAVY_QUEUE: _positive_env("WORKER_HEAVY_CONCURRENCY", 2),
     }
 
 

@@ -42,7 +42,7 @@ def update_godfather_settings(db, org_id: int, data: object, deployment_image: s
     if value:
         checked_image(value)
     org = _org(db, org_id)
-    saved = dict(cast(dict, org.config) or {})
+    saved = dict(org.config or {})
     current = {key: setting for key, setting in (saved.get(CONFIG_KEY) or {}).items() if key != "pod_image"}
     saved[CONFIG_KEY] = current | ({"pod_image": value} if value else {})
     org.config = saved

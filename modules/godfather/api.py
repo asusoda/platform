@@ -4,7 +4,6 @@ import functools
 import html
 import io
 import secrets
-from typing import cast
 from urllib.parse import urlencode
 
 from flask import Blueprint, jsonify, redirect, request, send_file, session
@@ -47,12 +46,11 @@ def _member_route(rule: str, methods: list[str]):
             header = request.headers.get("Authorization", "")
             if not header.startswith("Bearer plat_"):
                 return session_route(org_prefix=org_prefix, **kwargs)
-            db = db_connect.SessionLocal()
-            try:
+            with db_connect.SessionLocal() as db:
                 org = organizations.find_by_prefix(db, org_prefix, active_only=True)
                 if org is None:
                     return jsonify({"error": "Organization not found"}), 404
-                discord_id = cli_login.member_for(db, _org_id(org), header[7:].strip())
+                discord_id = cli_login.member_for(db, org.id, header[7:].strip())
                 if discord_id is None:
                     return jsonify({"error": f"The CLI token is invalid or expired. {_sign_in_again()}"}), 401
                 membership = _is_member(org, discord_id)
@@ -61,8 +59,6 @@ def _member_route(rule: str, methods: list[str]):
                 if not membership:
                     return jsonify({"error": "You are no longer a member of this organization"}), 403
                 return respond(db, view, org, str(discord_id), **kwargs)
-            finally:
-                db.close()
 
         wrapper.__name__ = view.__name__
         godfather_blueprint.route(f"/<string:org_prefix>/me{rule}", methods=methods)(wrapper)
@@ -76,10 +72,6 @@ def _is_member(org, discord_id: str) -> bool | None:
     if directory is None or not directory.is_ready():
         return None
     return bool(directory.check_user_membership(int(discord_id), int(org.guild_id)))
-
-
-def _org_id(org) -> int:
-    return cast(int, org.id)
 
 
 def _caller() -> str | None:
@@ -96,46 +88,46 @@ def _with_owner(pod: dict) -> dict:
 
 @_officer_route("/pods", ["GET"])
 def list_pods(db, org):
-    return {"pods": [_with_owner(pod) for pod in service.list_pods(db, _org_id(org))]}
+    return {"pods": [_with_owner(pod) for pod in service.list_pods(db, org.id)]}
 
 
 @_officer_route("/pods", ["POST"])
 def create_pod(db, org):
-    image = settings.pod_image(db, _org_id(org), config.GODFATHER_POD_IMAGE)
-    return {"pod": service.create_pod(db, _org_id(org), _body(), _caller(), image)}, 201
+    image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
+    return {"pod": service.create_pod(db, org.id, _body(), _caller(), image)}, 201
 
 
 @_officer_route("/gpu-types", ["GET"])
 def gpu_types(db, org):
-    return {"gpu_types": gpu_stock.gpu_types(db, _org_id(org), request.args.get("cloud", "COMMUNITY").upper())}
+    return {"gpu_types": gpu_stock.gpu_types(db, org.id, request.args.get("cloud", "COMMUNITY").upper())}
 
 
 @_officer_route("/settings", ["GET"])
 def get_settings(db, org):
-    return {"settings": settings.godfather_settings(db, _org_id(org), config.GODFATHER_POD_IMAGE)}
+    return {"settings": settings.godfather_settings(db, org.id, config.GODFATHER_POD_IMAGE)}
 
 
 @_officer_route("/settings", ["PUT"])
 def put_settings(db, org):
-    return {"settings": settings.update_godfather_settings(db, _org_id(org), _body(), config.GODFATHER_POD_IMAGE)}
+    return {"settings": settings.update_godfather_settings(db, org.id, _body(), config.GODFATHER_POD_IMAGE)}
 
 
 @_officer_route("/pods/<string:pod_id>", ["GET"])
 def get_pod(db, org, pod_id):
-    return {"pod": _with_owner(service.get_pod(db, _org_id(org), pod_id))}
+    return {"pod": _with_owner(service.get_pod(db, org.id, pod_id))}
 
 
 @_officer_route("/pods/<string:pod_id>", ["PUT"])
 def update_pod(db, org, pod_id):
-    return {"pod": service.update_pod(db, _org_id(org), pod_id, _body())}
+    return {"pod": service.update_pod(db, org.id, pod_id, _body())}
 
 
 @_officer_route("/pods/<string:pod_id>/action", ["POST"])
 def pod_action(db, org, pod_id):
     data = _body()
-    image = settings.pod_image(db, _org_id(org), config.GODFATHER_POD_IMAGE)
+    image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
     action = data.get("action") if isinstance(data, dict) else None
-    return service.act(db, _org_id(org), pod_id, action, default_image=image)
+    return service.act(db, org.id, pod_id, action, default_image=image)
 
 
 @_officer_route("/pods/<string:pod_id>/admin", ["PUT"])
@@ -143,9 +135,7 @@ def pod_admin(db, org, pod_id):
     data = _body()
     enabled = data.get("enabled") if isinstance(data, dict) else None
     caller = _caller()
-    pod = service.set_pod_admin(
-        db, _org_id(org), pod_id, enabled, caller, bool(caller) and access.is_superadmin(str(caller))
-    )
+    pod = service.set_pod_admin(db, org.id, pod_id, enabled, caller, bool(caller) and access.is_superadmin(str(caller)))
     return {"pod": _with_owner(pod)}
 
 
@@ -172,12 +162,12 @@ def _name_lookup(org):
 
 @_officer_route("/pods/<string:pod_id>/members", ["GET"])
 def pod_members(db, org, pod_id):
-    return members.pod_members(db, _org_id(org), pod_id, _name_lookup(org))
+    return members.pod_members(db, org.id, pod_id, _name_lookup(org))
 
 
 @_officer_route("/pods/<string:pod_id>/members/connected", ["GET"])
 def pod_connected(db, org, pod_id):
-    return members.connected_now(db, _org_id(org), pod_id, _name_lookup(org))
+    return members.connected_now(db, org.id, pod_id, _name_lookup(org))
 
 
 @_officer_route("/members", ["GET"])
@@ -218,7 +208,7 @@ CLI = {"package": "godfather-cli", "install": "pip install godfather-cli"}
 @_member_route("", ["GET"])
 def me(db, org, discord_id):
     """The member page: the member's pods in any state, upcoming sessions, recent connections and the CLI."""
-    org_id = _org_id(org)
+    org_id = org.id
     return {
         "organization": {"name": org.name, "prefix": org.prefix},
         "pods": connections.member_pods(db, org_id, discord_id),
@@ -230,19 +220,19 @@ def me(db, org, discord_id):
 
 @_member_route("/pods", ["GET"])
 def my_pods(db, org, discord_id):
-    return {"pods": connections.accessible_pods(db, _org_id(org), discord_id)}
+    return {"pods": connections.accessible_pods(db, org.id, discord_id)}
 
 
 @_member_route("/sessions", ["GET"])
 def my_sessions(db, org, discord_id):
-    return {"sessions": schedule.member_sessions(db, _org_id(org), discord_id)}
+    return {"sessions": schedule.member_sessions(db, org.id, discord_id)}
 
 
 def _is_officer(org, discord_id: str) -> bool:
     if access.is_superadmin(discord_id):
         return True
     guilds = access.officer_guild_ids(discord_id)
-    return guilds is not None and str(org.guild_id) in guilds
+    return guilds is not None and org.guild_id in guilds
 
 
 def _username(org, discord_id: str) -> str:
@@ -258,7 +248,7 @@ def connect(db, org, discord_id, pod_id):
     return {
         "ssh_info": connections.connect(
             db,
-            _org_id(org),
+            org.id,
             pod_id,
             discord_id,
             _username(org, discord_id),
@@ -278,7 +268,7 @@ def _json() -> dict:
 
 
 def _files(db, org, pod_id):
-    return connections.pod_files(db, _org_id(org), pod_id)
+    return connections.pod_files(db, org.id, pod_id)
 
 
 @_officer_route("/pods/<string:pod_id>/files", ["GET"])
@@ -351,17 +341,17 @@ def delete_file(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/sessions", ["GET"])
 def list_sessions(db, org, pod_id):
-    return {"sessions": schedule.list_sessions(db, _org_id(org), pod_id)}
+    return {"sessions": schedule.list_sessions(db, org.id, pod_id)}
 
 
 @_officer_route("/pods/<string:pod_id>/sessions", ["POST"])
 def add_session(db, org, pod_id):
-    return {"session": schedule.add_session(db, _org_id(org), pod_id, _body(), _caller())}, 201
+    return {"session": schedule.add_session(db, org.id, pod_id, _body(), _caller())}, 201
 
 
 @_officer_route("/pods/<string:pod_id>/sessions/<int:session_id>", ["DELETE"])
 def delete_session(db, org, pod_id, session_id):
-    schedule.delete_session(db, _org_id(org), pod_id, session_id)
+    schedule.delete_session(db, org.id, pod_id, session_id)
     return {"deleted": session_id}
 
 
@@ -424,8 +414,7 @@ def cli_callback():
         )
     except sign_in.SignInError:
         return _page(f"Discord sign-in failed. {_sign_in_again()}", status=502)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = organizations.find_by_prefix(db, started.get("org_prefix"), active_only=True)
         if org is None:
             return _page("Organization not found.", status=404)
@@ -434,18 +423,16 @@ def cli_callback():
         membership = _is_member(org, discord_id)
         if membership is None:
             return _page("Discord is not available right now. Try again shortly.", status=503)
-        org_name = str(org.name)
+        org_name = org.name
         if not membership:
             return _page(f"You need to be in the {org_name} Discord server to use its pods.", status=403)
         cli = started.get("cli")
         if cli:
-            code = cli_login.start_code(db, _org_id(org), discord_id, cli["code_challenge"])
+            code = cli_login.start_code(db, org.id, discord_id, cli["code_challenge"])
             # The host is fixed, so the redirect only reaches the member's own machine.
             query = urlencode({"code": code, "state": cli["state"]})
             return redirect(f"http://127.0.0.1:{int(cli['port'])}/callback?{query}")
-        token = cli_login.issue(db, _org_id(org), discord_id)
-    finally:
-        db.close()
+        token = cli_login.issue(db, org.id, discord_id)
     audit.record(
         "godfather cli token issued",
         source="http",
@@ -464,17 +451,14 @@ def cli_token(org_prefix):
     """Trade a code from the loopback sign-in and its PKCE verifier for a CLI token."""
     data = _body()
     data = data if isinstance(data, dict) else {}
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = organizations.find_by_prefix(db, org_prefix, active_only=True)
         if org is None:
             return jsonify({"error": "Organization not found"}), 404, _NO_STORE
         try:
-            token, discord_id = cli_login.redeem(db, _org_id(org), data.get("code"), data.get("code_verifier"))
+            token, discord_id = cli_login.redeem(db, org.id, data.get("code"), data.get("code_verifier"))
         except ServiceError as error:
             db.rollback()
             return jsonify({"error": error.message}), error.status, _NO_STORE
-    finally:
-        db.close()
     audit.record("godfather cli token issued", source="http", org=org_prefix, actor_kind="member", actor_id=discord_id)
     return jsonify({"token": token, "expires_days": cli_login.EXPIRES_DAYS}), 200, _NO_STORE

@@ -22,5 +22,5 @@ def discord_sync(db, org):
     data = request.get_json(silent=True) or {}
     directory = access.discord_directory()
     return users.sync_from_discord(
-        db, int(org.id), org.guild_id, directory, data.get("roles") or [], data.get("dry_run") is True
+        db, org.id, org.guild_id, directory, data.get("roles") or [], data.get("dry_run") is True
     )

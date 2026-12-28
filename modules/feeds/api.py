@@ -16,40 +16,40 @@ _route = partial(officer_route, feeds_blueprint)
 
 @_route("/feeds", ["GET"])
 def list_feeds(db, org):
-    return {"feeds": service.list_feeds(db, int(org.id))}
+    return {"feeds": service.list_feeds(db, org.id)}
 
 
 @_route("/presets", ["GET"])
 def list_presets(db, org):
     """Feeds that the feeds sub-modules the org has on offer. Create one with PUT /feeds/<key> and its kind and config."""
-    return {"presets": service.presets(db, int(org.id))}
+    return {"presets": service.presets(db, org.id)}
 
 
 @_route("/feeds/<string:key>", ["GET"])
 def get_feed(db, org, key):
-    return {"feed": service.get_feed(db, int(org.id), key)}
+    return {"feed": service.get_feed(db, org.id, key)}
 
 
 @_route("/feeds/<string:key>/history", ["GET"])
 def feed_history(db, org, key):
-    return service.history(db, int(org.id), key)
+    return service.history(db, org.id, key)
 
 
 @_route("/feeds/<string:key>", ["PUT"])
 def put_feed(db, org, key):
-    feed, created = service.put_feed(db, int(org.id), key, json_body())
+    feed, created = service.put_feed(db, org.id, key, json_body())
     return {"feed": feed}, 201 if created else 200
 
 
 @_route("/feeds/<string:key>", ["DELETE"])
 def delete_feed(db, org, key):
-    service.delete_feed(db, int(org.id), key)
+    service.delete_feed(db, org.id, key)
     return {"deleted": True}
 
 
 @_route("/feeds/<string:key>/run", ["POST"])
 def run_feed(db, org, key):
-    service.get_feed(db, int(org.id), key)
+    service.get_feed(db, org.id, key)
     post_existing = json_body().get("post_existing") is True
-    defer("feeds.run_feed", org_id=int(org.id), key=key, post_existing=post_existing, org_prefix=str(org.prefix))
+    defer("feeds.run_feed", org_id=org.id, key=key, post_existing=post_existing, org_prefix=org.prefix)
     return {"queued": True}, 202

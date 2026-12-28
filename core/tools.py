@@ -35,6 +35,8 @@ from typing import Any
 from core import limits
 from core.errors import ServiceError
 
+CONFIRM_NOTE = " Runs only with confirm=true; without it the result says what the call would do."
+
 
 class ToolError(ServiceError):
     """A tool refused or failed. status follows HTTP: 400 bad arguments, 404 not found, and so on."""
@@ -276,9 +278,6 @@ class ToolSpec:
 
 
 TOOLS: dict[str, ToolSpec] = {}
-
-
-CONFIRM_NOTE = " Runs only with confirm=true; without it the result says what the call would do."
 
 
 def with_confirm(schema: dict, description: str) -> tuple[dict, str]:

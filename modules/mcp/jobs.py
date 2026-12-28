@@ -10,9 +10,6 @@ def cleanup_oauth() -> None:
     from core.log import get_logger
     from modules.mcp import client_auth, oauth_grants
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         result = oauth_grants.cleanup(db) | {"assertions": client_auth.cleanup(db)}
         get_logger("mcp").info("mcp oauth cleanup %s", result)
-    finally:
-        db.close()

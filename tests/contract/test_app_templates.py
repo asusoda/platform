@@ -33,8 +33,7 @@ def secrets_key(monkeypatch):
 def cleanup():
     names: list[str] = []
     yield names
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = _org_id()
         for name in names:
             if db.query(service.App).filter_by(organization_id=org_id, name=name).first() is not None:
@@ -42,18 +41,13 @@ def cleanup():
             for secret in secrets.list_secrets(db, org_id):
                 if secret["name"].startswith(templates._secret_name(name, "")):
                     secrets.delete_secret(db, org_id, secret["name"])
-    finally:
-        db.close()
 
 
 def _org_id() -> int:
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return int(db.query(Organization.id).filter_by(prefix="ais").scalar())
-    finally:
-        db.close()
 
 
 def _name(cleanup):
@@ -140,11 +134,8 @@ def test_create_from_template_saves_secrets_and_registers_inline(client, manager
     assert manifest["dataCenterIds"] == ["US-KS-2"] and "DOMAIN" not in manifest["env"]
     assert "admin-value" not in response.get_data(as_text=True)
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert secrets.get_secret(db, _org_id(), secret) == "admin-value"
-    finally:
-        db.close()
 
     dry = client.post(
         f"/api/apps/{name}/deploy", json={"tag": "1.37.4", "dry_run": True}, headers=_issue("ais", "apps:deploy")
@@ -180,11 +171,8 @@ def test_create_needs_required_inputs(client, manager, secrets_key, cleanup, own
         "/api/apps/templates/vaultwarden", json={"name": "templates", **VAULTWARDEN}, headers=manager
     )
     assert reserved.status_code == 400
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert db.query(service.App).filter_by(name=name).first() is None
-    finally:
-        db.close()
 
 
 def test_create_needs_manage_scope(client, reader):

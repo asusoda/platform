@@ -27,8 +27,8 @@ def accessible_pods(db, org_id: int, discord_id: str, client: hosting.HostingCli
     clients = base.Clients(db, org_id, client)
     found = []
     for row in rows:
-        live = base.call(clients(row).get_pod, str(row.pod_id))
-        if base.pod_status(live, str(row.provider)) == "RUNNING":
+        live = base.call(clients(row).get_pod, row.pod_id)
+        if base.pod_status(live, row.provider) == "RUNNING":
             found.append({"id": row.pod_id, "name": row.name, "status": "RUNNING", "is_public": bool(row.is_public)})
     return found
 
@@ -38,9 +38,9 @@ def member_pods(db, org_id: int, discord_id: str, client: hosting.HostingClient 
     rows = [pod for pod in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(pod, discord_id)]
     clients = base.Clients(db, org_id, client)
     pods = []
-    for row in sorted(rows, key=lambda pod: str(pod.name)):
+    for row in sorted(rows, key=lambda pod: pod.name):
         try:
-            status = base.pod_status(base.call(clients(row).get_pod, str(row.pod_id)), str(row.provider))
+            status = base.pod_status(base.call(clients(row).get_pod, row.pod_id), row.provider)
         except base.GodfatherError:
             status = "UNKNOWN"
         pods.append(
@@ -64,11 +64,11 @@ def member_connections(db, org_id: int, discord_id: str) -> list[dict]:
         .limit(MEMBER_CONNECTIONS)
         .all()
     )
-    names = {str(pod.pod_id): pod.name for pod in db.query(ComputePod).filter_by(organization_id=org_id)}
+    names = {pod.pod_id: pod.name for pod in db.query(ComputePod).filter_by(organization_id=org_id)}
     return [
         {
             "pod_id": row.pod_id,
-            "pod_name": names.get(str(row.pod_id)),
+            "pod_name": names.get(row.pod_id),
             "is_admin": bool(row.is_admin),
             "created_at": cast(datetime.datetime, row.created_at).replace(tzinfo=datetime.UTC).isoformat(),
         }
@@ -118,9 +118,9 @@ def connect(
         raise base.GodfatherError("Pod not accessible", 403)
     if not base.image_current(row):
         raise base.GodfatherError(base.OLD_IMAGE, 409)
-    client = client or base.get_client(db, org_id, str(row.provider))
+    client = client or base.get_client(db, org_id, row.provider)
     live = base.call(client.get_pod, pod_id)
-    if base.pod_status(live, str(row.provider)) != "RUNNING":
+    if base.pod_status(live, row.provider) != "RUNNING":
         raise base.GodfatherError("Pod is not running", 409)
     address = base.ssh_address(row, live)
     # do it now and not when the officer saves it, because back then the pod might have been off.
@@ -130,7 +130,7 @@ def connect(
     certificate = ssh.sign_user_key(ca_private, cast(str, public_key), pod_id, discord_id, user, is_admin)
     record_connection(db, org_id, pod_id, discord_id, user, is_admin)
     if is_admin:
-        announce_root(org_id, str(row.name), pod_id, user)
+        announce_root(org_id, row.name, pod_id, user)
     logger.info("godfather certificate org=%s pod=%s discord_id=%s admin=%s", org_id, pod_id, discord_id, is_admin)
     return {
         "host": address[0],
@@ -149,7 +149,7 @@ def _send_member_setup(db, org_id: int, row: ComputePod, address: tuple[str, int
     """
     from modules.godfather.files import PodFiles
 
-    saved = cast(dict, row.config) or {}
+    saved = row.config or {}
     setup = saved.get("member_setup")
     if not setup and not saved.get("member_setup_clear"):
         return
@@ -170,9 +170,9 @@ def pod_files(db, org_id: int, pod_id: str, client: hosting.HostingClient | None
     from modules.godfather.files import PodFiles
 
     row = base.find_pod(db, org_id, pod_id)
-    client = client or base.get_client(db, org_id, str(row.provider))
+    client = client or base.get_client(db, org_id, row.provider)
     live = base.call(client.get_pod, pod_id)
-    if base.pod_status(live, str(row.provider)) != "RUNNING":
+    if base.pod_status(live, row.provider) != "RUNNING":
         raise base.GodfatherError("Pod is not running", 409)
     address = base.ssh_address(row, live)
     _, backend_private = base.keypair(db, org_id, base.BACKEND_KEY)

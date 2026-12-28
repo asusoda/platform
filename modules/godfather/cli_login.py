@@ -128,10 +128,10 @@ def redeem(db, org_id: int, code: object, code_verifier: object, now=None) -> tu
     row = db.query(ComputeCliCode).filter_by(organization_id=org_id, code_hash=_hash(code)).first()
     if row is None or row.expires_at <= now:
         raise ServiceError("The sign-in code is invalid or expired. Sign in again.")
-    discord_id = str(row.discord_id)
+    discord_id = row.discord_id
     # other programs on the same laptop could see the code when the browser comes back. but only the cli that
     # started this knows the verifier.
-    matches = hmac.compare_digest(challenge_for(code_verifier), str(row.code_challenge))
+    matches = hmac.compare_digest(challenge_for(code_verifier), row.code_challenge)
     # delete it even when the verifier was wrong. one try, not a guessing game.
     db.delete(row)
     db.commit()

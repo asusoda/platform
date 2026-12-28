@@ -4,7 +4,7 @@
 # where the points came from, and deleting one wrong entry fixes the total by itself.
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import func
 
@@ -221,7 +221,7 @@ def _matching(db, org_id, ids: list[int] | None, event: str | None) -> list[Poin
     if event is not None:
         query = query.filter_by(event=event)
     rows = query.order_by(Points.id).all()
-    missing = sorted(set(ids or []) - {cast(int, row.id) for row in rows})
+    missing = sorted(set(ids or []) - {row.id for row in rows})
     if missing:
         raise PointsError(f"No point entries with ids {', '.join(str(user_id) for user_id in missing)}", 404)
     if not rows:
@@ -244,7 +244,7 @@ def delete_preview(db, org_id, ids: list[int] | None = None, event: str | None =
     rows = _matching(db, org_id, ids, event)
     return {
         "count": len(rows),
-        "points": sum(cast(float, row.points) or 0.0 for row in rows),
+        "points": sum(row.points or 0.0 for row in rows),
         "ids": [row.id for row in rows],
     }
 

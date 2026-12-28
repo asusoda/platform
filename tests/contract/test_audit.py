@@ -17,12 +17,9 @@ def entries(app):
     db.close()
 
     def read():
-        session = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as session:
             rows = session.query(AuditEntry).filter(AuditEntry.id > start).order_by(AuditEntry.id).all()
             return [row.to_dict() for row in rows]
-        finally:
-            session.close()
 
     return read
 

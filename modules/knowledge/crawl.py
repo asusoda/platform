@@ -11,13 +11,13 @@ of the last indexed version, so a broken page cannot wipe a good index. No Flask
 
 import datetime
 import hashlib
-import os
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
 from sqlalchemy import or_, select
 
 from core import limits
+from core.env import env_int
 from core.log import get_logger
 from core.submodules import SubmoduleSubscription
 from core.time import utcnow
@@ -47,14 +47,6 @@ logger = get_logger("knowledge.crawl")
 MAX_EVERY_HOURS = 24 * 30
 QUALITY_FLOOR_RATIO = 0.5
 QUALITY_FLOOR_MIN_CHARS = 500
-
-
-def _setting(name: str, default: int) -> int:
-    try:
-        value = int(os.environ.get(name, default))
-    except ValueError:
-        return default
-    return value if value > 0 else default
 
 
 def schedule(db, org_id: int, org_prefix: str, key: str, data: dict) -> dict:
@@ -133,7 +125,7 @@ def queue_job(db, org_id: int, name: str, /, **kwargs) -> None:
 def _record(db, source: KnowledgeSource, started: runs.Timer, **outcome: Any) -> None:
     """Add a crawl run to the org's run log. A shared submodule's source has no org: its result stays on the source."""
     if source.organization_id is not None:
-        runs.record(db, source.organization_id, str(source.key), "crawl", started, **outcome)
+        runs.record(db, source.organization_id, source.key, "crawl", started, **outcome)
 
 
 def crawl(db, source: KnowledgeSource, embedder: Embedder | None, *, force: bool = False, pacer: Any = None) -> dict:
@@ -198,7 +190,7 @@ def index_text(
     force: bool = False,
 ) -> dict:
     """Chunk, embed and store text as the source's new version. Commits."""
-    label: str = title or source.title or str(source.key)
+    label: str = title or source.title or source.key
     tuning = settings.for_org(db, source.organization_id)
     pieces = extract.chunk_text(text, max_chars=tuning["chunk_chars"], overlap_chars=tuning["chunk_overlap"])
     if not pieces:
@@ -298,7 +290,7 @@ def due(
 def _orgs_off(db) -> set[int]:
     """The orgs whose sources are not crawled: inactive, or with knowledge off."""
     return {
-        cast(int, organization.id)
+        organization.id
         for organization in db.query(Organization).all()
         if not organization.is_active or not organizations.module_enabled(organization, "knowledge")
     }
@@ -322,9 +314,9 @@ def crawl_due(
     embedder_for(None) gives the embedder of a shared submodule's sources: the deployment's. only limits the run
     to one org, or to the shared submodules when it is None.
     """
-    pacer = fetch.HostPacer(_setting("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
+    pacer = fetch.HostPacer(env_int("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
     results = []
-    for source in due(db, now, limit=_setting("KNOWLEDGE_CRAWL_BATCH", 20), skip=_orgs_off(db), only=only):
+    for source in due(db, now, limit=env_int("KNOWLEDGE_CRAWL_BATCH", 20), skip=_orgs_off(db), only=only):
         started = runs.Timer()
         try:
             results.append(crawl(db, source, embedder_for(source.organization_id), pacer=pacer))
@@ -344,7 +336,7 @@ def crawl_due(
 
 def reindex(db, org_id: int, embedder: Embedder | None) -> dict:
     """Crawl every crawled source of the org with force, one host at a time. Commits."""
-    pacer = fetch.HostPacer(_setting("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
+    pacer = fetch.HostPacer(env_int("KNOWLEDGE_CRAWL_GAP_SECONDS", 2))
     sources = (
         db.query(KnowledgeSource)
         .filter(KnowledgeSource.organization_id == org_id, KnowledgeSource.fetch_every_hours.isnot(None))

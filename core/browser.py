@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 import requests
 
 from core import net
+from core.env import env_int
 from core.log import get_logger
 
 logger = get_logger(__name__)
@@ -54,16 +55,8 @@ class BrowserConfigError(ValueError):
     """BROWSER_URL is set without a secret path."""
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        value = int(os.environ.get(name, default))
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
 # each browser eats a few hundred mb. a semaphore = only so many at a time, the rest wait in line.
-_open = threading.BoundedSemaphore(_env_int("BROWSER_MAX_PAGES", 2))
+_open = threading.BoundedSemaphore(env_int("BROWSER_MAX_PAGES", 2))
 
 
 def server_url() -> str:
@@ -95,17 +88,17 @@ def open_browser(playwright: Any, server: str | None = None) -> Generator[Any]:
     if url and (problem := url_problem(url)):
         raise BrowserConfigError(problem)
     with _open:
-        if url:
-            options = json.dumps({"args": ARGS})
-            browser = playwright.chromium.connect(
-                url, timeout=CONNECT_MS, headers={"x-playwright-launch-options": options}
-            )
-        else:
-            browser = playwright.chromium.launch(headless=True, args=ARGS)
+        browser = _connect(playwright, url) if url else playwright.chromium.launch(headless=True, args=ARGS)
         try:
             yield browser
         finally:
             browser.close()
+
+
+def _connect(playwright: Any, url: str) -> Any:
+    """The shared browser at url, started with ARGS."""
+    options = json.dumps({"args": ARGS})
+    return playwright.chromium.connect(url, timeout=CONNECT_MS, headers={"x-playwright-launch-options": options})
 
 
 def _request_headers(request: Any) -> dict[str, str]:
@@ -128,7 +121,7 @@ def _response_headers(response: requests.Response) -> dict[str, str]:
     return headers
 
 
-def _read(response: requests.Response, max_bytes: int) -> bytes | None:
+def _read_body(response: requests.Response, max_bytes: int) -> bytes | None:
     """The body, or None when it is larger than max_bytes."""
     body = bytearray()
     for chunk in response.iter_content(64 * 1024):
@@ -167,7 +160,7 @@ def answer(route: Any, max_bytes: int = MAX_BYTES) -> None:
         route.abort()
         return
     try:
-        body = _read(response, max_bytes)
+        body = _read_body(response, max_bytes)
     except requests.RequestException:
         route.abort()
         return
@@ -183,11 +176,12 @@ def answer(route: Any, max_bytes: int = MAX_BYTES) -> None:
 # a page can ask for things forever (ads, trackers, polling). after max_requests we just say no.
 def guard(context: Any, max_bytes: int = MAX_BYTES, max_requests: int = MAX_REQUESTS) -> None:
     """Route every request of context through answer(), at most max_requests of them, and close every WebSocket."""
-    count = {"n": 0}
+    requests_seen = 0
 
     def handler(route: Any) -> None:
-        count["n"] += 1
-        if count["n"] > max_requests:
+        nonlocal requests_seen
+        requests_seen += 1
+        if requests_seen > max_requests:
             route.abort()
             return
         answer(route, max_bytes)

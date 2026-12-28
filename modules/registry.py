@@ -79,13 +79,10 @@ def _gate(mount: Mount):
         module = mount.endpoint_modules.get(endpoint, mount.module)
         if not org_prefix or not module:
             return None
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             org = organizations.find_by_prefix(db, org_prefix)
             if org is not None and not organizations.module_enabled(org, module):
                 return jsonify({"error": f"The {module} feature is turned off for this organization"}), 404
-        finally:
-            db.close()
         return None
 
     return check_module_enabled

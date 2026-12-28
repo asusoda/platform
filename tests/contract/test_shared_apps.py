@@ -186,21 +186,15 @@ def test_one_shared_app_cannot_read_or_replace_another_apps_secret(client, super
     from core import secrets as secret_store
     from core.db import db_connect
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert secret_store.get_deployment_secret(db, shared.secret_name("soda-bot", "TOKEN")) == "bot-token"
         assert secret_store.get_deployment_secret(db, shared.secret_name("soda", "BOT_TOKEN")) == "soda-token"
-    finally:
-        db.close()
 
     removed = client.put(f"{ADMIN}/soda/secrets", json={"secrets": {"BOT_TOKEN": None}}, headers=superadmin)
     assert removed.status_code == 200, removed.get_json()
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert secret_store.get_deployment_secret(db, shared.secret_name("soda-bot", "TOKEN")) == "bot-token"
         assert secret_store.get_deployment_secret(db, shared.secret_name("soda", "BOT_TOKEN")) is None
-    finally:
-        db.close()
 
 
 def test_only_the_superadmin_manages_shared_apps_and_orgs_cannot_use_access(client, officer_headers, runner, cleanup):

@@ -14,13 +14,10 @@ def _issue(prefix, *scopes):
     from modules.auth import machine_tokens
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix=prefix).scalar()
         value, _ = machine_tokens.issue(db, org_id=org_id, name="scraper", kind="app", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 @pytest.fixture
@@ -232,8 +229,7 @@ def test_reembed_passages_written_before_the_service(client, writer, monkeypatch
 
     fake = Fake(url="http://embed.invalid/v1", model="fake")
     monkeypatch.setattr(embedder_module, "configured", lambda: fake)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="soda").scalar()
         before = reembed.status(db, org_id, fake)
         assert before["model"] == "fake" and before["stale"] >= 2
@@ -242,8 +238,6 @@ def test_reembed_passages_written_before_the_service(client, writer, monkeypatch
         after = reembed.status(db, org_id, fake)
         assert after["stale"] == 0 and after["embedded"] == after["passages"]
         assert reembed.run(db, org_id, fake)["sources"] == 0
-    finally:
-        db.close()
     assert _search(client, writer, "kitten cat")[0]["content"] == "a cat sat"
 
 

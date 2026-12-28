@@ -29,7 +29,7 @@ def _org_prefix(db) -> str | None:
 def _actor(token_manager) -> tuple[str | None, str | None]:
     machine = g.get("machine_caller")
     if machine is not None:
-        return "machine", f"{machine.kind}:{machine.name}#{machine.token_id}"
+        return "machine", machine.actor
     kind, discord_id = credential(token_manager)
     if discord_id:
         return kind, str(discord_id)

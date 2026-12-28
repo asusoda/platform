@@ -126,10 +126,10 @@ KINDS: dict[str, Kind] = {
 
 def target_of(row: Destination) -> Target | None:
     """The target of a destination, or None when its URL cannot be read with SECRETS_KEY."""
-    url = secrets.decrypt(str(row.url_ciphertext))
+    url = secrets.decrypt(row.url_ciphertext)
     if url is None:
         return None
-    return Target(str(row.kind), url, int(row.id), int(row.organization_id))
+    return Target(row.kind, url, row.id, row.organization_id)
 
 
 def _retry_after(response: requests.Response) -> float:
@@ -297,7 +297,7 @@ def send_event(org_id: int | None, event: str, message: events.Message, server: 
             if target is None:
                 _record(
                     db,
-                    Target(str(row.kind), "", int(row.id), org_id),
+                    Target(row.kind, "", row.id, org_id),
                     "event",
                     event,
                     message.title,

@@ -55,7 +55,7 @@ def pod_members(db, org_id: int, pod_id: str, name_of: Callable[[str], str | Non
     row = base.find_pod(db, org_id, pod_id)
     allowed = list(cast(list, row.allowed_users) or [])
     recent = _recent(db, org_id, pod_id)
-    ids = list(dict.fromkeys([*(str(connection.discord_id) for connection in recent), *allowed]))
+    ids = list(dict.fromkeys([*(connection.discord_id for connection in recent), *allowed]))
     names = _named(ids, name_of)
     return {
         "pod_id": pod_id,
@@ -66,7 +66,7 @@ def pod_members(db, org_id: int, pod_id: str, name_of: Callable[[str], str | Non
         "recent": [
             {
                 "discord_id": connection.discord_id,
-                "name": names.get(str(connection.discord_id)),
+                "name": names.get(connection.discord_id),
                 "username": connection.username,
                 "is_admin": bool(connection.is_admin),
                 "created_at": connection.created_at.isoformat() if connection.created_at else None,
@@ -108,7 +108,7 @@ def connected_now(
     # A username maps to the member who last got a certificate with it for this pod
     owners: dict[str, str] = {}
     for connection in reversed(_recent(db, org_id, pod_id)):
-        owners[str(connection.username)] = str(connection.discord_id)
+        owners[connection.username] = connection.discord_id
     names = _named(
         list(dict.fromkeys(owners[session["username"]] for session in found if session["username"] in owners)), name_of
     )

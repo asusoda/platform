@@ -59,12 +59,9 @@ def _forget_new_apps(app):
     before = {a.id for a in db.query(App.id)}
     db.close()
     yield
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         for row in db.query(App).filter(App.id.notin_(before)).all():
             service.delete_app(db, row.organization_id, str(row.name))
-    finally:
-        db.close()
 
 
 @pytest.fixture
@@ -94,13 +91,10 @@ def _issue(prefix, *scopes):
     from modules.auth import machine_tokens
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix=prefix).scalar()
         value, _ = machine_tokens.issue(db, org_id=org_id, name="ci", kind="app", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 @pytest.fixture
@@ -136,11 +130,8 @@ def _register(client, manager, manifest=None):
 
 
 def _check():
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return deploys.check_deployments(db)
-    finally:
-        db.close()
 
 
 def test_first_deploy_creates_pod_then_updates_image(client, manager, deployer, fake, healthy):
@@ -203,12 +194,9 @@ def test_secret_env_comes_from_org_secrets_and_dry_run_redacts(client, manager, 
     from core import secrets
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="ais").scalar()
         secrets.set_secret(db, org_id, "app_club_bot_discord_token", "real-token")
-    finally:
-        db.close()
     assert client.post(f"/api/apps/{name}/deploy", json={"tag": "v1"}, headers=deployer).status_code == 202
     assert fake.calls[-1][2]["env"]["DISCORD_TOKEN"] == "real-token"
 
@@ -220,11 +208,8 @@ def test_failed_health_and_rollback(client, manager, deployer, fake, healthy):
     healthy["up"] = False
     client.post(f"/api/apps/{name}/deploy", json={"tag": "v2"}, headers=deployer)
     later = datetime.datetime.now(datetime.UTC).replace(tzinfo=None) + deploys.HEALTH_TIMEOUT
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         deploys.check_deployments(db, now=later)
-    finally:
-        db.close()
 
     history = client.get(f"/api/apps/{name}/deployments", headers=manager).get_json()["deployments"]
     assert [(d["tag"], d["status"]) for d in history] == [("v2", "failed"), ("v1", "healthy")]
@@ -433,12 +418,9 @@ def test_private_repo_uses_the_github_secret_and_rollback_reuses_the_old_manifes
 
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     files, seen = github
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="ais").scalar()
         secrets.set_secret(db, org_id, manifests.GITHUB_SECRET, "ghp_test")
-    finally:
-        db.close()
     try:
         files[("ais/private", "platform.app.yaml", None)] = _yaml()
         files[("ais/private", "platform.app.yaml", "v1")] = _yaml(env={"V": "1"})
@@ -453,11 +435,8 @@ def test_private_repo_uses_the_github_secret_and_rollback_reuses_the_old_manifes
         assert client.post(f"/api/apps/{name}/rollback", headers=manager).status_code == 202
         assert fake.calls[-1][2]["env"] == {"V": "1"} and fake.calls[-1][2]["image"].endswith(":v1")
     finally:
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             secrets.delete_secret(db, org_id, manifests.GITHUB_SECRET)
-        finally:
-            db.close()
 
 
 def test_deploy_tool_previews_a_dry_run_until_confirmed(client, manager, deployer, fake, healthy):
@@ -477,11 +456,8 @@ def test_deploy_tool_previews_a_dry_run_until_confirmed(client, manager, deploye
 def _monitors(name):
     from modules.uptime.models import UptimeMonitor
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return [(m.name, m.target_kind) for m in db.query(UptimeMonitor).filter_by(target=name).all()]
-    finally:
-        db.close()
 
 
 def test_uptime_watches_a_new_app_and_forgets_a_deleted_one(client, manager):

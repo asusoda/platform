@@ -15,7 +15,7 @@ from . import service
     module="uptime",
 )
 def uptime_list(db, org, caller):
-    monitors = service.list_monitors(db, int(org.id))
+    monitors = service.list_monitors(db, org.id)
     return {"monitors": [{key: value for key, value in monitor.items() if key != "recent"} for monitor in monitors]}
 
 
@@ -43,7 +43,7 @@ FIELDS = {
     input_schema={"type": "object", "properties": {"id": ID}, "required": ["id"], "additionalProperties": False},
 )
 def uptime_get(db, org, caller, id: int):
-    return {"monitor": service.get_monitor(db, int(org.id), id)}
+    return {"monitor": service.get_monitor(db, org.id, id)}
 
 
 @tool(
@@ -53,7 +53,7 @@ def uptime_get(db, org, caller, id: int):
     module="uptime",
 )
 def uptime_targets(db, org, caller):
-    return {"apps": service.targets(db, int(org.id))}
+    return {"apps": service.targets(db, org.id)}
 
 
 @tool(
@@ -73,8 +73,8 @@ def uptime_targets(db, org, caller):
 )
 def uptime_save(db, org, caller, id: int | None = None, **body):
     if id is None:
-        return {"monitor": service.create_monitor(db, int(org.id), body)}
-    return {"monitor": service.update_monitor(db, int(org.id), id, body)}
+        return {"monitor": service.create_monitor(db, org.id, body)}
+    return {"monitor": service.update_monitor(db, org.id, id, body)}
 
 
 @tool(
@@ -90,7 +90,7 @@ def uptime_save(db, org, caller, id: int | None = None, **body):
     },
 )
 def uptime_delete(db, org, caller, ids: list[int]):
-    return service.delete_monitors(db, int(org.id), ids)
+    return service.delete_monitors(db, org.id, ids)
 
 
 @tool(
@@ -101,4 +101,4 @@ def uptime_delete(db, org, caller, ids: list[int]):
     input_schema={"type": "object", "properties": {"id": ID}, "required": ["id"], "additionalProperties": False},
 )
 def uptime_check(db, org, caller, id: int):
-    return service.check_now(db, int(org.id), id)
+    return service.check_now(db, org.id, id)

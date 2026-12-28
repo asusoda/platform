@@ -15,12 +15,9 @@ def remove_org(app):
     from core.db import db_connect
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(Organization).filter(Organization.prefix.in_(prefixes)).delete(synchronize_session=False)
         db.commit()
-    finally:
-        db.close()
 
 
 def test_org_create_starts_with_optional_modules_off(cli, client, remove_org):

@@ -24,11 +24,8 @@ class PlatformRefreshToken(sdk.RefreshToken):
 
 
 def _session(func, *args):
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return func(db, *args)
-    finally:
-        db.close()
 
 
 # the sdk is async and our db code isnt. so the db work goes to a thread, otherwise one slow query would stop every

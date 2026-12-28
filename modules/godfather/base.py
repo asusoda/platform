@@ -139,10 +139,10 @@ def keypair(db, org_id: int, kind: str) -> tuple[str, str]:
             # Another request created it first; use that one
             db.rollback()
         row = db.query(ComputeKey).filter_by(organization_id=org_id, kind=kind).one()
-    private = secrets.decrypt(str(row.private_key))
+    private = secrets.decrypt(row.private_key)
     if private is None:
         raise GodfatherError("SECRETS_KEY cannot decrypt this organization's SSH keys", 503)
-    return str(row.public_key), private
+    return row.public_key, private
 
 
 # The pod id of a row whose create request still waits for the provider
@@ -151,7 +151,7 @@ PENDING_PREFIX = "pending-"
 
 def pending(row: ComputePod) -> bool:
     """Whether the row holds a create request that the provider has not answered yet."""
-    return str(row.pod_id).startswith(PENDING_PREFIX)
+    return row.pod_id.startswith(PENDING_PREFIX)
 
 
 def find_pod(db, org_id: int, pod_id: str) -> ComputePod:
@@ -165,7 +165,7 @@ def find_pod(db, org_id: int, pod_id: str) -> ComputePod:
 
 def may_connect(row: ComputePod, discord_id: str) -> bool:
     """Whether a member may connect to a pod: it is public, or the member is in its allowed users."""
-    return bool(row.is_public) or discord_id in (cast(list, row.allowed_users) or [])
+    return bool(row.is_public) or discord_id in (row.allowed_users or [])
 
 
 def image_current(row: ComputePod) -> bool:

@@ -37,7 +37,7 @@ def endpoint(app: App) -> str:
         raise AppError("The app names no MCP server. Add mcp to its manifest", 404)
     if spec.get("url"):
         return str(spec["url"])
-    if str(app.provider) != hosting.DEFAULT or not app.pod_id:
+    if app.provider != hosting.DEFAULT or not app.pod_id:
         raise AppError("The app is not on a RunPod pod yet. Give mcp.url in its manifest", 409)
     return f"https://{app.pod_id}-{spec['port']}.proxy.runpod.net{spec.get('path') or '/mcp'}"
 

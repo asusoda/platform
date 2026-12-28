@@ -8,11 +8,11 @@ or asu or web. No Flask here.
 # its already in our own search.
 
 import hashlib
-import os
 from collections import Counter
 from urllib.parse import urlsplit, urlunsplit
 
 from core import limits
+from core.env import env_int
 from modules.knowledge.models import KnowledgeSource
 from modules.knowledge.service import KnowledgeError, new_source
 
@@ -21,11 +21,7 @@ limits.declare(DISCOVER_LIMIT, "knowledge", "Pages agents save a day", 200, wind
 
 
 def _every_hours() -> int:
-    try:
-        value = int(os.environ.get("KNOWLEDGE_DISCOVER_EVERY_HOURS", 168))
-    except ValueError:
-        return 168
-    return value if 1 <= value <= 24 * 30 else 168
+    return env_int("KNOWLEDGE_DISCOVER_EVERY_HOURS", 168, high=24 * 30)
 
 
 # HTTPS://Asu.edu/x#top and https://asu.edu/x are the same page. without this we would save it twice.

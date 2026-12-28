@@ -7,7 +7,7 @@
 import functools
 import uuid
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
@@ -495,7 +495,7 @@ def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = F
             )
             .all()
         )
-        memberships |= {int(cast(int, row.user_id)): row for row in rows}
+        memberships |= {int(row.user_id): row for row in rows}
     usernames = [
         str(wanted[missing_id].get("username"))
         for missing_id in ids
@@ -526,7 +526,7 @@ def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = F
             db.flush()
             db.add(UserOrganizationMembership(user_id=user.id, organization_id=org_id))
             continue
-        membership = memberships.get(int(user.id))
+        membership = memberships.get(user.id)
         # already in, nothing to do. so you can run this sync ten times and nobody is added twice.
         if membership is not None and membership.is_active:
             counts["already"] += 1

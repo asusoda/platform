@@ -94,9 +94,9 @@ def _connect_public(connection: HTTPConnection) -> socket.socket:
     host, port = connection.host, connection.port
     try:
         addresses = public_addresses(host, port)
-    except NoHost as e:
-        raise NameResolutionError(host, connection, socket.gaierror(str(e))) from e
-    error: OSError | None = None
+    except NoHost as error:
+        raise NameResolutionError(host, connection, socket.gaierror(str(error))) from error
+    last_error: OSError | None = None
     for address in dict.fromkeys(addresses):
         try:
             return create_connection(
@@ -105,13 +105,13 @@ def _connect_public(connection: HTTPConnection) -> socket.socket:
                 source_address=connection.source_address,
                 socket_options=connection.socket_options,
             )
-        except OSError as e:
-            error = e
-    if isinstance(error, TimeoutError):
+        except OSError as error:
+            last_error = error
+    if isinstance(last_error, TimeoutError):
         raise ConnectTimeoutError(
             connection, f"Connection to {host} timed out. (connect timeout={connection.timeout})"
-        ) from error
-    raise NewConnectionError(connection, f"Failed to establish a new connection: {error}")
+        ) from last_error
+    raise NewConnectionError(connection, f"Failed to establish a new connection: {last_error}")
 
 
 class _PublicHTTPConnection(HTTPConnection):

@@ -2,7 +2,6 @@
 
 import datetime
 import re
-from typing import cast
 
 from sqlalchemy import func
 from sqlalchemy.orm.attributes import flag_modified
@@ -51,7 +50,7 @@ def save_settings(db, org, changes: object) -> dict:
         pattern = HHMM if key == "daily_time" else SNOWFLAKE
         if not pattern.match(value):
             raise SettingsError(f"{key} is not valid" + (" (use HH:MM)" if key == "daily_time" else " (Discord id)"))
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     merged = {**(config.get("leetcode") or {}), **changes}
     config["leetcode"] = {key: value for key, value in merged.items() if value is not None}
     org.config = config

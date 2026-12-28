@@ -18,7 +18,6 @@ import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import cast
 
 from core.errors import ServiceError
 from core.time import iso, utcnow
@@ -236,10 +235,10 @@ def verify(db, token: str | None) -> MachineCaller | None:
         row.last_used_at = now
         db.commit()
     return MachineCaller(
-        token_id=int(row.id),
-        organization_id=int(row.organization_id),
-        name=str(row.name),
-        kind=str(row.kind),
+        token_id=row.id,
+        organization_id=row.organization_id,
+        name=row.name,
+        kind=row.kind,
         scopes=frozenset(row.scopes or []),
         created_by=str(row.created_by) if row.created_by is not None else None,
         limits=dict(row.limits or {}),
@@ -271,8 +270,8 @@ def revoke_children(db, org_id: int, token_ids: list[int]) -> list[int]:
         children = [row for row in rows if parent_id(row) in parents]
         for row in children:
             row.revoked_at = now
-            revoked.append(cast(int, row.id))
-        parents = {cast(int, row.id) for row in children}
+            revoked.append(row.id)
+        parents = {row.id for row in children}
     return revoked
 
 

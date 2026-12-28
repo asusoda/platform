@@ -59,8 +59,7 @@ def _token(ctx) -> str | None:
 
 
 def _list(token: str | None) -> list[types.Tool]:
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         caller = machine_tokens.verify(db, token)
         if caller is None:
             raise Unauthorized("A valid machine token is required")
@@ -75,14 +74,11 @@ def _list(token: str | None) -> list[types.Tool]:
             )
             for spec in runtime.listed(db, caller, step_up=step_up)
         ]
-    finally:
-        db.close()
 
 
 # a failed tool is a normal answer with is_error, not a crash. the agent should read it and try something else.
 def _call(token: str | None, name: str, arguments: dict | None) -> types.CallToolResult:
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         caller = machine_tokens.verify(db, token)
         if caller is None:
             return _error("A valid machine token is required")
@@ -94,8 +90,6 @@ def _call(token: str | None, name: str, arguments: dict | None) -> types.CallToo
             content=[types.TextContent(type="text", text=json.dumps(result, default=str))],
             structured_content=result if isinstance(result, dict) else {"result": result},
         )
-    finally:
-        db.close()
 
 
 def _error(message: str) -> types.CallToolResult:

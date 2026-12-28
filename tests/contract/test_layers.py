@@ -96,9 +96,6 @@ def test_the_inner_call_is_audited(client, token_for):
 
     headers = token_for("points:read")
     _call(client, headers, "modules.call", tool="points.leaderboard", arguments={})
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         actions = [e.action for e in db.query(AuditEntry).order_by(AuditEntry.id.desc()).limit(2)]
-    finally:
-        db.close()
     assert actions == ["tool modules.call", "tool points.leaderboard"]

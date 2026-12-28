@@ -15,13 +15,10 @@ def _issue(prefix, *scopes):
     from modules.auth import machine_tokens
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix=prefix).scalar()
         value, _ = machine_tokens.issue(db, org_id=org_id, name="crawler", kind="app", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 @pytest.fixture
@@ -59,12 +56,9 @@ def _schedule(client, writer, url, **extra):
 def _run(key, force=False):
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="soda").scalar()
         return crawl.run(db, org_id, key, None, force=force)
-    finally:
-        db.close()
 
 
 def _search(client, writer, query):
@@ -132,8 +126,7 @@ def test_due_sources(client, writer, pages):
     url = "https://example.edu/due"
     pages[url] = fetch.Fetched(url=url, body=_html("Due page text here."), content_type="text/html")
     key = _schedule(client, writer, url, fetch_every_hours=2)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert key in [s.key for s in crawl.due(db, limit=1000)]
         result = crawl.crawl_due(db, lambda org_id: None)
         assert result["crawled"] >= 1
@@ -144,8 +137,6 @@ def test_due_sources(client, writer, pages):
         source.enabled = False
         db.commit()
         assert key not in [s.key for s in crawl.due(db, later, limit=1000)]
-    finally:
-        db.close()
 
 
 def test_schedule_rules(client, writer, monkeypatch):

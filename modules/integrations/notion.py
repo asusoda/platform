@@ -49,7 +49,7 @@ def _reason(response: requests.Response) -> str:
 
 def call(db, org, method: str, path: str, body: dict | None = None, params: dict | None = None) -> dict:
     """One Notion API request. Raises ToolError with Notion's reason when it fails."""
-    saved = registry.org_values(db, int(org.id), "notion")
+    saved = registry.org_values(db, org.id, "notion")
     if saved is None:
         raise ToolError("Connect Notion on the Integrations page first", 409)
     headers = {"Authorization": f"Bearer {saved[NOTION_SECRET]}", "Notion-Version": VERSION}

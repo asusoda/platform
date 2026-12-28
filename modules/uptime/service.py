@@ -317,7 +317,7 @@ def delete_monitors(db, org_id: int, monitor_ids: list[int]) -> dict:
 
 def _app_url(app: App) -> tuple[str | None, str | None]:
     """The health URL of the app's pod, else the public url of its manifest. Returns (url, error)."""
-    manifest = json.loads(str(app.manifest))
+    manifest = json.loads(app.manifest)
     health = manifest.get("health") or {}
     if app.pod_id and health.get("port") and str(health.get("path", "")).startswith("/"):
         try:
@@ -342,11 +342,11 @@ def _target(db, monitor: UptimeMonitor) -> Job:
     """What a check of the monitor runs. An app on This server has a private address, which the HTTP probe refuses,
     so its provider runs the app's own health check: an HTTP path, a TCP connect, or its running state."""
     if monitor.target_kind == "url":
-        return ("url", str(monitor.target), None)
+        return ("url", monitor.target, None)
     app = db.query(App).filter_by(organization_id=monitor.organization_id, name=monitor.target).first()
     if app is None:
         return ("url", None, f"No app named {monitor.target} on the Hosting page")
-    health = json.loads(str(app.manifest)).get("health") or {}
+    health = json.loads(app.manifest).get("health") or {}
     if app.pod_id and app.provider == "server":
         check = "running" if health.get("running") else health.get("path")
         return ("app", hosting.get("server"), str(app.pod_id), int(health.get("port") or 0), check)
@@ -373,7 +373,7 @@ def _run(job: tuple[Job, int]) -> probe.Result:
 def _announce(monitor: UptimeMonitor, check: UptimeCheck) -> None:
     """Send monitor.down or monitor.up for a monitor whose state changed. emit() also saves the notification."""
     up_count = bool(check.up)
-    fields = [("Target", str(monitor.target))]
+    fields = [("Target", monitor.target)]
     if check.status_code is not None:
         fields.append(("Status", str(check.status_code)))
     if check.latency_ms is not None:
@@ -407,7 +407,7 @@ def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = Non
         error = result.error
         up_count = bool(result.ok)
         if result.ok is None and result.status_code is not None:
-            up_count = status_matches(str(monitor.expected_status), result.status_code)
+            up_count = status_matches(monitor.expected_status, result.status_code)
             if not up_count:
                 error = f"Status {result.status_code}, expected {monitor.expected_status}"
         row = UptimeCheck(
@@ -458,7 +458,7 @@ def due(db, now: datetime.datetime | None = None) -> list[UptimeMonitor]:
         if not organizations.module_enabled(org, "uptime"):
             continue
         last = monitor.last_checked_at
-        if last is None or last <= now - datetime.timedelta(minutes=int(monitor.interval_minutes)) + DUE_EARLY:
+        if last is None or last <= now - datetime.timedelta(minutes=monitor.interval_minutes) + DUE_EARLY:
             found.append(monitor)
     return found
 

@@ -79,16 +79,13 @@ def _subscription(org_id: int, on: bool) -> None:
     from modules.knowledge import shared
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.get(Organization, org_id)
         assert org is not None
         if on:
             shared.subscribe(db, org, "asu", actor="test")
         else:
             shared.unsubscribe(db, org, "asu")
-    finally:
-        db.close()
 
 
 def _wait(client, officer_headers, states, seconds=10.0):
@@ -144,14 +141,11 @@ def test_sign_in_shows_the_duo_code_and_saves_only_the_cookies(client, officer_h
     listed = client.get(BASE, headers=officer_headers).get_json()
     assert listed["signed_in"] is True
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         raw = secrets.get_secret(db, soda, service.SECRET)
         assert raw is not None and COOKIE in raw
         assert PASSWORD not in raw and NETID not in json.dumps(json.loads(raw)["state"])
         audit = [row.to_dict() for row in db.query(AuditEntry).filter(AuditEntry.action.like("%asu%")).all()]
-    finally:
-        db.close()
     assert audit and all(PASSWORD not in json.dumps(row) for row in audit)
     assert PASSWORD not in caplog.text
     assert PASSWORD not in json.dumps([waiting, done, listed])
@@ -230,11 +224,8 @@ def test_signed_in_results_are_not_indexed(client, officer_headers, soda, fake):
     fake.pages[sundevil_central.CLUBS_URL] = _page("sundevil_clubs.html", sundevil_central.clubs_url("robotics"))
     headers = _token(client, officer_headers, soda, ["knowledge:read"])
     assert _query(client, headers, "clubs").status_code == 200
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         keys = [k for (k,) in db.query(KnowledgeSource.key).filter_by(organization_id=soda).all()]
-    finally:
-        db.close()
     assert not [k for k in keys if "clubs" in k or "sundevil" in k]
 
 

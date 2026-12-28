@@ -19,13 +19,10 @@ def _issue(prefix, *scopes):
     from modules.auth import machine_tokens
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix=prefix).scalar()
         value, _ = machine_tokens.issue(db, org_id=org_id, name="search", kind="app", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 @pytest.fixture

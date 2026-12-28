@@ -20,11 +20,8 @@ def _ais_id() -> int:
     from core.db import db_connect
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return db.query(Organization).filter_by(prefix="ais").one().id
-    finally:
-        db.close()
 
 
 def test_listing_names_events_kinds_and_feeds(client, officer_headers, sent):
@@ -148,12 +145,9 @@ def test_hourly_limit_is_stored_for_each_event(client, officer_headers, sent, mo
     titles = sorted(payload["embeds"][0]["title"] for _, payload in sent)
     assert len(titles) == 3 and titles[0] == "KeyError" and all(t.startswith("Order") for t in titles[1:])
     # The count is in usage_counters, so every process and session sees it
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert limits.used(db, _ais_id(), "alerts.messages") == 2
         assert limits.take(db, _ais_id(), "alerts.messages", sub="order.created") is False
-    finally:
-        db.close()
 
 
 def test_failed_job_of_an_org_sends_job_failed(client, officer_headers, sent):

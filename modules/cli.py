@@ -71,14 +71,11 @@ def org_list():
     """List organizations."""
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         for org in db.query(Organization).order_by(Organization.id).all():
             status = "active" if org.is_active else "inactive"
             click.echo(f"{org.id}\t{org.prefix}\t{org.name}\tguild {org.guild_id}\t{status}")
             _print_modules(org)
-    finally:
-        db.close()
 
 
 @org_cli.command("modules")
@@ -89,8 +86,7 @@ def org_modules(prefix, modules_on, modules_off):
     """Show or change an organization's module switches."""
     from modules.organizations import service
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = service.find_by_prefix(db, prefix)
         if org is None:
             raise click.ClickException(f"No organization with prefix {prefix}")
@@ -101,8 +97,6 @@ def org_modules(prefix, modules_on, modules_off):
             except service.ModuleError as error:
                 raise click.ClickException(str(error)) from error
         _print_modules(org)
-    finally:
-        db.close()
 
 
 @jobs_cli.command("list")

@@ -100,11 +100,8 @@ def _org_id(name="ais"):
     from core.db import db_connect
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return db.query(Organization).filter_by(prefix=name).one().id
-    finally:
-        db.close()
 
 
 def test_org_embeddings_replace_the_deployment_default(client, officer_headers, cleared, public_dns, monkeypatch):
@@ -128,12 +125,9 @@ def test_org_embeddings_replace_the_deployment_default(client, officer_headers, 
     shown = {f["name"]: f["value"] for f in entry["fields"]}
     assert shown["embeddings_url"] == "https://e.example/v1" and shown["embeddings_api_key"] is None
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         own = embedder.for_org(db, _org_id())
         other = embedder.for_org(db, _org_id("soda"))
-    finally:
-        db.close()
     assert own is not None and own.model == "org-model" and own.public_only
     assert other is not None and other.model == "deployment-model" and not other.public_only
 
@@ -147,16 +141,13 @@ def test_org_firecrawl_and_searxng(client, officer_headers, cleared, public_dns,
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
     client.put(f"{BASE}/firecrawl", json={"fields": {"firecrawl_url": "https://fc.example"}}, headers=officer_headers)
     client.put(f"{BASE}/searxng", json={"fields": {"searxng_url": "https://s.example"}}, headers=officer_headers)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert fetch.firecrawl_for(db, _org_id()) == fetch.Firecrawl("https://fc.example", None, public_only=True)
         assert fetch.firecrawl_for(db, _org_id("soda")) is None
         with settings.query_scope(db, _org_id()):
             search = settings.settings().search
             assert search.base_url == "https://s.example" and search.engines == settings.DEFAULT_ENGINES
         assert settings.settings().search.base_url == "http://searxng:8080"
-    finally:
-        db.close()
 
 
 def test_openrouter_key_and_test(client, officer_headers, cleared, monkeypatch):
@@ -219,12 +210,9 @@ def test_embeddings_use_the_openrouter_key(client, officer_headers, cleared, pub
 
     fields = {"embeddings_url": "https://openrouter.ai/api/v1", "embeddings_model": "org-model"}
     assert client.put(f"{BASE}/embeddings", json={"fields": fields}, headers=officer_headers).status_code == 200
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert _embedder_key(db, _org_id("soda")) == "deployment-or"
         assert _embedder_key(db, _org_id()) is None
-    finally:
-        db.close()
 
     client.put(f"{BASE}/openrouter", json={"fields": {"openrouter_api_key": "org-or"}}, headers=officer_headers)
     posted = []
@@ -247,19 +235,13 @@ def test_embeddings_use_the_openrouter_key(client, officer_headers, cleared, pub
 
     own = {"embeddings_api_key": "embed-key"}
     client.put(f"{BASE}/embeddings", json={"fields": own}, headers=officer_headers)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert _embedder_key(db, _org_id()) == "embed-key"
-    finally:
-        db.close()
 
     other = {"embeddings_url": "https://e.example/v1", "embeddings_api_key": None}
     client.put(f"{BASE}/embeddings", json={"fields": other}, headers=officer_headers)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert _embedder_key(db, _org_id()) is None
-    finally:
-        db.close()
 
 
 def test_an_http_url_for_a_keyed_service_is_refused(client, officer_headers, cleared, public_dns):

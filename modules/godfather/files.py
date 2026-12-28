@@ -94,7 +94,7 @@ class PodFiles:
     def __enter__(self) -> "PodFiles":
         return self
 
-    def __exit__(self, *exc) -> None:
+    def __exit__(self, *_error) -> None:
         self.close()
 
     def close(self) -> None:

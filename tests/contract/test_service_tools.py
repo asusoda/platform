@@ -117,11 +117,8 @@ def test_session_acts_as_the_workspace_user(client, officer_headers, connected):
     from core.db import db_connect
 
     _save(client, officer_headers, "google", {"google_subject": "officer@club.org"})
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         signed = google.session(db, connected, google.GMAIL_READ)
-    finally:
-        db.close()
     assert signed.credentials._subject == "officer@club.org"
     assert signed.credentials._scopes == [google.GMAIL_READ]
 

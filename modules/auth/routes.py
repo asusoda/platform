@@ -5,7 +5,11 @@ tuple or a response. A ServiceError becomes {"error": message} with its status a
 session back.
 """
 
+from collections.abc import Callable
+from functools import wraps
+
 from flask import Blueprint, Response, g, jsonify
+from sqlalchemy.orm import Session
 
 from core.db import db_connect
 from core.errors import ServiceError
@@ -46,6 +50,15 @@ def respond(db, view, *args, **kwargs):
 
 # all the *_route helpers below do the same dance: open a session -> find the org -> check the module is on -> run
 # the view -> close the session. so a view is only the interesting part, and nobody can forget the close.
+def _run_view(view, find_org: Callable[[Session], Organization | None], path_args: dict, module: str | None = None):
+    """Run view(db, org, **path_args) for the org that find_org(db) gives. No org is a 404."""
+    with db_connect.SessionLocal() as db:
+        org = find_org(db)
+        if org is None:
+            return error_response("Organization not found", 404)
+        return module_off(org, module) or respond(db, view, org, **path_args)
+
+
 def machine_route(blueprint: Blueprint, rule: str, scope: str, methods: list[str], *, module: str | None = None):
     """Register a route for machine tokens holding scope. The view gets (db, org, **path args).
 
@@ -53,17 +66,14 @@ def machine_route(blueprint: Blueprint, rule: str, scope: str, methods: list[str
     """
 
     def decorator(view):
-        def wrapper(**kwargs):
-            db = db_connect.SessionLocal()
-            try:
+        @wraps(view)
+        def wrapper(**path_args):
+            with db_connect.SessionLocal() as db:
                 org = token_org(db)
                 if org is None:
                     return error_response(INACTIVE_ORG, 403)
-                return module_off(org, module) or respond(db, view, org, **kwargs)
-            finally:
-                db.close()
+                return module_off(org, module) or respond(db, view, org, **path_args)
 
-        wrapper.__name__ = view.__name__
         blueprint.route(rule, methods=methods)(machine_scope_required(scope)(wrapper))
         return view
 
@@ -77,17 +87,13 @@ def officer_route(blueprint: Blueprint, rule: str, methods: list[str], *, module
     """
 
     def decorator(view):
-        def wrapper(org_prefix, **kwargs):
-            db = db_connect.SessionLocal()
-            try:
-                org = organizations.find_by_prefix(db, org_prefix, active_only=True)
-                if org is None:
-                    return error_response("Organization not found", 404)
-                return module_off(org, module) or respond(db, view, org, **kwargs)
-            finally:
-                db.close()
+        @wraps(view)
+        def wrapper(org_prefix, **path_args):
+            def find_org(db):
+                return organizations.find_by_prefix(db, org_prefix, active_only=True)
 
-        wrapper.__name__ = view.__name__
+            return _run_view(view, find_org, path_args, module)
+
         blueprint.route(f"/<string:org_prefix>{rule}", methods=methods)(auth_required(wrapper))
         return view
 
@@ -98,17 +104,13 @@ def public_route(blueprint: Blueprint, rule: str, methods: list[str]):
     """Register an open route under /<org_prefix>, active org or not. The view gets (db, org, **path args)."""
 
     def decorator(view):
-        def wrapper(org_prefix, **kwargs):
-            db = db_connect.SessionLocal()
-            try:
-                org = organizations.find_by_prefix(db, org_prefix)
-                if org is None:
-                    return error_response("Organization not found", 404)
-                return respond(db, view, org, **kwargs)
-            finally:
-                db.close()
+        @wraps(view)
+        def wrapper(org_prefix, **path_args):
+            def find_org(db):
+                return organizations.find_by_prefix(db, org_prefix)
 
-        wrapper.__name__ = view.__name__
+            return _run_view(view, find_org, path_args)
+
         blueprint.route(f"/<string:org_prefix>{rule}", methods=methods)(wrapper)
         return view
 
@@ -122,17 +124,13 @@ def org_id_route(blueprint: Blueprint, rule: str, methods: list[str]):
     """
 
     def decorator(view):
-        def wrapper(org_id, **kwargs):
-            db = db_connect.SessionLocal()
-            try:
-                org = organizations.active_org(db, org_id)
-                if org is None:
-                    return error_response("Organization not found", 404)
-                return respond(db, view, org, **kwargs)
-            finally:
-                db.close()
+        @wraps(view)
+        def wrapper(org_id, **path_args):
+            def find_org(db):
+                return organizations.active_org(db, org_id)
 
-        wrapper.__name__ = view.__name__
+            return _run_view(view, find_org, path_args)
+
         blueprint.route(f"/<int:org_id>{rule}", methods=methods)(auth_required(wrapper))
         return view
 
@@ -142,12 +140,9 @@ def org_id_route(blueprint: Blueprint, rule: str, methods: list[str]):
 def member_view(view):
     """Wrap a view for members signed in with Discord (member_required). It gets (db, org, discord_id, **path args)."""
 
-    def wrapper(org_prefix, user_discord_id=None, organization=None, **kwargs):
-        db = db_connect.SessionLocal()
-        try:
-            return respond(db, view, organization, str(user_discord_id), **kwargs)
-        finally:
-            db.close()
+    @wraps(view)
+    def wrapper(org_prefix, user_discord_id=None, organization=None, **path_args):
+        with db_connect.SessionLocal() as db:
+            return respond(db, view, organization, str(user_discord_id), **path_args)
 
-    wrapper.__name__ = view.__name__
     return member_required(wrapper)

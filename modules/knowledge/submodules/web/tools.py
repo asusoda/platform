@@ -42,7 +42,7 @@ def connected(db, org_id: int) -> bool:
 def web_search(db, org, caller, query: str, time_range: str | None = None):
     params = {"query": query, **({"time_range": time_range} if time_range else {})}
     try:
-        with query_scope(db, int(org.id)):
+        with query_scope(db, org.id):
             citation, text = web.answer(params)
     except QueryError as error:
         raise ToolError(str(error), 404) from error

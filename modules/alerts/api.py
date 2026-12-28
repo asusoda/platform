@@ -20,11 +20,6 @@ def _route(rule: str, methods: list[str]):
     return officer_route(alerts_blueprint, f"/alerts{rule}", methods)
 
 
-def _actor() -> str:
-    principal = access.current_principal()
-    return f"officer:{principal.discord_id}" if principal and principal.discord_id else "officer"
-
-
 @_route("", ["GET"])
 def list_destinations(db, org):
     return service.listing(db, org)
@@ -46,7 +41,7 @@ def list_deliveries(db, org):
 
 @_route("", ["POST"])
 def create_destination(db, org):
-    return service.create(db, org, json_body(), _actor()), 201
+    return service.create(db, org, json_body(), access.actor_name("officer")), 201
 
 
 @_route("/<int:destination_id>", ["PUT"])

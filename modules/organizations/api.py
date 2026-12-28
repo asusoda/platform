@@ -26,15 +26,12 @@ def _caller_id() -> str | None:
 @auth_required
 def get_organizations():
     """The active orgs the caller can see."""
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         orgs = db.query(Organization).filter_by(is_active=True).order_by(Organization.id).all()
         visible = visible_org_filter()
         if visible is not None:
-            orgs = [org for org in orgs if str(org.guild_id) in visible]
+            orgs = [org for org in orgs if org.guild_id in visible]
         return jsonify([org.to_dict() for org in orgs])
-    finally:
-        db.close()
 
 
 @org_id_route(organizations_blueprint, "", ["GET"])

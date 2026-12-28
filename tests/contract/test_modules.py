@@ -96,13 +96,10 @@ def test_a_legacy_key_sets_the_new_key(client, officer_headers, soda_id, legacy,
     assert response.status_code == 200
     states = {m["name"]: m["enabled"] for m in response.get_json()["modules"]}
     assert legacy not in states and states[key] is False
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.get(Organization, soda_id)
         assert org is not None
         saved = (org.config or {})["modules"]
-    finally:
-        db.close()
     assert legacy not in saved and saved[key] is False
 
 
@@ -117,15 +114,12 @@ def test_a_sub_module_turned_on_runs_on_enable(app, monkeypatch):
     monkeypatch.setitem(
         submodules.SUBMODULES, "points.store", replace(store, on_enable=lambda db, org_id: calls.append(org_id))
     )
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.query(Organization).filter_by(prefix="ais").one()
         service.set_modules(db, org, {"points.store": False})
         service.set_modules(db, org, {"points.store": True})
         service.set_modules(db, org, {"points.store": True})
         assert calls == [org.id]
-    finally:
-        db.close()
 
 
 def test_points_off_hides_public_leaderboard(client, officer_headers, soda_id):
@@ -251,8 +245,7 @@ def test_games_follow_the_switch_of_the_officers_org(client, officer_headers, so
     from modules.bot.submodules.games import service
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org = db.get(Organization, soda_id)
         assert org is not None
         guild = org.guild_id
@@ -263,5 +256,3 @@ def test_games_follow_the_switch_of_the_officers_org(client, officer_headers, so
         db.expire_all()
         assert service.enabled_for_guilds(db, [guild]) is False
         assert service.enabled_for_guilds(db, []) is False
-    finally:
-        db.close()

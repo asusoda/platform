@@ -7,12 +7,9 @@ from tests.contract.tool_names import every_name
 def _issue(*scopes):
     from modules.auth import machine_tokens
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         value, _ = machine_tokens.issue(db, org_id=1, name="batcher", kind="agent", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 def _batch(client, headers, calls, **extra):
@@ -84,11 +81,8 @@ def test_each_call_in_a_batch_is_audited(client):
     from core.audit import AuditEntry
 
     headers = _issue("org:read")
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         last = db.query(AuditEntry.id).order_by(AuditEntry.id.desc()).limit(1).scalar() or 0
         _batch(client, headers, [{"tool": "org.info"}, {"tool": "org.branding"}])
         actions = [e.action for e in db.query(AuditEntry).filter(AuditEntry.id > last).order_by(AuditEntry.id)]
         assert actions == ["tool org.info", "tool org.branding", "tool batch"]
-    finally:
-        db.close()

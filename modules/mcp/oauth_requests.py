@@ -81,9 +81,9 @@ def officer_orgs(db, discord_id: str, org_id: int | None = None) -> list[Organiz
         raise DiscordUnavailable("BOT_TOKEN is not set")
     guilds = {
         str(guild)
-        for guild in directory.officer_guilds(discord_id, [(str(org.guild_id), org.officer_role_id) for org in orgs])
+        for guild in directory.officer_guilds(discord_id, [(org.guild_id, org.officer_role_id) for org in orgs])
     }
-    return [org for org in orgs if str(org.guild_id) in guilds]
+    return [org for org in orgs if org.guild_id in guilds]
 
 
 def signed_in(db, row: OAuthRequest, discord_id: str, org_ids: list[int]) -> str:

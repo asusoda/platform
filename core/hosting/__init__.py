@@ -17,6 +17,8 @@ from typing import Any, Protocol
 from core.errors import ServiceError
 
 DEFAULT = "runpod"
+# A pod in this state is gone for good and is never adopted
+TERMINATED = "TERMINATED"
 
 
 class HostingError(RuntimeError):
@@ -132,10 +134,6 @@ def get(name: object) -> HostingProvider:
         known = ", ".join(sorted(PROVIDERS)) or "none"
         raise ProviderError(f"provider must be one of: {known}")
     return provider
-
-
-# A pod in this state is gone for good and is never adopted
-TERMINATED = "TERMINATED"
 
 
 # create can time out on our side and still work on theirs. if we just try again we pay for two pods. so first look

@@ -17,7 +17,7 @@ tool = partial(_tool, module="hosting")
     scope="apps:read",
 )
 def apps_list(db, org, caller):
-    apps = service.list_apps(db, int(org.id))
+    apps = service.list_apps(db, org.id)
     return {"apps": [{key: value for key, value in app.items() if key != "manifest"} for app in apps]}
 
 
@@ -31,7 +31,7 @@ NAME = {"type": "string", "minLength": 1, "maxLength": 64}
     input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
 )
 def apps_get(db, org, caller, name: str):
-    return service.get_app(db, int(org.id), name) | {"deployments": service.deployments(db, int(org.id), name)}
+    return service.get_app(db, org.id, name) | {"deployments": service.deployments(db, org.id, name)}
 
 
 @tool(
@@ -58,7 +58,7 @@ def apps_get(db, org, caller, name: str):
     },
 )
 def apps_register(db, org, caller, name: str, manifest=None, repo=None, manifest_path=None, provider=None, pod_id=None):
-    return service.put_app(db, int(org.id), name, manifest, repo, manifest_path, provider, pod_id)
+    return service.put_app(db, org.id, name, manifest, repo, manifest_path, provider, pod_id)
 
 
 @tool(
@@ -69,15 +69,15 @@ def apps_register(db, org, caller, name: str, manifest=None, repo=None, manifest
     input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
 )
 def apps_delete(db, org, caller, name: str):
-    return service.delete_app(db, int(org.id), name)
+    return service.delete_app(db, org.id, name)
 
 
 def _deploy_preview(db, org, caller, name: str, tag: str, ref: str | None = None):
-    return deploys.deploy(db, int(org.id), str(org.prefix), name, tag, caller.actor, dry_run=True, ref=ref)
+    return deploys.deploy(db, org.id, org.prefix, name, tag, caller.actor, dry_run=True, ref=ref)
 
 
 def _rollback_preview(db, org, caller, name: str):
-    return deploys.rollback(db, int(org.id), str(org.prefix), name, caller.actor, dry_run=True)
+    return deploys.rollback(db, org.id, org.prefix, name, caller.actor, dry_run=True)
 
 
 @tool(
@@ -97,7 +97,7 @@ def _rollback_preview(db, org, caller, name: str):
     },
 )
 def apps_deploy(db, org, caller, name: str, tag: str, ref: str | None = None):
-    return deploys.deploy(db, int(org.id), str(org.prefix), name, tag, caller.actor, ref=ref)
+    return deploys.deploy(db, org.id, org.prefix, name, tag, caller.actor, ref=ref)
 
 
 @tool(
@@ -108,7 +108,7 @@ def apps_deploy(db, org, caller, name: str, tag: str, ref: str | None = None):
     input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
 )
 def apps_rollback(db, org, caller, name: str):
-    return deploys.rollback(db, int(org.id), str(org.prefix), name, caller.actor)
+    return deploys.rollback(db, org.id, org.prefix, name, caller.actor)
 
 
 @tool(
@@ -118,7 +118,7 @@ def apps_rollback(db, org, caller, name: str):
     input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
 )
 def apps_pod(db, org, caller, name: str):
-    return {"pod": service.pod(db, int(org.id), name)}
+    return {"pod": service.pod(db, org.id, name)}
 
 
 @tool(
@@ -129,7 +129,7 @@ def apps_pod(db, org, caller, name: str):
     input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
 )
 def apps_mcp_tools(db, org, caller, name: str):
-    return {"tools": app_mcp.list_tools(db, int(org.id), name)}
+    return {"tools": app_mcp.list_tools(db, org.id, name)}
 
 
 @tool(
@@ -148,7 +148,7 @@ def apps_mcp_tools(db, org, caller, name: str):
     },
 )
 def apps_mcp_call(db, org, caller, name: str, tool: str, arguments: dict | None = None):
-    return app_mcp.call_tool(db, int(org.id), name, tool, arguments)
+    return app_mcp.call_tool(db, org.id, name, tool, arguments)
 
 
 @tool(
@@ -166,7 +166,7 @@ def apps_templates(db, org, caller):
     scope="apps:read",
 )
 def hosting_providers(db, org, caller):
-    return {"providers": hosting.listing(db, int(org.id))}
+    return {"providers": hosting.listing(db, org.id)}
 
 
 @tool(
@@ -190,7 +190,7 @@ def hosting_providers(db, org, caller):
     },
 )
 def apps_create_from_template(db, org, caller, template: str, name: str, values=None, secrets=None, provider=None):
-    return templates.create(db, int(org.id), template, name, values, secrets, provider, caller.actor)
+    return templates.create(db, org.id, template, name, values, secrets, provider, caller.actor)
 
 
 @tool(
@@ -205,7 +205,7 @@ def apps_create_from_template(db, org, caller, template: str, name: str, values=
     },
 )
 def apps_action(db, org, caller, name: str, action: str):
-    return service.app_action(db, int(org.id), name, action)
+    return service.app_action(db, org.id, name, action)
 
 
 @tool(
@@ -220,7 +220,7 @@ def apps_action(db, org, caller, name: str, action: str):
     },
 )
 def apps_logs(db, org, caller, name: str, lines: int = 200):
-    return service.app_logs(db, int(org.id), name, lines)
+    return service.app_logs(db, org.id, name, lines)
 
 
 @_tool(
@@ -230,7 +230,7 @@ def apps_logs(db, org, caller, name: str, lines: int = 200):
     scope="submodules:read",
 )
 def shared_apps_list(db, org, caller):
-    return {"apps": shared.for_org(db, int(org.id))}
+    return {"apps": shared.for_org(db, org.id)}
 
 
 @_tool(
@@ -249,4 +249,4 @@ def shared_apps_list(db, org, caller):
     },
 )
 def shared_apps_subscribe(db, org, caller, name: str, emails=None):
-    return shared.subscribe(db, int(org.id), name, emails, caller.actor)
+    return shared.subscribe(db, org.id, name, emails, caller.actor)

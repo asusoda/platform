@@ -9,19 +9,12 @@ from typing import Any, cast
 
 from sqlalchemy.orm.attributes import flag_modified
 
+from core.env import env_int
 from modules.knowledge.service import KnowledgeError
 from modules.organizations.models import Organization
 
 MODES = ("hybrid", "text", "vector")
 CONFIG_KEY = "knowledge"
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        value = int(os.environ.get(name, default))
-    except ValueError:
-        return default
-    return value if value > 0 else default
 
 
 def _env_distance() -> float:
@@ -35,7 +28,7 @@ def _env_distance() -> float:
 def defaults() -> dict:
     """The settings an org gets when it sets none."""
     return {
-        "chunk_chars": _env_int("KNOWLEDGE_CHUNK_CHARS", 300),
+        "chunk_chars": env_int("KNOWLEDGE_CHUNK_CHARS", 300),
         "chunk_overlap": 0,
         "mode": "hybrid",
         "top_k": 8,
@@ -59,7 +52,7 @@ def _org(db, org_id: int) -> Organization:
 def for_org(db, org_id: int | None) -> dict:
     """The org's settings with defaults filled in. None (a shared submodule's source) gives the defaults."""
     org = db.query(Organization).filter_by(id=org_id).first()
-    saved = ((cast(dict, org.config) or {}).get(CONFIG_KEY) or {}) if org is not None else {}
+    saved = ((org.config or {}).get(CONFIG_KEY) or {}) if org is not None else {}
     base = defaults()
     return base | {key: value for key, value in saved.items() if key in base}
 
@@ -86,7 +79,7 @@ def update(db, org_id: int, changes: object) -> dict:
     if not isinstance(changes, dict) or not changes:
         raise KnowledgeError("Send an object with one or more knowledge settings")
     org = _org(db, org_id)
-    config = dict(cast(dict, org.config) or {})
+    config = dict(org.config or {})
     saved = dict(config.get(CONFIG_KEY) or {})
     for key, value in cast(dict[str, Any], changes).items():
         if value is None:

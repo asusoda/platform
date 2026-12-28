@@ -73,16 +73,13 @@ def test_tool_calls_are_audited(client, token_for):
     from core.db import db_connect
 
     client.post("/api/tools/org.info", headers=token_for("org:read"))
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         entry = db.query(AuditEntry).order_by(AuditEntry.id.desc()).first()
         assert entry is not None and entry.actor_id is not None
         assert entry.action == "tool org.info"
         assert entry.source == "api"
         assert entry.org == "soda"
         assert entry.actor_id.startswith("agent:test-agent#")
-    finally:
-        db.close()
 
 
 @pytest.fixture

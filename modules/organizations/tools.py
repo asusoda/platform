@@ -107,7 +107,7 @@ SECRET_NAME = {"type": "string", "minLength": 1, "maxLength": 100}
     scope="secrets:manage",
 )
 def secrets_list(db, org, caller):
-    return service.secret_names(db, int(org.id))
+    return service.secret_names(db, org.id)
 
 
 @tool(
@@ -123,7 +123,7 @@ def secrets_list(db, org, caller):
 )
 def secrets_set(db, org, caller, name: str, value: str):
     try:
-        service.save_secret(db, int(org.id), name, value, caller.actor)
+        service.save_secret(db, org.id, name, value, caller.actor)
     except secrets.SecretsError as error:
         raise ToolError(str(error), 503 if "SECRETS_KEY" in str(error) else 400) from error
     return {"name": name, "set": True}
@@ -141,7 +141,7 @@ def secrets_set(db, org, caller, name: str, value: str):
     },
 )
 def secrets_delete(db, org, caller, names: list[str]):
-    return service.delete_secrets(db, int(org.id), names)
+    return service.delete_secrets(db, org.id, names)
 
 
 @tool(
@@ -150,7 +150,7 @@ def secrets_delete(db, org, caller, names: list[str]):
     scope="tokens:manage",
 )
 def tokens_list(db, org, caller):
-    return {"tokens": machine_tokens.list_active(db, int(org.id)), "scopes": scopes.SCOPES}
+    return {"tokens": machine_tokens.list_active(db, org.id), "scopes": scopes.SCOPES}
 
 
 @tool(
@@ -188,4 +188,4 @@ def tokens_create(db, org, caller, **data):
     },
 )
 def tokens_revoke(db, org, caller, ids: list[int]):
-    return service.revoke_tokens(db, int(org.id), ids)
+    return service.revoke_tokens(db, org.id, ids)

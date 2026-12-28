@@ -104,7 +104,7 @@ def _reason(response: requests.Response) -> str:
 # doesnt tell you if a file is missing or just not shared with you.
 def call(db, org, scope: str, method: str, url: str, **kwargs: Any) -> requests.Response:
     """One Google API request. Raises ToolError with Google's reason when it fails."""
-    signed = session(db, int(org.id), scope)
+    signed = session(db, org.id, scope)
     try:
         response = signed.request(method, url, timeout=TIMEOUT_SECONDS, **kwargs)
     except GoogleAuthError as error:

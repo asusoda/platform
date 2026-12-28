@@ -65,11 +65,8 @@ def _check_deployments():
     from core.db import db_connect
     from hosting import deploys
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return deploys.check_deployments(db)
-    finally:
-        db.close()
 
 
 def test_this_server_is_a_provider_when_the_runner_is_there(client, officer_headers, runner):
@@ -171,12 +168,9 @@ def test_a_legacy_container_moves_to_its_new_name_at_the_next_deploy(client, off
     legacy = f"app-soda-{name}"
     assert client.post(f"{base}/deploy", json={"tag": "1.31.0"}, headers=officer_headers).status_code == 202
     runner.containers[legacy] = {**runner.containers.pop(f"app-soda--{name}"), "Name": legacy, "Id": legacy}
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(App).filter_by(name=name).update({"pod_id": legacy})
         db.commit()
-    finally:
-        db.close()
     assert client.get(f"{base}/pod", headers=officer_headers).get_json()["pod"]["id"] == legacy
 
     deployed = client.post(f"{base}/deploy", json={"tag": "1.32.0"}, headers=officer_headers)

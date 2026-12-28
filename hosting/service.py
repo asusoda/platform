@@ -158,7 +158,7 @@ def put_app(
     app = db.query(App).filter_by(organization_id=org_id, name=name).first()
     new = app is None
     chosen = base.provider(provider).name if provider is not None else None
-    target = chosen or (str(app.provider) if app is not None else hosting.DEFAULT)
+    target = chosen or (app.provider if app is not None else hosting.DEFAULT)
     manifests.validated(manifest, target)
     if org_id is not None and "access" in manifest:
         raise AppError("Invalid manifest: access is only for shared apps")
@@ -191,7 +191,7 @@ def _take_pod(db, org_id: int | None, app: App, pod_id: Any) -> None:
     """Give app the RunPod pod pod_id that an officer names, after the org's RunPod key finds it."""
     if not isinstance(pod_id, str) or not POD_ID_PATTERN.match(pod_id):
         raise AppError("pod_id must be a RunPod pod id")
-    if str(app.provider) != hosting.DEFAULT:
+    if app.provider != hosting.DEFAULT:
         raise AppError("Only an app on RunPod can adopt a pod")
     if app.pod_id and app.pod_id != pod_id:
         raise AppError("The app already has a pod", 409)
@@ -249,7 +249,7 @@ def pod(db, org_id: int | None, name: str) -> dict | None:
     if not app.pod_id:
         return None
     try:
-        return base.client_for(db, org_id, str(app.provider)).get_pod(str(app.pod_id))
+        return base.client_for(db, org_id, app.provider).get_pod(str(app.pod_id))
     except hosting.HostingError as error:
         raise AppError(error.message, 502) from error
 
@@ -262,7 +262,7 @@ def _deployed(db, org_id: int | None, name: str) -> tuple[App, hosting.HostingCl
     app = base.find(db, org_id, name)
     if not app.pod_id:
         raise AppError("The app is not deployed yet", 409)
-    return app, base.client_for(db, org_id, str(app.provider))
+    return app, base.client_for(db, org_id, app.provider)
 
 
 def app_action(db, org_id: int | None, name: str, action: Any) -> dict:

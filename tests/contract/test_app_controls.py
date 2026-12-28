@@ -159,11 +159,8 @@ def test_a_database_part_is_healthy_by_tcp(client, officer_headers, runner, apps
     name = _deployed(client, officer_headers, apps, tcp_db)
     from core.db import db_connect
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         deploys.check_deployments(db)
-    finally:
-        db.close()
     assert ("health", "soda", name, 5432, None) in runner.calls
     detail = client.get(f"/api/dashboard/soda/apps/{name}", headers=officer_headers).get_json()
     assert detail["latest_deployment"]["status"] == "healthy"
@@ -185,11 +182,8 @@ def test_a_worker_with_no_port_is_healthy_while_it_runs(client, officer_headers,
 
     worker = {k: v for k, v in CRM_DB.items() if k not in ("alias", "health")} | {"health": {"running": True}}
     name = _deployed(client, officer_headers, apps, worker)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         deploys.check_deployments(db)
-    finally:
-        db.close()
     detail = client.get(f"/api/dashboard/soda/apps/{name}", headers=officer_headers).get_json()
     assert detail["latest_deployment"]["status"] == "healthy"
 
@@ -207,8 +201,7 @@ def test_uptime_checks_a_this_server_app_through_its_health_check(client, office
         apps,
         {k: v for k, v in CRM_DB.items() if k not in ("alias", "health")} | {"health": {"running": True}},
     )
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         org_id = db.query(Organization.id).filter_by(prefix="soda").scalar()
         monitors = []
         for name in (web, worker):
@@ -232,5 +225,3 @@ def test_uptime_checks_a_this_server_app_through_its_health_check(client, office
         assert ("health", "soda", web, 80, "/alive") in runner.calls
         runner.up = False
         assert [r["up"] for r in uptime.check(db, monitors)] == [False, True]
-    finally:
-        db.close()

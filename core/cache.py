@@ -36,6 +36,11 @@ LISTEN_POLL_SECONDS = 5.0
 RECONNECT_SECONDS = 5.0
 
 
+# The one LISTEN thread of this process
+_listener: threading.Thread | None = None
+_listener_lock = threading.Lock()
+
+
 class TTLCache:
     """Values by tuple key, each kept for its own number of seconds. The oldest entry goes first when full."""
 
@@ -138,10 +143,6 @@ def apply_message(payload: str) -> int:
         logger.warning("cache message ignored payload=%r", payload[:200])
         return 0
     return cache.invalidate(*prefix)
-
-
-_listener: threading.Thread | None = None
-_listener_lock = threading.Lock()
 
 
 def _listen_once() -> None:

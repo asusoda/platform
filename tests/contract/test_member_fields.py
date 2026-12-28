@@ -64,27 +64,21 @@ def carol(app):
     from modules.members.models import User, UserOrganizationMembership
 
     yield EMAIL
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         user = db.query(User).filter_by(email=EMAIL).first()
         if user:
             db.query(UserOrganizationMembership).filter_by(user_id=user.id).delete()
             db.delete(user)
             db.commit()
-    finally:
-        db.close()
 
 
 def _stored(email):
     from core.db import db_connect
     from modules.members.models import User
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         user = db.query(User).filter_by(email=email).one()
         return user.student_id, user.class_standing
-    finally:
-        db.close()
 
 
 def test_legacy_keys_are_accepted_and_returned(client, officer_headers, carol):

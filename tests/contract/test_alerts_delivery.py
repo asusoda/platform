@@ -18,11 +18,8 @@ LONG = "x" * 5000
 def _org_id() -> int:
     from modules.organizations.models import Organization
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         return int(db.query(Organization).filter_by(prefix="ais").one().id)
-    finally:
-        db.close()
 
 
 def _error(org_id: int) -> None:
@@ -87,12 +84,9 @@ def _member(org_id: int) -> None:
 def _crawl_failed(org_id: int) -> None:
     from modules.knowledge import runs
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         runs.record(db, org_id, "e2e-docs", "crawl", runs.Timer(), error="Timeout after 30 seconds")
         db.rollback()
-    finally:
-        db.close()
 
 
 def _monitor(up: bool) -> Callable[[int], None]:
@@ -112,22 +106,16 @@ def _asu_expired(org_id: int, monkeypatch) -> None:
 
     monkeypatch.setattr(service, "_saved", lambda db, org: {"state": {}, "signed_in_by": "officer"})
     monkeypatch.setattr(service, "_save", lambda db, org, value, actor: None)
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         service._expire(db, org_id, "ais")
-    finally:
-        db.close()
 
 
 def _leetcode_failed(org_id: int) -> None:
     from modules.bot.submodules.leetcode import daily
 
     target = daily.Target(scope=f"org:{org_id}", channel_id=42, role_ping=None, post_time=datetime.time(9))
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         daily._log_failure(db, target, datetime.date.today(), "Daily LeetCode: Two Sum", "DiscordUnavailable: 503")
-    finally:
-        db.close()
 
 
 class FakeNotion:
@@ -237,16 +225,13 @@ def test_event_reaches_discord_and_the_log(event, destination, sent, monkeypatch
     embed = posts[0]["embeds"][0]
     assert embed["title"] and posts[0]["allowed_mentions"] == {"parse": []}
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         saved = db.query(events.Notification).filter_by(organization_id=org_id, event=event).all()
         assert len(saved) == 1 and saved[0].title == embed["title"]
         rows = db.query(Delivery).filter_by(organization_id=org_id, source="event", ref=event).all()
         assert [(r.destination_id, r.status, r.error) for r in rows] == [(destination, "sent", None)]
         hook = db.get(Destination, destination)
         assert hook is not None and hook.last_sent_at is not None and hook.last_error is None
-    finally:
-        db.close()
 
 
 def test_a_refused_body_is_logged_with_discords_reason(destination, sent):
@@ -255,14 +240,11 @@ def test_a_refused_body_is_logged_with_discords_reason(destination, sent):
     sent.status = 400
     _pod("start")(_org_id())
     sent.wait()
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         [row] = db.query(Delivery).filter_by(source="event", ref="pod.started").all()
         assert row.status == "failed" and "status 400" in str(row.error)
         hook = db.get(Destination, destination)
         assert hook is not None and "status 400" in str(hook.last_error)
-    finally:
-        db.close()
 
 
 def test_a_rate_limit_waits_once_then_sends(destination, sent):
@@ -272,12 +254,9 @@ def test_a_rate_limit_waits_once_then_sends(destination, sent):
     _monitor(False)(_org_id())
     sent.wait()
     assert len([url for url, _ in sent if url == URL]) == 2
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         [row] = db.query(Delivery).filter_by(source="event", ref="monitor.down").all()
         assert row.status == "sent"
-    finally:
-        db.close()
 
 
 def requests_error():

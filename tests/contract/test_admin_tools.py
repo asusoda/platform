@@ -11,12 +11,9 @@ from tests.contract.tool_names import every_name
 def _issue(*scopes):
     from modules.auth import machine_tokens
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         value, _ = machine_tokens.issue(db, org_id=1, name="test-agent", kind="agent", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
-    finally:
-        db.close()
 
 
 def _call(client, headers, tool, **arguments):
@@ -102,11 +99,8 @@ def test_pending_calls_are_audited_as_pending(client, restore_soda_config):
 
     headers = _issue("settings:write")
     _call(client, headers, "modules.set", modules={"feeds": False})
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         entry = db.query(AuditEntry).filter_by(action="tool modules.set").order_by(AuditEntry.id.desc()).first()
         assert entry is not None and entry.details is not None and entry.actor_id is not None
         assert entry.details["confirm"] == "pending"
         assert entry.actor_id.startswith("agent:test-agent#")
-    finally:
-        db.close()

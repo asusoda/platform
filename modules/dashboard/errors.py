@@ -35,7 +35,7 @@ def _org_prefix(value: str | None) -> str | None:
         return value
     with session() as db:
         org = db.query(Organization).filter(or_(Organization.id == int(value), Organization.guild_id == value)).first()
-        return str(org.prefix) if org is not None else value
+        return org.prefix if org is not None else value
 
 
 def _message(group: dict) -> events.Message:
@@ -61,7 +61,7 @@ def setup(source: str) -> None:
 
 def listing(db, org: Organization, status: str = "open", limit: int = 50) -> dict:
     """The org's error groups, newest first, and the number open."""
-    prefix = str(org.prefix)
+    prefix = org.prefix
     if status not in ("open", "resolved", "all"):
         raise ErrorLogError("status must be open, resolved or all")
     return {
@@ -84,16 +84,16 @@ def _ids(value: object) -> list[int]:
 
 
 def resolve(db, org: Organization, ids: object, actor: str | None) -> dict:
-    return {"changed": error_log.set_resolved(db, _ids(ids), resolved=True, actor=actor, org=str(org.prefix))}
+    return {"changed": error_log.set_resolved(db, _ids(ids), resolved=True, actor=actor, org=org.prefix)}
 
 
 def reopen(db, org: Organization, ids: object) -> dict:
-    return {"changed": error_log.set_resolved(db, _ids(ids), resolved=False, actor=None, org=str(org.prefix))}
+    return {"changed": error_log.set_resolved(db, _ids(ids), resolved=False, actor=None, org=org.prefix)}
 
 
 def delete(db, org: Organization, ids: object) -> dict:
     """Delete error groups of the org. A deleted error that happens again starts a new group."""
-    return {"deleted": error_log.delete_groups(db, _ids(ids), org=str(org.prefix))}
+    return {"deleted": error_log.delete_groups(db, _ids(ids), org=org.prefix)}
 
 
 def report(org: Organization, body: object) -> dict:
@@ -108,13 +108,15 @@ def report(org: Organization, body: object) -> dict:
         raise ErrorLogError("kind, message, stack and page must be text")
     page = cast(str | None, fields["page"])
     error_log.capture(
-        source="browser",
-        kind=fields["kind"][:200] or "Error",
-        message=cast(str, fields["message"])[:MAX_REPORT_FIELD],
-        stack=cast(str | None, fields["stack"]),
-        location=page[:255] if page else None,
-        org=str(org.prefix),
-        route=page[:255] if page else None,
-        group_key=cast(str, fields["message"])[:200],
+        error_log.CapturedError(
+            source="browser",
+            kind=fields["kind"][:200] or "Error",
+            message=fields["message"][:MAX_REPORT_FIELD],
+            stack=cast(str | None, fields["stack"]),
+            location=page[:255] if page else None,
+            org=org.prefix,
+            route=page[:255] if page else None,
+            group_key=fields["message"][:200],
+        )
     )
     return {"recorded": True}

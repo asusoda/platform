@@ -40,12 +40,9 @@ def test_saved_secret_is_encrypted_and_never_returned(client, officer_headers, s
     from core.db import db_connect
     from core.secrets import OrgSecret
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert TOKEN not in db.query(OrgSecret).filter_by(organization_id=soda_id).one().ciphertext
         assert secrets.get_secret(db, soda_id, "notion_api_key") == TOKEN
-    finally:
-        db.close()
 
 
 def test_key_rotation_keeps_old_secrets_readable(client, officer_headers, soda_id, key, monkeypatch):
@@ -54,11 +51,8 @@ def test_key_rotation_keeps_old_secrets_readable(client, officer_headers, soda_i
     from core import secrets
     from core.db import db_connect
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert secrets.get_secret(db, soda_id, "notion_api_key") == TOKEN
-    finally:
-        db.close()
 
 
 def test_calendar_uses_the_orgs_own_notion_token(client, officer_headers, soda_id, key, monkeypatch):
@@ -68,12 +62,9 @@ def test_calendar_uses_the_orgs_own_notion_token(client, officer_headers, soda_i
     from modules.organizations.models import Organization
 
     _put(client, officer_headers, soda_id)
-    db_session = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db_session:
         org = db_session.query(Organization).filter_by(prefix="soda").one()
         notion = service.get_service().notion_for(db_session, org)
-    finally:
-        db_session.close()
     assert isinstance(notion, NotionCalendarClient)
     assert notion is not service.get_service().notion_client
     assert notion.notion.options.auth == TOKEN
@@ -100,12 +91,9 @@ def _gcal_for_soda():
     from modules.calendar import service
     from modules.organizations.models import Organization
 
-    db_session = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db_session:
         org = db_session.query(Organization).filter_by(prefix="soda").one()
         return service.get_service().gcal_for(db_session, org)
-    finally:
-        db_session.close()
 
 
 def test_calendar_uses_the_instance_google_account_without_an_org_key(client, officer_headers, soda_id, key):

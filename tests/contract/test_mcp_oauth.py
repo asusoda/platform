@@ -447,8 +447,7 @@ def test_cleanup(oauth_client, client, officer_headers):
         client_id=registered["client_id"],
         code_verifier=verifier,
     )
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         grant = db.query(OAuthGrant).filter_by(client_id=registered["client_id"]).one()
         token_id = grant.machine_token_id
         past = datetime.datetime(2020, 1, 1)
@@ -463,8 +462,6 @@ def test_cleanup(oauth_client, client, officer_headers):
         assert db.query(OAuthClient).filter_by(client_id=registered["client_id"]).count() == 0
         assert db.query(OAuthRequest).filter_by(client_id=registered["client_id"]).count() == 0
         assert db.query(MachineToken).filter_by(id=token_id).one().revoked_at is not None
-    finally:
-        db.close()
 
 
 def _connect(oauth_client, client, officer_headers, **form) -> tuple[dict, dict]:
@@ -588,11 +585,8 @@ def test_refresh_stops_when_the_officer_loses_the_role(oauth_client, client, off
     )
     assert refused.status_code == 400
     assert "no longer an officer" in refused.json()["error_description"]
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         assert db.query(MachineToken).filter_by(id=row["id"]).one().revoked_at is not None
-    finally:
-        db.close()
     assert _rpc(oauth_client, tokens["access_token"], "tools/list").status_code == 401
 
 
@@ -619,14 +613,11 @@ def test_refresh_when_discord_does_not_answer(oauth_client, client, officer_head
         client_id=registered["client_id"],
     )
     assert first.status_code == 200, first.text
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(OAuthGrant).filter_by(client_id=registered["client_id"]).update(
             {"checked_at": datetime.datetime(2020, 1, 1)}
         )
         db.commit()
-    finally:
-        db.close()
     stale = _token(
         oauth_client,
         grant_type="refresh_token",
@@ -732,13 +723,10 @@ def _forget_documents() -> None:
     from core.db import db_connect
     from modules.mcp.models import OAuthClient, OAuthGrant, OAuthRequest
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         for model in (OAuthGrant, OAuthRequest, OAuthClient):
             db.query(model).filter(model.client_id.like("https://agent.example/%")).delete(synchronize_session=False)
         db.commit()
-    finally:
-        db.close()
 
 
 def _authorize(oauth_client, client_id: str, challenge: str, redirect: str = REDIRECT, **extra):
@@ -916,12 +904,9 @@ def test_a_changed_document_replaces_the_cached_one(oauth_client, documents):
     from modules.mcp.models import OAuthClient
 
     assert _authorize(oauth_client, DOCUMENT_URL, _pkce()[1]).status_code == 302
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.query(OAuthClient).filter_by(client_id=DOCUMENT_URL).update({"cache_until": datetime.datetime(2020, 1, 1)})
         db.commit()
-    finally:
-        db.close()
     documents["answers"][DOCUMENT_URL] = (200, {}, _document(redirect_uris=["https://agent.example/new"]))
     # The old redirect URI is gone from the new document
     assert _authorize(oauth_client, DOCUMENT_URL, _pkce()[1]).status_code == 400
@@ -1367,14 +1352,11 @@ def test_assertion_cleanup():
     from modules.mcp import client_auth
     from modules.mcp.models import OAuthAssertion
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         db.add(OAuthAssertion(jti_hash="0" * 64, expires_at=datetime.datetime(2020, 1, 1)))
         db.commit()
         assert client_auth.cleanup(db) >= 1
         assert db.query(OAuthAssertion).filter_by(jti_hash="0" * 64).count() == 0
-    finally:
-        db.close()
 
 
 def test_a_public_client_can_revoke(oauth_client, client, officer_headers):
@@ -1397,12 +1379,9 @@ def test_documents_cannot_fill_the_registration_cap(oauth_client, documents, mon
     from modules.mcp import oauth_clients
     from modules.mcp.models import OAuthClient
 
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         documents_now = db.query(OAuthClient).filter(OAuthClient.cache_until.isnot(None)).count()
         registered_now = db.query(OAuthClient).filter(OAuthClient.cache_until.is_(None)).count()
-    finally:
-        db.close()
     monkeypatch.setattr(oauth_clients, "MAX_DOCUMENT_CLIENTS", documents_now + 1)
     monkeypatch.setattr(oauth_clients, "MAX_REGISTERED_CLIENTS", registered_now + 1)
     assert _authorize(oauth_client, DOCUMENT_URL, _pkce()[1]).status_code == 302
@@ -1420,8 +1399,7 @@ def test_cleanup_deletes_unused_documents_at_once(oauth_client, documents):
     from modules.mcp.models import OAuthClient, OAuthRequest
 
     assert _authorize(oauth_client, DOCUMENT_URL, _pkce()[1]).status_code == 302
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         oauth_grants.cleanup(db)
         # An open request keeps the document
         assert db.query(OAuthClient).filter_by(client_id=DOCUMENT_URL).count() == 1
@@ -1429,8 +1407,6 @@ def test_cleanup_deletes_unused_documents_at_once(oauth_client, documents):
         db.commit()
         oauth_grants.cleanup(db)
         assert db.query(OAuthClient).filter_by(client_id=DOCUMENT_URL).count() == 0
-    finally:
-        db.close()
 
 
 def test_a_large_chunked_body_skips_the_step_up_check(oauth_client, client, officer_headers, monkeypatch):
@@ -1810,14 +1786,11 @@ def test_exchange_refresh_refuses_a_scope_outside_the_grant(oauth_client, client
     from modules.mcp import oauth, oauth_grants
 
     registered, tokens = _connect(oauth_client, client, officer_headers, scope=["org:read"])
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         with pytest.raises(oauth.OAuthError, match=oauth.INVALID_SCOPE):
             oauth_grants.exchange_refresh(
                 db, registered["client_id"], tokens["refresh_token"], ["org:read", "points:write"]
             )
         db.rollback()
         fresh = oauth_grants.exchange_refresh(db, registered["client_id"], tokens["refresh_token"], [])
-    finally:
-        db.close()
     assert fresh["scope"] == "org:read"

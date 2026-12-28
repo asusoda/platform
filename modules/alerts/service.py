@@ -48,7 +48,7 @@ def _dict(row: Destination) -> dict:
         "name": row.name,
         "kind": row.kind,
         "url_hint": row.url_hint,
-        "events": list(cast(list[str], row.events) or []),
+        "events": list(row.events or []),
         "enabled": bool(row.enabled),
         "last_sent_at": _iso(row.last_sent_at),
         "last_error": row.last_error,
@@ -182,7 +182,7 @@ def update(db, org: Organization, webhook_id: int, body: dict) -> dict:
             raise WebhookError("enabled must be true or false")
         row.enabled = body["enabled"]
     if body.get("url") is not None:
-        row.url_ciphertext, row.url_hint = _url(str(row.kind), body["url"])
+        row.url_ciphertext, row.url_hint = _url(row.kind, body["url"])
         row.last_error = None
     db.commit()
     return _dict(row)
@@ -274,7 +274,7 @@ def deliveries(
         query = query.filter(Delivery.id < number)
     # ask for one more than we show. if we get it, there is a next page. cheaper than counting everything.
     rows = query.order_by(Delivery.id.desc()).limit(size + 1).all()
-    guild_id = str(org.guild_id) if org.guild_id else None
+    guild_id = org.guild_id if org.guild_id else None
     page = rows[:size]
     return {
         "deliveries": [_delivery(row, guild_id) for row in page],

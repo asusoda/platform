@@ -14,7 +14,6 @@ by a route. A feed made before destinations has the org secret alert_webhook_<ke
 import datetime
 import re
 import time
-from typing import cast
 
 import requests
 from sqlalchemy.exc import IntegrityError
@@ -103,7 +102,7 @@ def _destination(db, org_id: int, destination_id: int | None) -> Destination | N
 
 def _target(db, feed: Feed) -> delivery.Target | None:
     """Where the feed posts: its alert destination, else the older alert_webhook_<key> secret."""
-    org_id = int(feed.organization_id)
+    org_id = feed.organization_id
     if feed.destination_id is not None:
         row = _destination(db, org_id, feed.destination_id)
         return delivery.target_of(row) if row is not None and row.enabled else None
@@ -297,7 +296,7 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
             continue
         if seeding:
             continue
-        error = delivery.deliver(db, target, _message(item, str(feed.kind), utcnow()), "feed", str(feed.key))
+        error = delivery.deliver(db, target, _message(item, feed.kind, utcnow()), "feed", feed.key)
         if error:
             # Unposted items stay new and go out on the next run
             db.delete(row)
@@ -318,7 +317,7 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
 
 
 def _read(feed: Feed) -> list[Item]:
-    config = cast(dict, feed.config) or {}
+    config = feed.config or {}
     if feed.kind == "github_jobs":
         return jobs_table.fetch(config, http_get, utcnow().date())
     if feed.kind == "hackathons":
@@ -408,9 +407,9 @@ def due(db, now: datetime.datetime | None = None) -> list[Feed]:
         .all()
     )
     for feed, org in rows:
-        if not organizations.module_enabled(org, KIND_MODULES[str(feed.kind)]):
+        if not organizations.module_enabled(org, KIND_MODULES[feed.kind]):
             continue
-        if feed.last_run_at is None or feed.last_run_at <= now - datetime.timedelta(hours=int(feed.every_hours)):
+        if feed.last_run_at is None or feed.last_run_at <= now - datetime.timedelta(hours=feed.every_hours):
             feeds.append(feed)
     return feeds
 

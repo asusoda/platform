@@ -8,6 +8,7 @@ Shared code that modules use: config, database, logs, HTTP hooks, the Discord cl
 | --- | --- |
 | `config.py` | `Config` and the `config` instance: settings from `.env` and the environment |
 | `db/` | `Base` (`base.py`), `DBConnect`, the `db_connect` instance and `session()` (`session.py`) |
+| `env.py` | `env_int()`: a whole number from the environment, or the default when it is missing or out of range |
 | `errors.py`, `time.py` | `ServiceError`, the error a service raises with an HTTP status; `utcnow()` and `iso()` for naive UTC times |
 | `jobs.py` | `@job` and `defer()` on the Procrastinate queue in Postgres. A job with `once` is queued once at a time for the same arguments; a second `defer()` raises `JobBusy`. A heavy job runs on the heavy queue with the lock `org:<id>`. A periodic job of a module that no org has on is skipped. A failed job with an org argument emits the `job.failed` event |
 | `tools.py` | The `@tool` registry (`TOOLS`, `ToolSpec`, `ToolError`) and `GUARDRAILS`, one row for each tool: writes, confirm and rate class, with the `tools.<class>_per_minute` limits |

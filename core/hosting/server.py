@@ -34,6 +34,7 @@ TIMEOUT_SECONDS = 900  # a deploy can pull an image first
 HOST_ADDRESS = "10.88.0.1"
 RUNPOD_ONLY = ("gpu", "cpu", "cloud", "dataCenterIds", "mounts", "disk", "registry", "args")
 _organizations = sql_table("organizations", column("id"), column("prefix"))
+MAX_SHELL_COMMAND = 4000
 
 
 class RunnerError(hosting.HostingError):
@@ -273,9 +274,6 @@ def host_commands() -> list[dict]:
 def host_command(name: str) -> dict:
     """Run one named command of the runner's policy. The result has exit_code, output and whether it timed out."""
     return dict(call("POST", f"/host/commands/{quote(name, safe='')}"))
-
-
-MAX_SHELL_COMMAND = 4000
 
 
 def host_shell(command: str, actor: str) -> dict:

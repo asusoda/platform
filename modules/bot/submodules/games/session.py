@@ -94,20 +94,14 @@ class GameSession:
 
     def save(self) -> None:
         """Write the active_game row of the org."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             service.save_state(db, self.org_id, self.guild.id, self.game.to_json(), self.helper_data())
-        finally:
-            db.close()
         logger.debug("game state saved org_id=%s guild_id=%s game=%s", self.org_id, self.guild.id, self.game.name)
 
     def forget(self) -> None:
         """Delete the active_game row of the org."""
-        db = db_connect.SessionLocal()
-        try:
+        with db_connect.SessionLocal() as db:
             service.clear_state(db, self.org_id)
-        finally:
-            db.close()
 
     # theres a save() after each thing we create, on purpose. if discord fails in the middle, we still know what we
     # already made, and clear() can take it away again.

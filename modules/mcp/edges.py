@@ -127,15 +127,12 @@ def _runs(name: str, arguments: object) -> list[str]:
 
 def _missing_scopes(token: str, names: list[str]) -> tuple[list[str], str | None]:
     """The scopes that an OAuth token lacks for these tools, and its actor for the audit log."""
-    db = db_connect.SessionLocal()
-    try:
+    with db_connect.SessionLocal() as db:
         caller = machine_tokens.verify(db, token)
         if caller is None or caller.kind != machine_tokens.OAUTH_KIND:
             return [], None
         missing = {scope for name in names if (scope := runtime.missing_scope(db, caller, name))}
         return sorted(missing), caller.actor
-    finally:
-        db.close()
 
 
 # the annoying part: a body can only be read once. we want to look into it, but the sdk needs it too. so we keep

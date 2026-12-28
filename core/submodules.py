@@ -30,6 +30,8 @@ from core.db import Base
 from core.errors import ServiceError
 from core.time import utcnow
 
+SUBSCRIPTIONS_LIMIT = "submodules.subscriptions"
+
 
 @dataclass(frozen=True)
 class Submodule:
@@ -151,7 +153,6 @@ def subscription_count(db, org_id: int) -> int:
     return db.query(SubmoduleSubscription).filter_by(organization_id=org_id).count()
 
 
-SUBSCRIPTIONS_LIMIT = "submodules.subscriptions"
 limits.declare(
     SUBSCRIPTIONS_LIMIT,
     "organizations",
