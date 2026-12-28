@@ -7,7 +7,8 @@ Checks public URLs and the health URLs of Hosting apps on a schedule. Keeps each
 | File | Holds |
 | --- | --- |
 | `api.py` | Officer routes to list, add, change, delete and check monitors |
-| `service.py` | Monitors, checks, uptime percents, state changes and events, the monitors of Hosting apps; declares `uptime:read` |
+| `service.py` | Monitors with their uptime percents and last checks, the monitors of Hosting apps; declares `uptime:read` and `uptime:manage` |
+| `checks.py` | Which monitors are due, one round of checks, state changes and events |
 | `probe.py` | One HTTP check. Each URL and redirect must resolve to public addresses, and the connection goes to an address that passed the check (`core/net.py`) |
 | `models.py` | Monitors and their checks |
 | `jobs.py` | The scheduled checks and the removal of old checks |
@@ -26,7 +27,7 @@ Checks public URLs and the health URLs of Hosting apps on a schedule. Keeps each
 
 ```mermaid
 flowchart LR
-  due["uptime.check_due (every minute)"] --> svc["service.check(monitors)"] --> probe[probe.py: one HTTP check, public addresses only]
+  due["uptime.check_due (every minute)"] --> svc["checks.run_checks(monitors)"] --> probe[probe.py: one HTTP check, public addresses only]
   probe --> row[(uptime_checks)]
   svc --> change{state changed?}
   change -->|yes| ev[monitor.down / monitor.up event] --> alerts

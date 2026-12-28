@@ -2,7 +2,7 @@
 
 from core.tools import object_schema, tool
 
-from . import service
+from . import checks, service
 
 ID = {"type": "integer", "minimum": 1}
 FIELDS = {
@@ -52,7 +52,7 @@ def uptime_get(db, org, caller, id: int):
     module="uptime",
 )
 def uptime_targets(db, org, caller):
-    return {"apps": service.targets(db, org.id)}
+    return {"apps": service.list_targets(db, org.id)}
 
 
 @tool(
@@ -92,4 +92,4 @@ def uptime_delete(db, org, caller, ids: list[int]):
     input_schema=object_schema({"id": ID}, required=["id"]),
 )
 def uptime_check(db, org, caller, id: int):
-    return service.check_now(db, org.id, id)
+    return checks.check_now(db, org.id, id)

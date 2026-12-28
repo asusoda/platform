@@ -283,6 +283,7 @@ source_modules = [
     "hosting.app_mcp",
     "hosting.shared",
     "hosting.templates",
+    "modules.uptime.checks",
     "modules.uptime.probe",
 ]
 forbidden_modules = ["flask"]

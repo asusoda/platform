@@ -56,10 +56,10 @@ def _create(client, headers, **body):
 
 def _check_due(now):
     from core.db import db_connect
-    from modules.uptime import service
+    from modules.uptime import checks
 
     with db_connect.SessionLocal() as db:
-        return service.check_due(db, now)
+        return checks.check_due(db, now)
 
 
 def test_monitor_lifecycle(client, officer_headers, uptime):
@@ -190,12 +190,13 @@ def test_state_changes_send_events(client, officer_headers, uptime, sent):
 
 def test_uptime_percent_and_prune(client, officer_headers, uptime, monkeypatch):
     from core.db import db_connect
-    from modules.uptime import service
+    from core.time import utcnow
+    from modules.uptime import checks
     from modules.uptime.models import UptimeCheck
 
     monitor = _create(client, officer_headers).get_json()["monitor"]
     with db_connect.SessionLocal() as db:
-        now = service.utcnow()
+        now = utcnow()
         rows = [(now - datetime.timedelta(hours=1), True), (now - datetime.timedelta(hours=2), False)]
         rows += [(now - datetime.timedelta(days=3), True), (now - datetime.timedelta(days=3), True)]
         rows += [(now - datetime.timedelta(days=40), False)]
@@ -206,7 +207,7 @@ def test_uptime_percent_and_prune(client, officer_headers, uptime, monkeypatch):
         assert found["uptime_24h"] == 50.0
         assert found["uptime_7d"] == 75.0
         assert len(found["recent"]) == 5
-        assert service.prune(db) == 1
+        assert checks.prune(db) == 1
         assert db.query(UptimeCheck).filter_by(monitor_id=monitor["id"]).count() == 4
 
 
@@ -238,16 +239,16 @@ def test_app_targets_use_the_health_url(client, officer_headers, uptime):
 
 def test_due_monitors_respect_the_switch(client, officer_headers, uptime, restore_soda_config):
     from core.db import db_connect
-    from modules.uptime import service
+    from modules.uptime import checks
 
     _create(client, officer_headers)
     paused = _create(client, officer_headers, name="Paused").get_json()["monitor"]
     client.put(f"{BASE}/{paused['id']}", json={"enabled": False}, headers=officer_headers)
     with db_connect.SessionLocal() as db:
-        assert [m.name for m in service.due(db, NOW)] == ["Website"]
+        assert [m.name for m in checks.find_due(db, NOW)] == ["Website"]
     client.put(f"/api/organizations/{_soda_id()}/modules", json={"modules": {"uptime": False}}, headers=officer_headers)
     with db_connect.SessionLocal() as db:
-        assert service.due(db, NOW) == []
+        assert checks.find_due(db, NOW) == []
     assert client.get(BASE, headers=officer_headers).status_code == 404
 
 
@@ -318,7 +319,7 @@ def test_probe_checks_each_redirect(monkeypatch):
 
 
 def test_status_matches():
-    from modules.uptime.service import status_matches
+    from modules.uptime.checks import status_matches
 
     assert status_matches("2xx", 204) and not status_matches("2xx", 301)
     assert status_matches("301", 301) and not status_matches("301", 302)

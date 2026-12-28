@@ -191,7 +191,7 @@ def test_a_worker_with_no_port_is_healthy_while_it_runs(client, officer_headers,
 def test_uptime_checks_a_this_server_app_through_its_health_check(client, officer_headers, runner, apps):
     from core.db import db_connect
     from modules.organizations.models import Organization
-    from modules.uptime import service as uptime
+    from modules.uptime import checks
     from modules.uptime.models import UptimeMonitor
 
     web = _deployed(client, officer_headers, apps, VAULT)
@@ -220,8 +220,8 @@ def test_uptime_checks_a_this_server_app_through_its_health_check(client, office
                 db.add(row)
             monitors.append(row)
         db.commit()
-        results = uptime.check(db, monitors)
+        results = checks.run_checks(db, monitors)
         assert [r["up"] for r in results] == [True, True], results
         assert ("health", "soda", web, 80, "/alive") in runner.calls
         runner.up = False
-        assert [r["up"] for r in uptime.check(db, monitors)] == [False, True]
+        assert [r["up"] for r in checks.run_checks(db, monitors)] == [False, True]

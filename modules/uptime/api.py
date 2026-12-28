@@ -7,7 +7,7 @@ from flask import Blueprint
 from core.http.responses import json_body
 from modules.auth.routes import officer_route
 
-from . import service
+from . import checks, service
 
 uptime_blueprint = Blueprint("uptime", __name__)
 _route = partial(officer_route, uptime_blueprint)
@@ -42,10 +42,10 @@ def delete_monitor(db, org, monitor_id):
 @_route("/monitors/<int:monitor_id>/check", ["POST"])
 def check_monitor(db, org, monitor_id):
     """Check the monitor now and wait for the result, at most its timeout."""
-    return service.check_now(db, org.id, monitor_id)
+    return checks.check_now(db, org.id, monitor_id)
 
 
 @_route("/targets", ["GET"])
 def list_targets(db, org):
     """The Hosting apps that a monitor can check."""
-    return {"apps": service.targets(db, org.id)}
+    return {"apps": service.list_targets(db, org.id)}

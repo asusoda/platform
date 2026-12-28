@@ -91,12 +91,12 @@ def _crawl_failed(org_id: int) -> None:
 
 def _monitor(up: bool) -> Callable[[int], None]:
     def run(org_id: int) -> None:
-        from modules.uptime import service
+        from modules.uptime import checks
         from modules.uptime.models import UptimeCheck, UptimeMonitor
 
         monitor = UptimeMonitor(name="Website", target="https://example.org", organization_id=org_id)
         check = UptimeCheck(up=up, status_code=None if up else 503, latency_ms=80, error=None if up else "Status 503")
-        service._announce(monitor, check)
+        checks._announce(monitor, check)
 
     return run
 

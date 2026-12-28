@@ -34,8 +34,8 @@ def fetch(url: str, timeout: float) -> Result:
     """
     started = time.monotonic()
     for _ in range(MAX_REDIRECTS + 1):
-        left = timeout - (time.monotonic() - started)
-        if left <= 0:
+        seconds_left = timeout - (time.monotonic() - started)
+        if seconds_left <= 0:
             return Result(error=f"No answer in {timeout:g} seconds")
         try:
             net.check_public(url)
@@ -43,7 +43,7 @@ def fetch(url: str, timeout: float) -> Result:
             return Result(error=str(error))
         try:
             response = net.get(
-                url, headers={"User-Agent": USER_AGENT}, timeout=left, allow_redirects=False, stream=True
+                url, headers={"User-Agent": USER_AGENT}, timeout=seconds_left, allow_redirects=False, stream=True
             )
         except net.NotPublic as error:
             return Result(error=str(error))
