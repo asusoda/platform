@@ -14,7 +14,7 @@ import datetime
 import json
 from typing import Any, Literal, NoReturn
 
-from core import events, hosting, secrets
+from core import events, hosting
 from core.log import get_logger
 from core.time import utcnow
 from hosting import base, service
@@ -54,10 +54,7 @@ def _env(db, org_id: int | None, manifest: dict, redact: bool) -> dict[str, str]
         if redact:
             env[var] = REDACTED
             continue
-        if org_id is None:
-            value = secrets.get_deployment_secret(db, secret_name)
-        else:
-            value = secrets.get_secret(db, org_id, secret_name)
+        value = base.secret_value(db, org_id, secret_name)
         if value is None:
             raise AppError(f"The org secret {secret_name} for {var} is not set", 409)
         env[var] = value
@@ -70,7 +67,9 @@ class _Call:
     def __init__(
         self, db, org_id: int | None, org_prefix: str | None, app: App, manifest: dict, tag: str, redact: bool
     ):
-        self.app, self.org_prefix, self.manifest = app, org_prefix, manifest
+        self.app = app
+        self.org_prefix = org_prefix
+        self.manifest = manifest
         self.image = f"{manifest['image']}@{tag}" if tag.startswith("sha256:") else f"{manifest['image']}:{tag}"
         self.env = _env(db, org_id, manifest, redact)
         self._create: tuple[str, str, dict] | None = None
@@ -159,13 +158,20 @@ def _create(db, app: App, client: hosting.HostingClient, call: _Call) -> None:
         else:
             app.pod_id = str(created["id"])
             return
-    client.update_pod(pod_id, call.request(pod_id, client)[2])
+    _, _, body = call.request(pod_id, client)
+    client.update_pod(pod_id, body)
     app.pod_id = pod_id
+
+
+def _end(deployment: AppDeployment, status: str, now: datetime.datetime, error: str | None = None) -> None:
+    deployment.status = status
+    deployment.finished_at = now
+    deployment.error = error
 
 
 def _fail(db, app: App, deployment: AppDeployment, error: str, cause: Exception) -> NoReturn:
     """Record the deployment as failed, send the event, and raise AppError 502."""
-    deployment.status, deployment.finished_at, deployment.error = "failed", utcnow(), error
+    _end(deployment, "failed", utcnow(), error)
     db.commit()
     announce(app, deployment)
     raise AppError(f"Deploy failed: {error}", 502) from cause
@@ -190,30 +196,13 @@ def deploy(
         raise AppError("tag must be an image tag or a sha256 digest")
     app = base.find(db, org_id, name)
     manifest_ref = None
-    if manifest is None and app.repo:
-        manifest_ref = manifests.safe_path(ref, manifests.REF_PATTERN, "ref") if ref is not None else None
-        manifest = manifests.fetch_manifest(db, org_id, str(app.repo), str(app.manifest_path), manifest_ref)
-    elif ref is not None and manifest is None:
-        raise AppError("ref applies only to apps registered with a repo")
-    manifest = manifest if manifest is not None else base.manifest_of(app)
+    if manifest is None:
+        manifest, manifest_ref = _read_manifest(db, org_id, app, ref)
     manifests.validated(manifest, app.provider)
     if app.provider == base.SERVER and org_id is not None:
         service.check_server(db, org_id, name, manifest, new=False)
-    pod_id = str(app.pod_id) if app.pod_id else None
-    # does all the same work and stops right before sending. so what you see is exactly what would go out.
     if dry_run:
-        try:
-            preview_client = base.client_for(db, org_id, app.provider)
-        except AppError:
-            preview_client = None
-        call = _Call(db, org_id, org_prefix, app, manifest, tag, redact=True)
-        method, path, body = call.request(pod_id, preview_client)
-        return {
-            "dry_run": True,
-            "tag": tag,
-            "manifest": manifest,
-            "request": {"method": method, "path": path, "body": body},
-        }
+        return _preview(db, org_id, _Call(db, org_id, org_prefix, app, manifest, tag, redact=True), tag)
 
     client = base.client_for(db, org_id, app.provider)
     call = _Call(db, org_id, org_prefix, app, manifest, tag, redact=False)
@@ -221,6 +210,57 @@ def deploy(
         # Checks the create call before the claim, so a manifest the provider cannot place records no deploy
         call.request(None, client)
     _claim(db, app)
+    deployment = _record_deployment(db, app, manifest, manifest_ref, tag, actor)
+    try:
+        if app.pod_id:
+            _update(app, client, call)
+        else:
+            _create(db, app, client, call)
+    except (hosting.HostingError, AppError) as error:
+        _fail(db, app, deployment, error.message, error)
+    except (KeyError, TypeError) as error:
+        _fail(db, app, deployment, f"{base.provider_of(app).title} returned no pod id", error)
+    app.current_tag = tag
+    app.updated_at = utcnow()
+    db.commit()
+    logger.info("deploy started app=%s tag=%s pod=%s", app.name, tag, app.pod_id)
+    return {"deployment": service.deployment_dict(deployment), "pod_id": app.pod_id}
+
+
+def _read_manifest(db, org_id: int | None, app: App, ref: Any) -> tuple[dict, str | None]:
+    """The manifest to deploy and the git ref it came from: the file in the app's repo at ref, else the saved one."""
+    if app.repo:
+        git_ref = manifests.safe_path(ref, manifests.REF_PATTERN, "ref") if ref is not None else None
+        return manifests.fetch_manifest(db, org_id, str(app.repo), str(app.manifest_path), git_ref), git_ref
+    if ref is not None:
+        raise AppError("ref applies only to apps registered with a repo")
+    return base.manifest_of(app), None
+
+
+# does all the same work and stops right before sending. so what you see is exactly what would go out.
+def _preview(db, org_id: int | None, call: _Call, tag: str) -> dict:
+    """The answer of a dry run: the provider request, with the secret values left out."""
+    try:
+        client = base.client_for(db, org_id, call.app.provider)
+    except AppError:
+        client = None
+    pod_id = str(call.app.pod_id) if call.app.pod_id else None
+    method, path, body = call.request(pod_id, client)
+    return {
+        "dry_run": True,
+        "tag": tag,
+        "manifest": call.manifest,
+        "request": {"method": method, "path": path, "body": body},
+    }
+
+
+def _record_deployment(
+    db, app: App, manifest: dict, manifest_ref: str | None, tag: str, actor: str | None
+) -> AppDeployment:
+    """Save the manifest on the app and add the deploying row, which replaces one that still runs. Commits.
+
+    The deploying row without a pod id is the claim that _claim refuses; the commit ends the lock.
+    """
     db.query(AppDeployment).filter_by(app_id=app.id, status="deploying").update(
         {"status": "failed", "finished_at": utcnow(), "error": "Replaced by a later deployment"},
         synchronize_session=False,
@@ -231,24 +271,18 @@ def deploy(
     )
     app.manifest = stored
     db.add(deployment)
-    # The deploying row without a pod id is the claim that _claim refuses; the commit ends the lock
     db.commit()
-    try:
-        if not app.pod_id:
-            _create(db, app, client, call)
-        else:
-            updated = client.update_pod(str(app.pod_id), call.request(str(app.pod_id), client)[2])
-            # This server moves a container with a legacy name to its new name
-            if app.provider == base.SERVER and isinstance(updated, dict) and updated.get("id"):
-                app.pod_id = str(updated["id"])
-    except (hosting.HostingError, AppError) as error:
-        _fail(db, app, deployment, error.message, error)
-    except (KeyError, TypeError) as error:
-        _fail(db, app, deployment, f"{base.provider_of(app).title} returned no pod id", error)
-    app.current_tag, app.updated_at = tag, utcnow()
-    db.commit()
-    logger.info("deploy started app=%s tag=%s pod=%s", app.name, tag, app.pod_id)
-    return {"deployment": service.deployment_dict(deployment), "pod_id": app.pod_id}
+    return deployment
+
+
+def _update(app: App, client: hosting.HostingClient, call: _Call) -> None:
+    """Change the app's pod to the new image."""
+    pod_id = str(app.pod_id)
+    _, _, body = call.request(pod_id, client)
+    updated = client.update_pod(pod_id, body)
+    # This server moves a container with a legacy name to its new name
+    if app.provider == base.SERVER and isinstance(updated, dict) and updated.get("id"):
+        app.pod_id = str(updated["id"])
 
 
 # there is no "undo" in here. rolling back is just another deploy, with the last tag that was healthy and the
@@ -270,11 +304,18 @@ def rollback(
     return deploy(db, org_id, org_prefix, name, str(previous.tag), actor, dry_run, manifest=manifest)
 
 
-def _check(health: dict) -> str | None:
+def _health_check(health: dict) -> str | None:
     """The health check a provider runs: an HTTP path, None for a TCP connect, or "running" for the state alone."""
     if health.get("running"):
         return "running"
     return health.get("path")
+
+
+def _is_healthy(app: App) -> bool:
+    if not app.pod_id:
+        return False
+    health = base.manifest_of(app)["health"]
+    return base.provider_of(app).healthy(str(app.pod_id), health.get("port", 0), _health_check(health))
 
 
 def deploying_orgs(db) -> list[int | None]:
@@ -286,7 +327,7 @@ def deploying_orgs(db) -> list[int | None]:
         .distinct()
         .all()
     )
-    return [row[0] for row in rows]
+    return [org_id for (org_id,) in rows]
 
 
 # the pod starting is not the same as the app working. so keep asking its health path until it answers, and after 15
@@ -305,18 +346,15 @@ def check_deployments(db, now: datetime.datetime | None = None, org_id: int | No
     elif org_id != "all":
         running = running.filter(App.organization_id == org_id)
     for deployment, app in running.filter(AppDeployment.status == "deploying").all():
-        health = base.manifest_of(app)["health"]
-        if app.pod_id and base.provider_of(app).healthy(str(app.pod_id), health.get("port", 0), _check(health)):
-            deployment.status, deployment.finished_at = "healthy", now
-            counts["healthy"] += 1
-            ended.append((app, deployment))
+        if _is_healthy(app):
+            _end(deployment, "healthy", now)
         elif deployment.started_at <= now - HEALTH_TIMEOUT:
-            deployment.status, deployment.finished_at = "failed", now
-            deployment.error = "The health path did not answer in time"
-            counts["failed"] += 1
-            ended.append((app, deployment))
+            _end(deployment, "failed", now, "The health path did not answer in time")
         else:
             counts["waiting"] += 1
+            continue
+        counts[deployment.status] += 1
+        ended.append((app, deployment))
     db.commit()
     for app, deployment in ended:
         announce(app, deployment)

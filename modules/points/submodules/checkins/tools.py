@@ -1,6 +1,6 @@
 """Check-in tools."""
 
-from core.tools import tool
+from core.tools import object_schema, tool
 from modules.points.submodules.checkins import csv_import
 from modules.points.tools import EVENT
 
@@ -15,16 +15,14 @@ MAX_CSV = 2_000_000
     ),
     scope="points:write",
     module="points.checkins",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "content": {"type": "string", "minLength": 1, "maxLength": MAX_CSV},
             "event_name": EVENT,
             "event_points": {"type": "integer", "minimum": -100000, "maximum": 100000},
         },
-        "required": ["content", "event_name", "event_points"],
-        "additionalProperties": False,
-    },
+        required=["content", "event_name", "event_points"],
+    ),
 )
 def points_import_csv(db, org, caller, content: str, event_name: str, event_points: int):
     run = csv_import.queue(db, org, content, event_name, event_points, caller.actor)

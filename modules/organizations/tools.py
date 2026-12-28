@@ -1,7 +1,7 @@
 """Organization tools."""
 
 from core import secrets
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.auth import machine_tokens, scopes
 from modules.organizations import service
 
@@ -24,12 +24,10 @@ def org_info(db, org, caller):
     "modules.set",
     description='Turn modules and sub-modules on or off, for example {"points": false} or {"points.store": true}.',
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {"modules": {"type": "object", "additionalProperties": {"type": "boolean"}, "minProperties": 1}},
-        "required": ["modules"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"modules": {"type": "object", "additionalProperties": {"type": "boolean"}, "minProperties": 1}},
+        required=["modules"],
+    ),
 )
 def org_set_modules(db, org, caller, modules: dict):
     try:
@@ -59,16 +57,14 @@ def org_branding(db, org, caller):
     "org.set_branding",
     description="Change the org's branding. Send only the fields to change; null clears a field.",
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "logo_url": {"type": ["string", "null"], "maxLength": 500},
             "accent_color": {"type": ["string", "null"], "maxLength": 7},
             "website_url": {"type": ["string", "null"], "maxLength": 500},
         },
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+        minProperties=1,
+    ),
 )
 def org_set_branding(db, org, caller, **changes):
     return service.set_branding(db, org, changes)
@@ -87,14 +83,12 @@ def org_settings(db, org, caller):
     "org.update_settings",
     description="Change the org's description.",
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "description": {"type": ["string", "null"], "maxLength": service.MAX_DESCRIPTION},
         },
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+        minProperties=1,
+    ),
 )
 def org_update_settings(db, org, caller, **changes):
     return service.set_settings(db, org, changes)
@@ -113,12 +107,10 @@ def secrets_list(db, org, caller):
     "access.set_secret",
     description="Save one org secret. It replaces the old value. The value is stored encrypted and never returned.",
     scope="secrets:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"name": SECRET_NAME, "value": {"type": "string", "minLength": 1, "maxLength": 20000}},
-        "required": ["name", "value"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"name": SECRET_NAME, "value": {"type": "string", "minLength": 1, "maxLength": 20000}},
+        required=["name", "value"],
+    ),
 )
 def secrets_set(db, org, caller, name: str, value: str):
     try:
@@ -132,12 +124,9 @@ def secrets_set(db, org, caller, name: str, value: str):
     "access.delete_secret",
     description="Delete org secrets by name, up to 50.",
     scope="secrets:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"names": {"type": "array", "items": SECRET_NAME, "minItems": 1, "maxItems": 50}},
-        "required": ["names"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"names": {"type": "array", "items": SECRET_NAME, "minItems": 1, "maxItems": 50}}, required=["names"]
+    ),
 )
 def secrets_delete(db, org, caller, names: list[str]):
     return service.delete_secrets(db, org.id, names)
@@ -159,17 +148,15 @@ def tokens_list(db, org, caller):
         "The result has the token value once; it cannot be read again."
     ),
     scope="tokens:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "name": {"type": "string", "minLength": 1, "maxLength": 100},
             "kind": {"type": "string", "enum": list(machine_tokens.KINDS)},
             "scopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 100},
             "expires_days": {"type": "integer", "minimum": 1, "maximum": 3650},
         },
-        "required": ["name", "kind", "scopes"],
-        "additionalProperties": False,
-    },
+        required=["name", "kind", "scopes"],
+    ),
 )
 def tokens_create(db, org, caller, **data):
     return service.issue_child_token(db, caller, data)
@@ -179,12 +166,9 @@ def tokens_create(db, org, caller, **data):
     "access.revoke_token",
     description="Revoke machine tokens by id, up to 100. If one id is not an active token, nothing changes.",
     scope="tokens:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100}},
-        "required": ["ids"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100}}, required=["ids"]
+    ),
 )
 def tokens_revoke(db, org, caller, ids: list[int]):
     return service.revoke_tokens(db, org.id, ids)

@@ -1,6 +1,6 @@
 """Alert tools: list, add, change, test and delete the org's alert destinations, and read the messages sent."""
 
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.auth import scopes
 
 from . import service
@@ -33,9 +33,8 @@ def alerts_list(db, org, caller):
         "A missing field is kept."
     ),
     scope="alerts:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "id": DESTINATION_ID,
             "name": {"type": "string", "minLength": 1, "maxLength": service.MAX_NAME},
             "kind": {"type": "string", "maxLength": 32},
@@ -43,9 +42,8 @@ def alerts_list(db, org, caller):
             "events": {"type": "array", "items": {"type": "string", "maxLength": 64}},
             "enabled": {"type": "boolean"},
         },
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+        minProperties=1,
+    ),
 )
 def alerts_save(db, org, caller, id: int | None = None, **body):
     if id is None:
@@ -57,12 +55,7 @@ def alerts_save(db, org, caller, id: int | None = None, **body):
     "alerts.test",
     description="Send a test message to a destination now and return whether it worked.",
     scope="alerts:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"id": DESTINATION_ID},
-        "required": ["id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"id": DESTINATION_ID}, required=["id"]),
 )
 def alerts_test(db, org, caller, id: int):
     return service.send_test(db, org, id)
@@ -72,12 +65,10 @@ def alerts_test(db, org, caller, id: int):
     "alerts.delete",
     description=f"Delete destinations by id, up to {service.MAX_IDS}. If one id is missing, nothing changes.",
     scope="alerts:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": {"type": "array", "items": DESTINATION_ID, "minItems": 1, "maxItems": service.MAX_IDS}},
-        "required": ["ids"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"ids": {"type": "array", "items": DESTINATION_ID, "minItems": 1, "maxItems": service.MAX_IDS}},
+        required=["ids"],
+    ),
 )
 def alerts_delete(db, org, caller, ids: list[int]):
     rows = db.query(Destination.id).filter(Destination.organization_id == org.id, Destination.id.in_(ids))
@@ -98,17 +89,15 @@ def alerts_delete(db, org, caller, ids: list[int]):
         "failed). before is the next value of the previous page."
     ),
     scope="activity:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "source": {"type": "string", "enum": list(service.SOURCES)},
             "destination_id": DESTINATION_ID,
             "status": {"type": "string", "enum": list(service.STATUSES)},
             "before": {"type": "integer", "minimum": 1},
             "limit": {"type": "integer", "minimum": 1, "maximum": service.MAX_DELIVERIES},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
 )
 def alerts_history(db, org, caller, **filters):
     return service.deliveries(db, org, **filters)

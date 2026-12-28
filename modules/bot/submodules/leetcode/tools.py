@@ -1,6 +1,6 @@
 """LeetCode daily post tools."""
 
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.bot.submodules.leetcode import service
 
 SNOWFLAKE = {"type": ["string", "null"], "pattern": service.SNOWFLAKE.pattern}
@@ -21,16 +21,14 @@ def leetcode_settings(db, org, caller):
     description="Change the daily LeetCode post. null clears a value; a missing key is kept.",
     scope="settings:write",
     module="bot.leetcode",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "channel_id": SNOWFLAKE,
             "role_ping": SNOWFLAKE,
             "daily_time": {"type": ["string", "null"], "pattern": service.HHMM.pattern},
         },
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+        minProperties=1,
+    ),
 )
 def leetcode_update_settings(db, org, caller, **changes):
     try:

@@ -25,18 +25,7 @@ def list_templates(db, org):
 
 @_route("/templates/<string:template>", "apps:manage", ["POST"])
 def create_from_template(db, org, template):
-    data = json_body()
-    app = templates.create(
-        db,
-        org.id,
-        template,
-        data.get("name"),
-        data.get("values"),
-        data.get("secrets"),
-        data.get("provider"),
-        g.machine_caller.actor,
-    )
-    return app, 201
+    return template_response(db, org, template, g.machine_caller.actor)
 
 
 @_route("/<string:name>", "apps:read", ["GET"])
@@ -88,23 +77,34 @@ def app_logs(db, org, name):
 
 @_route("/<string:name>/deploy", "apps:deploy", ["POST"])
 def deploy(db, org, name):
-    data = json_body()
-    result = deploys.deploy(
-        db,
-        org.id,
-        org.prefix,
-        name,
-        data.get("tag"),
-        g.machine_caller.actor,
-        dry_run=data.get("dry_run") is True,
-        ref=data.get("ref"),
-    )
-    return result, 200 if result.get("dry_run") else 202
+    return deploy_response(db, org, name, g.machine_caller.actor)
 
 
 @_route("/<string:name>/rollback", "apps:manage", ["POST"])
 def rollback(db, org, name):
-    result = deploys.rollback(
-        db, org.id, org.prefix, name, g.machine_caller.actor, dry_run=json_body().get("dry_run") is True
+    return rollback_response(db, org, name, g.machine_caller.actor)
+
+
+# the officers have the same three buttons in the dashboard (officer_api.py), only the actor is a different one.
+def template_response(db, org, template: str, actor: str):
+    """Create an app from a template. Body: name, values, secrets and provider."""
+    body = json_body()
+    app = templates.create(
+        db, org.id, template, body.get("name"), body.get("values"), body.get("secrets"), body.get("provider"), actor
     )
-    return result, 200 if result.get("dry_run") else 202
+    return app, 201
+
+
+def deploy_response(db, org, name: str, actor: str):
+    """Deploy a tag. Body: tag, ref and dry_run. 202 when the deploy started, 200 for a dry run."""
+    body = json_body()
+    dry_run = body.get("dry_run") is True
+    result = deploys.deploy(db, org.id, org.prefix, name, body.get("tag"), actor, dry_run=dry_run, ref=body.get("ref"))
+    return result, 200 if dry_run else 202
+
+
+def rollback_response(db, org, name: str, actor: str):
+    """Roll back to the last healthy tag. Body: dry_run. 202 when the deploy started, 200 for a dry run."""
+    dry_run = json_body().get("dry_run") is True
+    result = deploys.rollback(db, org.id, org.prefix, name, actor, dry_run=dry_run)
+    return result, 200 if dry_run else 202

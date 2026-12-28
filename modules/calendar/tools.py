@@ -1,6 +1,6 @@
 """Calendar tools."""
 
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.calendar import service
 
 
@@ -35,17 +35,15 @@ def calendar_settings(db, org, caller):
     ),
     scope="calendar:manage",
     module="calendar",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "notion_database_id": {"type": ["string", "null"], "maxLength": 200},
             "google_calendar_id": {"type": ["string", "null"], "maxLength": 300},
             "calendar_sync_enabled": {"type": "boolean"},
             "sync_cron": {"type": ["string", "null"], "maxLength": 100},
         },
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+        minProperties=1,
+    ),
 )
 def calendar_update_settings(db, org, caller, **data):
     return {"settings": service.save_calendar_settings(db, org, data)}

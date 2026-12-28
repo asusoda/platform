@@ -11,7 +11,7 @@ from core import audit
 from core.errors import ServiceError
 from core.hosting import HostingError
 from core.hosting import server as runner
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.auth import scopes
 
 from . import service
@@ -62,12 +62,9 @@ def server_services(db, org, caller):
     "server.logs",
     description="The last lines of a service's output. name is a service from server.services.",
     scope="server:read",
-    input_schema={
-        "type": "object",
-        "properties": {"name": NAME, "lines": {"type": "integer", "minimum": 1, "maximum": 1000}},
-        "required": ["name"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"name": NAME, "lines": {"type": "integer", "minimum": 1, "maximum": 1000}}, required=["name"]
+    ),
 )
 def server_logs(db, org, caller, name: str, lines: int = 200):
     _superadmin(caller)
@@ -78,12 +75,9 @@ def server_logs(db, org, caller, name: str, lines: int = 200):
     "server.control",
     description="Start, stop or restart a service that the runner's policy lists.",
     scope="server:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"name": NAME, "action": {"type": "string", "enum": list(service.SERVICE_ACTIONS)}},
-        "required": ["name", "action"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"name": NAME, "action": {"type": "string", "enum": list(service.SERVICE_ACTIONS)}}, required=["name", "action"]
+    ),
 )
 def server_control(db, org, caller, name: str, action: str):
     _superadmin(caller)
@@ -104,12 +98,9 @@ def server_commands(db, org, caller):
     "server.run",
     description="Run one named command from server.commands, such as health or deploy. Takes no arguments.",
     scope="server:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"name": {"type": "string", "pattern": r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"}},
-        "required": ["name"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"name": {"type": "string", "pattern": r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"}}, required=["name"]
+    ),
 )
 def server_run(db, org, caller, name: str):
     _superadmin(caller)
@@ -121,12 +112,9 @@ def server_run(db, org, caller, name: str):
     description="Run a command line with bash on the server, as the unprivileged user of the runner's policy, not "
     "root. Off unless the policy turns the shell on. Returns the exit code and the last output.",
     scope="server:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"command": {"type": "string", "minLength": 1, "maxLength": runner.MAX_SHELL_COMMAND}},
-        "required": ["command"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"command": {"type": "string", "minLength": 1, "maxLength": runner.MAX_SHELL_COMMAND}}, required=["command"]
+    ),
 )
 def server_shell(db, org, caller, command: str):
     _superadmin(caller)

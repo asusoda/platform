@@ -2,7 +2,7 @@
 
 from core import audit
 from core.integrations import registry as integrations
-from core.tools import tool
+from core.tools import object_schema, tool
 from modules.integrations import oauth
 
 from . import ci, errors, notices, service, trends
@@ -25,11 +25,7 @@ def org_overview(db, org, caller):
     "org.trends",
     description="Daily counts for the last days days: actions, job runs, points, orders, questions, webhook posts.",
     scope="activity:read",
-    input_schema={
-        "type": "object",
-        "properties": {"days": {"type": "integer", "minimum": 7, "maximum": trends.MAX_DAYS}},
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"days": {"type": "integer", "minimum": 7, "maximum": trends.MAX_DAYS}}),
 )
 def org_trends(db, org, caller, days: int = trends.DEFAULT_DAYS):
     return trends.trends(db, org, days)
@@ -44,7 +40,7 @@ def notifications_list(db, org, caller):
     "activity.resolve_notification",
     description="Mark notifications resolved by id. One shows again when its error message changes.",
     scope="settings:write",
-    input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
+    input_schema=object_schema({"ids": IDS}, required=["ids"]),
 )
 def notifications_resolve(db, org, caller, ids: list[str]):
     return notices.resolve(db, org, ids, caller.actor)
@@ -54,7 +50,7 @@ def notifications_resolve(db, org, caller, ids: list[str]):
     "activity.reopen_notification",
     description="Open resolved notifications again by id.",
     scope="settings:write",
-    input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
+    input_schema=object_schema({"ids": IDS}, required=["ids"]),
 )
 def notifications_reopen(db, org, caller, ids: list[str]):
     return notices.reopen(db, org, ids)
@@ -64,7 +60,7 @@ def notifications_reopen(db, org, caller, ids: list[str]):
     "activity.delete_notification",
     description="Delete events from the notification list by id. A problem cannot be deleted; resolve it instead.",
     scope="settings:write",
-    input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
+    input_schema=object_schema({"ids": IDS}, required=["ids"]),
 )
 def notifications_delete(db, org, caller, ids: list[str]):
     return notices.delete(db, org, ids)
@@ -74,14 +70,12 @@ def notifications_delete(db, org, caller, ids: list[str]):
     "activity.errors",
     description="Errors recorded by Platform for the org, newest first: type, message, where, count and stack.",
     scope="activity:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "status": {"type": "string", "enum": ["open", "resolved", "all"]},
             "limit": {"type": "integer", "minimum": 1, "maximum": 200},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
 )
 def errors_list(db, org, caller, status: str = "open", limit: int = 50):
     return errors.listing(db, org, status, limit)
@@ -91,12 +85,7 @@ def errors_list(db, org, caller, status: str = "open", limit: int = 50):
     "activity.resolve_error",
     description="Mark errors resolved by id. An error shows again when it happens again.",
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": ERROR_IDS},
-        "required": ["ids"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"ids": ERROR_IDS}, required=["ids"]),
 )
 def errors_resolve(db, org, caller, ids: list[int]):
     return errors.resolve(db, org, ids, caller.actor)
@@ -106,12 +95,7 @@ def errors_resolve(db, org, caller, ids: list[int]):
     "activity.reopen_error",
     description="Open resolved errors again by id.",
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": ERROR_IDS},
-        "required": ["ids"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"ids": ERROR_IDS}, required=["ids"]),
 )
 def errors_reopen(db, org, caller, ids: list[int]):
     return errors.reopen(db, org, ids)
@@ -121,12 +105,7 @@ def errors_reopen(db, org, caller, ids: list[int]):
     "activity.delete_error",
     description="Delete errors by id. An error that happens again after a delete starts a new entry.",
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": ERROR_IDS},
-        "required": ["ids"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"ids": ERROR_IDS}, required=["ids"]),
 )
 def errors_delete(db, org, caller, ids: list[int]):
     return errors.delete(db, org, ids)
@@ -136,14 +115,12 @@ def errors_delete(db, org, caller, ids: list[int]):
     "activity.log",
     description="The org's audit log, newest first: who did what, from where, and the status.",
     scope="activity:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "limit": {"type": "integer", "minimum": 1, "maximum": 200},
             "before_id": {"type": "integer", "minimum": 1},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
 )
 def activity_log(db, org, caller, limit: int = 50, before_id: int | None = None):
     return {"entries": audit.list_entries(db, org=org.prefix, limit=limit, before_id=before_id)}
@@ -162,15 +139,13 @@ def integrations_list(db, org, caller):
     "connections.save",
     description="Set or clear an integration's fields. A null value clears that field; a missing field is kept.",
     scope="integrations:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "key": KEY,
             "fields": {"type": "object", "additionalProperties": {"type": ["string", "null"], "maxLength": 20000}},
         },
-        "required": ["key", "fields"],
-        "additionalProperties": False,
-    },
+        required=["key", "fields"],
+    ),
 )
 def integrations_save(db, org, caller, key: str, fields: dict):
     integrations.save(db, org.id, key, fields, caller.actor)
@@ -181,7 +156,7 @@ def integrations_save(db, org, caller, key: str, fields: dict):
     "connections.test",
     description="Check an integration's keys with one call to its service.",
     scope="integrations:manage",
-    input_schema={"type": "object", "properties": {"key": KEY}, "required": ["key"], "additionalProperties": False},
+    input_schema=object_schema({"key": KEY}, required=["key"]),
 )
 def integrations_test(db, org, caller, key: str):
     try:
@@ -194,7 +169,7 @@ def integrations_test(db, org, caller, key: str):
     "connections.disconnect",
     description="Sign out of an integration that an officer connected with a sign-in, such as Notion or Google.",
     scope="integrations:manage",
-    input_schema={"type": "object", "properties": {"key": KEY}, "required": ["key"], "additionalProperties": False},
+    input_schema=object_schema({"key": KEY}, required=["key"]),
 )
 def integrations_disconnect(db, org, caller, key: str):
     oauth.disconnect(db, org.id, key)
@@ -214,14 +189,10 @@ def ci_runs(db, org, caller):
     "activity.set_ci_repos",
     description="Replace the org's CI repository list with owner/name repositories.",
     scope="settings:write",
-    input_schema={
-        "type": "object",
-        "properties": {
-            "repos": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": ci.MAX_REPOS}
-        },
-        "required": ["repos"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"repos": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": ci.MAX_REPOS}},
+        required=["repos"],
+    ),
 )
 def ci_set_repos(db, org, caller, repos: list[str]):
     return {"repos": ci.set_repos(db, org, repos)}

@@ -1,6 +1,6 @@
 """Member tools: list, add and change the org's members, and add the members of its Discord server."""
 
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.members import service
 from modules.points import service as points
 
@@ -24,14 +24,12 @@ ROLES = {"type": "array", "items": {"type": "string", "pattern": "^[0-9]{1,25}$"
         "Discord id and total points. query keeps members whose name, username or email has that text."
     ),
     scope="members:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 100},
             "limit": {"type": "integer", "minimum": 1, "maximum": 5000},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
 )
 def members_list(db, org, caller, query: str | None = None, limit: int = 500):
     totals = points.totals_by_user(db, org.id)
@@ -51,12 +49,10 @@ def members_list(db, org, caller, query: str | None = None, limit: int = 500):
         "or Discord id; a sent field changes theirs."
     ),
     scope="members:write",
-    input_schema={
-        "type": "object",
-        "properties": {**FIELDS, "discord_id": DISCORD_ID},
-        "anyOf": [{"required": ["name"]}, {"required": ["username"]}, {"required": ["email"]}],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {**FIELDS, "discord_id": DISCORD_ID},
+        anyOf=[{"required": ["name"]}, {"required": ["username"]}, {"required": ["email"]}],
+    ),
 )
 def members_add(db, org, caller, discord_id: str | None = None, **fields):
     user, ok, message = service.manage_user_in_organization(db, org.id, fields, discord_id, by_officer=True)
@@ -72,13 +68,9 @@ def members_add(db, org, caller, discord_id: str | None = None, **fields):
         "If a field fails, the others are still saved."
     ),
     scope="members:write",
-    input_schema={
-        "type": "object",
-        "properties": {"member": {"type": "string", "minLength": 1, "maxLength": 255}, **FIELDS},
-        "required": ["member"],
-        "minProperties": 2,
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"member": {"type": "string", "minLength": 1, "maxLength": 255}, **FIELDS}, required=["member"], minProperties=2
+    ),
 )
 def members_update(db, org, caller, member: str, **changes):
     result = service.update_member(db, org.id, member, changes)
@@ -111,7 +103,7 @@ def _sync_preview(db, org, caller, roles: list[str] | None = None):
     ),
     scope="members:write",
     preview=_sync_preview,
-    input_schema={"type": "object", "properties": {"roles": ROLES}, "additionalProperties": False},
+    input_schema=object_schema({"roles": ROLES}),
 )
 def members_discord_sync(db, org, caller, roles: list[str] | None = None):
     return service.sync_from_discord(db, org.id, org.guild_id, service.bot_directory(), roles or [], False)

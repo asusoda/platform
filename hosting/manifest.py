@@ -175,6 +175,13 @@ MANIFEST_SCHEMA: dict = {
 }
 
 
+def validate_name(name: Any) -> None:
+    if not isinstance(name, str) or not NAME_PATTERN.match(name):
+        raise AppError("name must be lowercase letters, digits and single dashes, up to 63")
+    if name == RESERVED_NAME:
+        raise AppError(f"{RESERVED_NAME} is not available as an app name")
+
+
 def validated(manifest: Any, provider: str | None = None) -> dict:
     """The manifest after the schema check and, with provider, that provider's own check."""
     try:

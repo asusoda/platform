@@ -1,7 +1,7 @@
 """Godfather pod tools."""
 
 from core.config import config
-from core.tools import tool
+from core.tools import object_schema, tool
 
 from . import connections, files, members, pod_spec, schedule, service, settings
 
@@ -35,15 +35,13 @@ def godfather_pods(db, org, caller):
     ),
     scope="godfather:manage",
     module="godfather",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "pod_id": {"type": "string", "minLength": 1, "maxLength": 64},
             "action": {"type": "string", "enum": list(service.ACTIONS)},
         },
-        "required": ["pod_id", "action"],
-        "additionalProperties": False,
-    },
+        required=["pod_id", "action"],
+    ),
 )
 def godfather_pod_action(db, org, caller, pod_id: str, action: str):
     image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
@@ -55,12 +53,7 @@ def godfather_pod_action(db, org, caller, pod_id: str, action: str):
     description="Who may connect to a pod, and who got a certificate for it in the last 90 days, newest first.",
     scope="godfather:manage",
     module="godfather",
-    input_schema={
-        "type": "object",
-        "properties": {"pod_id": {"type": "string", "minLength": 1, "maxLength": 64}},
-        "required": ["pod_id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"pod_id": {"type": "string", "minLength": 1, "maxLength": 64}}, required=["pod_id"]),
 )
 def godfather_pod_members(db, org, caller, pod_id: str):
     return members.pod_members(db, org.id, pod_id)

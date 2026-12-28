@@ -19,7 +19,7 @@ from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
 
 from core.integrations import registry
-from core.tools import ToolError
+from core.tools import ToolError, object_schema
 from core.tools import tool as _tool
 from modules.auth import scopes
 from modules.calendar.integrations import GOOGLE_SECRET, GOOGLE_SUBJECT
@@ -153,7 +153,7 @@ def _event(item: dict) -> dict:
     description="The calendars the org's Google account sees. A calendar shared with a service account "
     "does not show here until it is added; call google.calendar_events with its ID.",
     scope="google:read",
-    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    input_schema=object_schema(),
     integration="google",
     available=connected,
 )
@@ -171,17 +171,15 @@ def calendar_list(db, org, caller):
     "google.calendar_events",
     description="Events of a Google calendar in time order, from time_min (default now) to time_max.",
     scope="google:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "calendar_id": CALENDAR_ID,
             "time_min": TIME,
             "time_max": TIME,
             "query": {"type": "string", "maxLength": 200},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
     integration="google",
     available=connected,
 )
@@ -213,9 +211,8 @@ def calendar_events(
     "google.calendar_create_event",
     description="Create an event on a Google calendar.",
     scope="google:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "calendar_id": CALENDAR_ID,
             "summary": {"type": "string", "minLength": 1, "maxLength": 500},
             "start": TIME,
@@ -224,9 +221,8 @@ def calendar_events(
             "description": {"type": "string", "maxLength": 8000},
             "location": {"type": "string", "maxLength": 500},
         },
-        "required": ["summary", "start", "end"],
-        "additionalProperties": False,
-    },
+        required=["summary", "start", "end"],
+    ),
     integration="google",
     available=connected,
 )
@@ -263,15 +259,13 @@ def _drive_query(text: str) -> str:
     "google.drive_search",
     description="Search the Google Drive files the org's Google account can open, by name and content.",
     scope="google:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 200},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
     integration="google",
     available=connected,
 )
@@ -303,12 +297,7 @@ def drive_search(db, org, caller, query: str, max_results: int = 20):
     description="The text of a Google Drive file: Docs and Slides as text, Sheets as CSV of the first sheet, "
     "and text files as they are. Other files return only their name and link.",
     scope="google:read",
-    input_schema={
-        "type": "object",
-        "properties": {"file_id": ID},
-        "required": ["file_id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"file_id": ID}, required=["file_id"]),
     integration="google",
     available=connected,
 )
@@ -340,12 +329,10 @@ def drive_read(db, org, caller, file_id: str):
     description="Cell values of a Google Sheet. range is A1 notation, such as Sheet1!A1:D50; without it, "
     "the first sheet. Also returns the names of the sheets.",
     scope="google:read",
-    input_schema={
-        "type": "object",
-        "properties": {"spreadsheet_id": ID, "range": {"type": "string", "minLength": 1, "maxLength": 200}},
-        "required": ["spreadsheet_id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"spreadsheet_id": ID, "range": {"type": "string", "minLength": 1, "maxLength": 200}},
+        required=["spreadsheet_id"],
+    ),
     integration="google",
     available=connected,
 )
@@ -369,9 +356,8 @@ def sheets_read(db, org, caller, spreadsheet_id: str, range: str | None = None):
     description="Add rows after the last row of a Google Sheet. range names the sheet, such as Sheet1. "
     "Values are entered as if typed, so formulas and dates work.",
     scope="google:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "spreadsheet_id": ID,
             "range": {"type": "string", "minLength": 1, "maxLength": 200},
             "rows": {
@@ -385,9 +371,8 @@ def sheets_read(db, org, caller, spreadsheet_id: str, range: str | None = None):
                 },
             },
         },
-        "required": ["spreadsheet_id", "range", "rows"],
-        "additionalProperties": False,
-    },
+        required=["spreadsheet_id", "range", "rows"],
+    ),
     integration="google",
     available=connected,
 )
@@ -429,15 +414,13 @@ def _plain(payload: dict) -> str:
     description="Search the mail of the Workspace user that Google acts as. query uses Gmail search, such as "
     "from:dean@asu.edu newer_than:7d. Returns sender, subject, date and a snippet of each message.",
     scope="gmail:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 500},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 25},
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
     integration="google",
     available=delegated,
 )
@@ -463,12 +446,7 @@ def gmail_search(db, org, caller, query: str, max_results: int = 10):
     "google.gmail_read",
     description="One message of the Workspace user that Google acts as: headers and the text body.",
     scope="gmail:read",
-    input_schema={
-        "type": "object",
-        "properties": {"message_id": ID},
-        "required": ["message_id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"message_id": ID}, required=["message_id"]),
     integration="google",
     available=delegated,
 )
@@ -488,17 +466,15 @@ def gmail_read(db, org, caller, message_id: str):
     "google.gmail_send",
     description="Send a plain text email as the Workspace user that Google acts as.",
     scope="gmail:send",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "to": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "format": "email"}},
             "cc": {"type": "array", "maxItems": 20, "items": {"type": "string", "format": "email"}},
             "subject": {"type": "string", "minLength": 1, "maxLength": 500},
             "body": {"type": "string", "minLength": 1, "maxLength": 50_000},
         },
-        "required": ["to", "subject", "body"],
-        "additionalProperties": False,
-    },
+        required=["to", "subject", "body"],
+    ),
     integration="google",
     available=delegated,
 )

@@ -11,7 +11,7 @@ from urllib.parse import quote
 import requests
 
 from core.integrations import registry
-from core.tools import ToolError
+from core.tools import ToolError, object_schema
 from core.tools import tool as _tool
 from modules.auth import scopes
 from modules.calendar.integrations import NOTION_SECRET
@@ -166,15 +166,13 @@ def _blocks(db, org, block_id: str, depth: int, lines: list[str]) -> None:
     "notion.search",
     description="Search the Notion pages and databases shared with the org's integration, by title.",
     scope="notion:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "maxLength": 200},
             "type": {"enum": ["page", "database"]},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
     integration="notion",
     available=connected,
 )
@@ -190,12 +188,7 @@ def notion_search(db, org, caller, query: str = "", type: str | None = None, max
     "notion.read_page",
     description="A Notion page: its properties and its content as text. Child pages are listed, not read.",
     scope="notion:read",
-    input_schema={
-        "type": "object",
-        "properties": {"page_id": ID},
-        "required": ["page_id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"page_id": ID}, required=["page_id"]),
     integration="notion",
     available=connected,
 )
@@ -217,17 +210,15 @@ def notion_read_page(db, org, caller, page_id: str):
     description="Rows of a Notion database with their properties. filter and sorts take the Notion API's "
     "database query format.",
     scope="notion:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "database_id": ID,
             "filter": {"type": "object"},
             "sorts": {"type": "array", "maxItems": 10, "items": {"type": "object"}},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 100},
         },
-        "required": ["database_id"],
-        "additionalProperties": False,
-    },
+        required=["database_id"],
+    ),
     integration="notion",
     available=connected,
 )
@@ -269,18 +260,16 @@ def _paragraphs(content: str) -> list[dict]:
     description="Create a Notion page under a page, or a row in a database. content is plain text; a blank "
     "line starts a new paragraph. properties sets other database columns in the Notion API's format.",
     scope="notion:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "parent_id": ID,
             "parent_type": {"enum": ["page", "database"]},
             "title": {"type": "string", "minLength": 1, "maxLength": 2000},
             "content": {"type": "string", "maxLength": 100_000},
             "properties": {"type": "object"},
         },
-        "required": ["parent_id", "parent_type", "title"],
-        "additionalProperties": False,
-    },
+        required=["parent_id", "parent_type", "title"],
+    ),
     integration="notion",
     available=connected,
 )

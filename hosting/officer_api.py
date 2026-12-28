@@ -12,7 +12,8 @@ from core.http.responses import json_body
 from modules.auth import access
 from modules.auth.routes import officer_route
 
-from . import deploys, service, shared, templates
+from . import service, shared, templates
+from .api import deploy_response, rollback_response, template_response
 
 hosting_officer_blueprint = Blueprint("hosting", __name__)
 _officer = partial(officer_route, hosting_officer_blueprint)
@@ -38,18 +39,7 @@ def list_app_templates(db, org):
 
 @_officer("/apps/templates/<string:template>", ["POST"], module="hosting")
 def create_app_from_template(db, org, template):
-    data = json_body()
-    app = templates.create(
-        db,
-        org.id,
-        template,
-        data.get("name"),
-        data.get("values"),
-        data.get("secrets"),
-        data.get("provider"),
-        access.actor_name("officer"),
-    )
-    return app, 201
+    return template_response(db, org, template, access.actor_name("officer"))
 
 
 @_officer("/apps/<string:name>", ["GET"], module="hosting")
@@ -88,26 +78,12 @@ def app_logs(db, org, name):
 
 @_officer("/apps/<string:name>/deploy", ["POST"], module="hosting")
 def deploy_app(db, org, name):
-    data = json_body()
-    dry_run = data.get("dry_run") is True
-    result = deploys.deploy(
-        db,
-        org.id,
-        org.prefix,
-        name,
-        data.get("tag"),
-        access.actor_name("officer"),
-        dry_run=dry_run,
-        ref=data.get("ref"),
-    )
-    return result, 200 if dry_run else 202
+    return deploy_response(db, org, name, access.actor_name("officer"))
 
 
 @_officer("/apps/<string:name>/rollback", ["POST"], module="hosting")
 def rollback_app(db, org, name):
-    dry_run = json_body().get("dry_run") is True
-    result = deploys.rollback(db, org.id, org.prefix, name, access.actor_name("officer"), dry_run=dry_run)
-    return result, 200 if dry_run else 202
+    return rollback_response(db, org, name, access.actor_name("officer"))
 
 
 @_officer("/shared-apps", ["GET"])

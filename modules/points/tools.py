@@ -1,6 +1,6 @@
 """Points tools."""
 
-from core.tools import tool
+from core.tools import object_schema, tool
 from modules.points import service
 from modules.points.submodules.checkins import csv_import
 
@@ -14,14 +14,12 @@ ENTRY_IDS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxI
     description="The org's point entries, newest first: points, event, member id and who gave them.",
     scope="members:read",
     module="points",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "event": EVENT,
             "limit": {"type": "integer", "minimum": 1, "maximum": service.MAX_ENTRIES},
-        },
-        "additionalProperties": False,
-    },
+        }
+    ),
 )
 def points_entries(db, org, caller, event: str | None = None, limit: int = 200):
     return {"entries": service.entries(db, org.id, event, limit)}
@@ -32,12 +30,7 @@ def points_entries(db, org, caller, event: str | None = None, limit: int = 200):
     description="One member's total points and point entries in the org.",
     scope="members:read",
     module="points",
-    input_schema={
-        "type": "object",
-        "properties": {"member": MEMBER},
-        "required": ["member"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"member": MEMBER}, required=["member"]),
 )
 def points_history(db, org, caller, member: str):
     return service.member_history(db, org.id, member)
@@ -51,16 +44,14 @@ def points_history(db, org, caller, member: str):
     ),
     scope="points:write",
     module="points",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "members": {"type": "array", "items": MEMBER, "minItems": 1, "maxItems": service.MAX_IDS},
             "points": {"type": "number", "minimum": -100000, "maximum": 100000},
             "event": EVENT,
         },
-        "required": ["members", "points"],
-        "additionalProperties": False,
-    },
+        required=["members", "points"],
+    ),
 )
 def points_award(db, org, caller, members: list[str], points: float, event: str | None = None):
     return {"entries": service.award(db, org.id, list(dict.fromkeys(members)), points, event, caller.actor)}
@@ -76,12 +67,7 @@ def _delete_preview(db, org, caller, ids: list[int] | None = None, event: str | 
     scope="points:write",
     module="points",
     preview=_delete_preview,
-    input_schema={
-        "type": "object",
-        "properties": {"ids": ENTRY_IDS, "event": EVENT},
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"ids": ENTRY_IDS, "event": EVENT}, minProperties=1),
 )
 def points_delete(db, org, caller, ids: list[int] | None = None, event: str | None = None):
     return service.delete_entries(db, org.id, ids, event)
@@ -95,11 +81,7 @@ def points_delete(db, org, caller, ids: list[int] | None = None, event: str | No
     ),
     scope="members:read",
     module="points",
-    input_schema={
-        "type": "object",
-        "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}},
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}),
 )
 def points_imports(db, org, caller, limit: int = 10):
     return {"imports": csv_import.runs(db, org.id, limit)}

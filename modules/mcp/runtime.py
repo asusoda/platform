@@ -26,7 +26,7 @@ from core import audit, limits
 from core.cache import publish
 from core.errors import ServiceError
 from core.log import get_logger
-from core.tools import TOOLS, ToolError, ToolSpec, group, rate_limit
+from core.tools import TOOLS, ToolError, ToolSpec, group, object_schema, rate_limit
 from modules import manifest
 from modules.auth.machine_tokens import OAUTH_KIND, MachineCaller
 from modules.integrations import service as remote
@@ -51,28 +51,24 @@ BATCH_SPEC = ToolSpec(
     ),
     scope="",
     func=lambda *args, **kwargs: None,
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "calls": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": MAX_BATCH,
-                "items": {
-                    "type": "object",
-                    "properties": {
+                "items": object_schema(
+                    {
                         "tool": {"type": "string", "minLength": 1, "maxLength": 200},
                         "arguments": {"type": "object"},
                     },
-                    "required": ["tool"],
-                    "additionalProperties": False,
-                },
+                    required=["tool"],
+                ),
             },
             "stop_on_error": {"type": "boolean"},
         },
-        "required": ["calls"],
-        "additionalProperties": False,
-    },
+        required=["calls"],
+    ),
 )
 
 GUIDE = "guide"
@@ -84,11 +80,7 @@ GUIDE_SPEC = ToolSpec(
     ),
     scope="",
     func=lambda *args, **kwargs: None,
-    input_schema={
-        "type": "object",
-        "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64}},
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"name": {"type": "string", "minLength": 1, "maxLength": 64}}),
 )
 TOOL_NAME = {"type": "string", "minLength": 1, "maxLength": 200}
 DOMAIN_NAME = {"type": "string", "minLength": 1, "maxLength": 64}
@@ -100,7 +92,7 @@ CALL_GATEWAYS = ("modules.call",)
 # modules are there -> how does this one work -> what tools does it have -> call one.
 def _gateway(name: str, description: str, properties: dict, required: list[str]) -> ToolSpec:
     """A gateway tool. It needs no scope of its own: the tools it lists or runs check theirs."""
-    schema = {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
+    schema = object_schema(properties, required=required)
     return ToolSpec(
         name=name, description=description, scope="", func=lambda *args, **kwargs: None, input_schema=schema
     )

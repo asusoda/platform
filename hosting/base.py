@@ -2,7 +2,7 @@
 
 import json
 
-from core import hosting
+from core import hosting, secrets
 from core.errors import ServiceError
 from hosting.models import App
 
@@ -43,3 +43,10 @@ def find(db, org_id: int | None, name: str) -> App:
 
 def manifest_of(app: App) -> dict:
     return json.loads(app.manifest)
+
+
+def secret_value(db, org_id: int | None, name: str) -> str | None:
+    """The value of a secret that a manifest names: the org's, or the deployment's for a shared app (no org)."""
+    if org_id is None:
+        return secrets.get_deployment_secret(db, name)
+    return secrets.get_secret(db, org_id, name)

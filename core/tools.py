@@ -280,6 +280,14 @@ class ToolSpec:
 TOOLS: dict[str, ToolSpec] = {}
 
 
+def object_schema(properties: dict | None = None, required: list[str] | None = None, **rules: Any) -> dict:
+    """A JSON schema for named arguments that refuses any other name. rules are more schema keywords, as minProperties."""
+    schema: dict[str, Any] = {"type": "object", "properties": properties or {}}
+    if required:
+        schema["required"] = required
+    return {**schema, "additionalProperties": False, **rules}
+
+
 def with_confirm(schema: dict, description: str) -> tuple[dict, str]:
     """The schema with a boolean confirm argument, and the description with CONFIRM_NOTE."""
     current = schema.get("properties")

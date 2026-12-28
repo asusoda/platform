@@ -1,6 +1,6 @@
 """Uptime tools."""
 
-from core.tools import tool
+from core.tools import object_schema, tool
 
 from . import service
 
@@ -39,7 +39,7 @@ def uptime_list(db, org, caller):
     description="One monitor with its recent checks, newest first.",
     scope="uptime:read",
     module="uptime",
-    input_schema={"type": "object", "properties": {"id": ID}, "required": ["id"], "additionalProperties": False},
+    input_schema=object_schema({"id": ID}, required=["id"]),
 )
 def uptime_get(db, org, caller, id: int):
     return {"monitor": service.get_monitor(db, org.id, id)}
@@ -63,12 +63,7 @@ def uptime_targets(db, org, caller):
     ),
     scope="uptime:manage",
     module="uptime",
-    input_schema={
-        "type": "object",
-        "properties": {"id": ID, **FIELDS},
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"id": ID, **FIELDS}, minProperties=1),
 )
 def uptime_save(db, org, caller, id: int | None = None, **body):
     if id is None:
@@ -81,12 +76,9 @@ def uptime_save(db, org, caller, id: int | None = None, **body):
     description="Delete monitors and their checks by id, up to 50. If one id is missing, nothing changes.",
     scope="uptime:manage",
     module="uptime",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": service.MAX_IDS}},
-        "required": ["ids"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": service.MAX_IDS}}, required=["ids"]
+    ),
 )
 def uptime_delete(db, org, caller, ids: list[int]):
     return service.delete_monitors(db, org.id, ids)
@@ -97,7 +89,7 @@ def uptime_delete(db, org, caller, ids: list[int]):
     description="Check a monitor now, on or off, and wait for the result. Returns the check and the monitor.",
     scope="uptime:manage",
     module="uptime",
-    input_schema={"type": "object", "properties": {"id": ID}, "required": ["id"], "additionalProperties": False},
+    input_schema=object_schema({"id": ID}, required=["id"]),
 )
 def uptime_check(db, org, caller, id: int):
     return service.check_now(db, org.id, id)

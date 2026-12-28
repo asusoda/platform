@@ -15,7 +15,7 @@ The manifest's "access" field says what a subscription does in the app:
 # didnt need a second system.
 
 import re
-from typing import Any, cast
+from typing import Any
 
 import requests
 
@@ -46,6 +46,11 @@ def _find(db, name: str) -> App:
     return app
 
 
+def _access_kind(app: App) -> str | None:
+    """What a subscription does in the app, or None for an app that orgs do not subscribe to."""
+    return (base.manifest_of(app).get("access") or {}).get("kind")
+
+
 def _summary(db, app: App) -> dict:
     manifest = base.manifest_of(app)
     subscribers = db.query(SharedAppSubscription).filter_by(app_id=app.id).count()
@@ -54,7 +59,7 @@ def _summary(db, app: App) -> dict:
         "kind": manifest.get("kind", "service"),
         "description": manifest.get("description"),
         "url": manifest.get("url"),
-        "access": (manifest.get("access") or {}).get("kind"),
+        "access": _access_kind(app),
         "current_tag": app.current_tag,
         "subscribers": subscribers,
     }
@@ -142,23 +147,22 @@ def set_secrets(db, name: str, values: Any, actor: str | None) -> dict:
 def for_org(db, org_id: int) -> list[dict]:
     """The deployed shared apps that orgs subscribe to (those with an access kind), and whether the org subscribes
     and whom it invited. Others, such as the embedding server, are the deployment's own."""
-    apps = db.query(App).filter(App.organization_id.is_(None), App.current_tag.isnot(None)).order_by(App.name).all()
-    apps = [shared_app for shared_app in apps if (base.manifest_of(shared_app).get("access") or {}).get("kind")]
+    deployed = db.query(App).filter(App.organization_id.is_(None), App.current_tag.isnot(None)).order_by(App.name)
     mine = {
         subscription.app_id: subscription
         for subscription in db.query(SharedAppSubscription).filter_by(organization_id=org_id).all()
     }
-    out = []
-    for app in apps:
-        sub = mine.get(app.id)
-        out.append(
-            _summary(db, app)
-            | {"subscribed": sub is not None, "invited": list(cast(list, sub.invited) or []) if sub else []}
-        )
-    return out
+    found = []
+    for app in deployed.all():
+        if _access_kind(app) is None:
+            continue
+        subscription = mine.get(app.id)
+        invited = list(subscription.invited or []) if subscription else []
+        found.append(_summary(db, app) | {"subscribed": subscription is not None, "invited": invited})
+    return found
 
 
-def _emails(value: Any) -> list[str]:
+def _parse_emails(value: Any) -> list[str]:
     if not isinstance(value, list) or not value or len(value) > MAX_EMAILS:
         raise SharedAppError(f"Send emails: a list of 1 to {MAX_EMAILS} email addresses")
     found = []
@@ -179,6 +183,12 @@ def _vaultwarden_invite(db, app: App, emails: list[str]) -> dict[str, str]:
     token = secrets.get_deployment_secret(db, token_name) if token_name else None
     if not url or not token:
         raise SharedAppError("The vault has no url or no ADMIN_TOKEN secret yet. Ask the superadmin", 409)
+    session = _vaultwarden_admin(url, token)
+    return {email: _invite_email(session, url, email) for email in emails}
+
+
+def _vaultwarden_admin(url: str, token: str) -> requests.Session:
+    """A session that is signed in to the vault's admin page."""
     session = requests.Session()
     session.headers["User-Agent"] = "Platform shared apps"
     try:
@@ -187,20 +197,20 @@ def _vaultwarden_invite(db, app: App, emails: list[str]) -> dict[str, str]:
         raise SharedAppError(f"The vault did not answer: {type(error).__name__}", 502) from error
     if login.status_code >= 400 or "VW_ADMIN" not in session.cookies:
         raise SharedAppError("The vault refused the admin token. Ask the superadmin to save it again", 502)
-    results = {}
-    for email in emails:
-        try:
-            response = session.post(f"{url}/admin/invite", json={"email": email}, timeout=TIMEOUT_SECONDS)
-        except requests.RequestException as error:
-            results[email] = f"not invited: {type(error).__name__}"
-            continue
-        if response.status_code < 400:
-            results[email] = "invited"
-        elif response.status_code == 409 or "already" in response.text.lower():
-            results[email] = "already has an account"
-        else:
-            results[email] = f"not invited: the vault answered {response.status_code}"
-    return results
+    return session
+
+
+def _invite_email(session: requests.Session, url: str, email: str) -> str:
+    """Invite one person and say how it went. A text that starts with "not " is a failure."""
+    try:
+        response = session.post(f"{url}/admin/invite", json={"email": email}, timeout=TIMEOUT_SECONDS)
+    except requests.RequestException as error:
+        return f"not invited: {type(error).__name__}"
+    if response.status_code < 400:
+        return "invited"
+    if response.status_code == 409 or "already" in response.text.lower():
+        return "already has an account"
+    return f"not invited: the vault answered {response.status_code}"
 
 
 # what "subscribe" means is different for every app, so its a dict: kind -> function. a new kind of shared app = one
@@ -213,11 +223,10 @@ def subscribe(db, org_id: int, name: str, emails: Any, actor: str | None) -> dic
     app = _find(db, name)
     if not app.current_tag:
         raise SharedAppError("This shared app is not deployed yet", 409)
-    access = (base.manifest_of(app).get("access") or {}).get("kind")
+    access = _access_kind(app)
     if not access:
         raise SharedAppError("Orgs do not subscribe to this shared app", 409)
-    chosen = _emails(emails) if access else []
-    results = ACCESS[access](db, app, chosen) if access else {}
+    results = ACCESS[access](db, app, _parse_emails(emails))
     subscription = db.query(SharedAppSubscription).filter_by(app_id=app.id, organization_id=org_id).first()
     if subscription is None:
         subscription = SharedAppSubscription(app_id=app.id, organization_id=org_id, invited=[], created_by=actor)

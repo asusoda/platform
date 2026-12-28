@@ -48,6 +48,7 @@ SERVER_APPS_LIMIT = "runpod.server_apps"
 SERVER_MEMORY_LIMIT = "runpod.server_memory_mb"
 ACTIONS = ("start", "stop", "restart")
 MAX_LOG_LINES = 1000
+POD_ID_PATTERN = re.compile(r"^[a-z0-9]{6,64}$")
 
 
 def _server_apps(db, org_id: int) -> list[App]:
@@ -56,9 +57,8 @@ def _server_apps(db, org_id: int) -> list[App]:
 
 def server_memory(db, org_id: int, skip: str | None = None) -> int:
     """The memory in MB of the org's apps on This server, from their manifests, without the app named skip."""
-    return sum(
-        int(json.loads(str(app.manifest)).get("memory") or 0) for app in _server_apps(db, org_id) if app.name != skip
-    )
+    apps = [app for app in _server_apps(db, org_id) if app.name != skip]
+    return sum(int(base.manifest_of(app).get("memory") or 0) for app in apps)
 
 
 limits.declare(
@@ -144,10 +144,7 @@ def put_app(
     provider names the hosting provider of a new app, runpod when missing. An app with a pod keeps its provider.
     pod_id adopts a RunPod pod that already runs the app, so the next deploy updates it in place.
     """
-    if not manifests.NAME_PATTERN.match(name):
-        raise AppError("name must be lowercase letters, digits and single dashes, up to 63")
-    if name == manifests.RESERVED_NAME:
-        raise AppError(f"{manifests.RESERVED_NAME} is not available as an app name")
+    manifests.validate_name(name)
     if (manifest is None) == (repo is None):
         raise AppError("Send either manifest or repo")
     path = None
@@ -158,35 +155,47 @@ def put_app(
         )
         manifest = manifests.fetch_manifest(db, org_id, repo, path, None)
     app = db.query(App).filter_by(organization_id=org_id, name=name).first()
-    new = app is None
-    chosen = base.provider(provider).name if provider is not None else None
-    target = chosen or (app.provider if app is not None else hosting.DEFAULT)
-    manifests.validated(manifest, target)
-    if org_id is not None and "access" in manifest:
-        raise AppError("Invalid manifest: access is only for shared apps")
-    if target == SERVER and org_id is not None:
-        check_server(db, org_id, name, manifest, new or app.provider != SERVER)
+    is_new = app is None
+    target = _target_provider(app, provider)
+    _check_manifest(db, org_id, name, manifest, target, app)
     if app is None:
         if org_id is not None:
             limits.check(db, org_id, APPS_LIMIT)
-        app = App(organization_id=org_id, name=name, provider=chosen or hosting.DEFAULT)
+        app = App(organization_id=org_id, name=name, provider=target)
         db.add(app)
-    elif chosen is not None and chosen != app.provider:
+    elif target != app.provider:
         if app.pod_id:
             raise AppError("The app has a pod on its provider. Delete the app to move it to another provider", 409)
-        app.provider = chosen
+        app.provider = target
     if pod_id is not None:
         _take_pod(db, org_id, app, pod_id)
-    app.repo, app.manifest_path = repo, path
+    app.repo = repo
+    app.manifest_path = path
     app.manifest = json.dumps(manifest, sort_keys=True)
     app.updated_at = utcnow()
     db.commit()
-    if new and org_id is not None:
+    if is_new and org_id is not None:
         uptime.watch_app(db, org_id, name)
     return app_dict(db, app)
 
 
-POD_ID_PATTERN = re.compile(r"^[a-z0-9]{6,64}$")
+def _target_provider(app: App | None, provider: Any) -> str:
+    """The provider the request names, else the one the app has, else the default."""
+    if provider is not None:
+        return base.provider(provider).name
+    return app.provider if app is not None else hosting.DEFAULT
+
+
+def _check_manifest(db, org_id: int | None, name: str, manifest: Any, target: str, app: App | None) -> None:
+    """The manifest against its schema, the provider's own rules and the org's limits on This server."""
+    manifests.validated(manifest, target)
+    if org_id is None:
+        return
+    if "access" in manifest:
+        raise AppError("Invalid manifest: access is only for shared apps")
+    if target == SERVER:
+        moves_here = app is None or app.provider != SERVER
+        check_server(db, org_id, name, manifest, new=moves_here)
 
 
 def _take_pod(db, org_id: int | None, app: App, pod_id: Any) -> None:
@@ -207,7 +216,8 @@ def _take_pod(db, org_id: int | None, app: App, pod_id: Any) -> None:
 
 
 def list_apps(db, org_id: int | None) -> list[dict]:
-    return [app_dict(db, app) for app in db.query(App).filter_by(organization_id=org_id).order_by(App.name).all()]
+    apps = db.query(App).filter_by(organization_id=org_id).order_by(App.name).all()
+    return [app_dict(db, app) for app in apps]
 
 
 def get_app(db, org_id: int | None, name: str) -> dict:
@@ -269,9 +279,9 @@ def app_action(db, org_id: int | None, name: str, action: Any) -> dict:
         raise AppError(f"action must be one of {', '.join(ACTIONS)}")
     app, client = _deployed(db, org_id, name)
     pod_id = str(app.pod_id)
-    act = {"start": client.start_pod, "stop": client.stop_pod, "restart": client.restart_pod}[action]
+    run = {"start": client.start_pod, "stop": client.stop_pod, "restart": client.restart_pod}[action]
     try:
-        act(pod_id)
+        run(pod_id)
         found = client.get_pod(pod_id)
     except hosting.HostingError as error:
         raise AppError(f"{action.capitalize()} failed: {error.message}", 502) from error

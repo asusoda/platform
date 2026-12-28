@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from core.tools import object_schema
 from core.tools import tool as _tool
 from modules.knowledge import crawl, documents, embedder, reembed, runs, search, service, settings, shared
 from modules.knowledge.content import catalog, find
@@ -9,13 +10,8 @@ from modules.knowledge.content import catalog, find
 # Every tool here needs the knowledge module on for the caller's org
 tool = partial(_tool, module="knowledge")
 KEY = {"type": "string", "minLength": 1, "maxLength": 255}
-NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
-NAME = {
-    "type": "object",
-    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64}},
-    "required": ["name"],
-    "additionalProperties": False,
-}
+NO_ARGS = object_schema()
+NAME = object_schema({"name": {"type": "string", "minLength": 1, "maxLength": 64}}, required=["name"])
 
 
 @tool(
@@ -25,17 +21,15 @@ NAME = {
         "source title, URL and fetch time."
     ),
     scope="knowledge:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 1000},
             "category": {"type": "string", "maxLength": 100},
             "top_k": {"type": "integer", "minimum": 1, "maximum": search.MAX_TOP_K},
             "window": {"type": "integer", "minimum": 0, "maximum": search.MAX_WINDOW},
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
 )
 def knowledge_search(
     db, org, caller, query: str, category: str | None = None, top_k: int | None = None, window: int | None = None
@@ -55,11 +49,7 @@ def knowledge_search(
     "knowledge.sources",
     description="The org's knowledge sources: key, title, URL, category, last fetch and last error.",
     scope="knowledge:read",
-    input_schema={
-        "type": "object",
-        "properties": {"category": {"type": "string", "maxLength": 100}},
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"category": {"type": "string", "maxLength": 100}}),
 )
 def knowledge_sources(db, org, caller, category: str | None = None):
     return {"sources": service.list_sources(db, org.id, category)}
@@ -72,12 +62,7 @@ def knowledge_sources(db, org, caller, category: str | None = None):
         "offset to read the next page."
     ),
     scope="knowledge:read",
-    input_schema={
-        "type": "object",
-        "properties": {"key": KEY, "offset": {"type": "integer", "minimum": 0}},
-        "required": ["key"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"key": KEY, "offset": {"type": "integer", "minimum": 0}}, required=["key"]),
 )
 def knowledge_read_source(db, org, caller, key: str, offset: int | None = None):
     page = service.read_source(db, org.id, key, offset=offset)
@@ -97,18 +82,16 @@ def knowledge_read_source(db, org, caller, key: str, offset: int | None = None):
         "folder/name. The same key replaces the old text."
     ),
     scope="knowledge:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "name": {"type": "string", "minLength": 1, "maxLength": 200},
             "content": {"type": "string", "minLength": 1, "maxLength": 2_000_000},
             "folder": {"type": "string", "maxLength": 41},
             "category": {"type": "string", "maxLength": 100},
             "public": {"type": "boolean"},
         },
-        "required": ["name", "content"],
-        "additionalProperties": False,
-    },
+        required=["name", "content"],
+    ),
 )
 def knowledge_add_document(
     db, org, caller, name: str, content: str, folder: str = "agent", category: str | None = None, public: bool = False
@@ -122,7 +105,7 @@ def knowledge_add_document(
     "knowledge.delete_source",
     description="Delete a knowledge source and all of its passages.",
     scope="knowledge:write",
-    input_schema={"type": "object", "properties": {"key": KEY}, "required": ["key"], "additionalProperties": False},
+    input_schema=object_schema({"key": KEY}, required=["key"]),
 )
 def knowledge_delete_source(db, org, caller, key: str):
     service.delete_source(db, org.id, key)
@@ -133,9 +116,8 @@ def knowledge_delete_source(db, org, caller, key: str):
     "knowledge.set_crawl",
     description="Create or change a crawled web source. The crawl job fetches it every fetch_every_hours.",
     scope="knowledge:write",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "key": KEY,
             "url": {"type": "string", "maxLength": 2000},
             "category": {"type": "string", "maxLength": 100},
@@ -144,9 +126,8 @@ def knowledge_delete_source(db, org, caller, key: str):
             "public": {"type": "boolean"},
             "enabled": {"type": "boolean"},
         },
-        "required": ["key", "url", "category"],
-        "additionalProperties": False,
-    },
+        required=["key", "url", "category"],
+    ),
 )
 def knowledge_set_crawl(db, org, caller, key: str, **data):
     return crawl.schedule(db, org.id, org.prefix, key, data)
@@ -156,12 +137,7 @@ def knowledge_set_crawl(db, org, caller, key: str, **data):
     "knowledge.crawl_now",
     description="Start a crawl of one source now. force re-indexes it when the text did not change.",
     scope="knowledge:write",
-    input_schema={
-        "type": "object",
-        "properties": {"key": KEY, "force": {"type": "boolean"}},
-        "required": ["key"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"key": KEY, "force": {"type": "boolean"}}, required=["key"]),
 )
 def knowledge_crawl_now(db, org, caller, key: str, force: bool = False):
     crawl.queue(db, org.id, org.prefix, key, force=force)
@@ -182,12 +158,7 @@ def knowledge_submodules(db, org, caller):
     description="Turn a shared sub-module on for the org, such as knowledge.asu, then start the crawl of the pages that "
     "are due. Same as modules.subscribe.",
     scope="knowledge:write",
-    input_schema={
-        "type": "object",
-        "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64}},
-        "required": ["name"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"name": {"type": "string", "minLength": 1, "maxLength": 64}}, required=["name"]),
 )
 def knowledge_sync_submodule(db, org, caller, name: str):
     counts = shared.sync(db, org, name)
@@ -204,12 +175,7 @@ def knowledge_settings(db, org, caller):
     "knowledge.update_settings",
     description="Change chunking and search settings. null returns a setting to its default. Run reindex after.",
     scope="knowledge:write",
-    input_schema={
-        "type": "object",
-        "properties": {"settings": {"type": "object", "minProperties": 1}},
-        "required": ["settings"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"settings": {"type": "object", "minProperties": 1}}, required=["settings"]),
 )
 def knowledge_update_settings(db, org, caller, **arguments):
     return {"settings": settings.update(db, org.id, arguments["settings"])}
@@ -250,11 +216,9 @@ def knowledge_reembed(db, org, caller):
     "knowledge.runs",
     description="Recent crawl and upload runs, newest first.",
     scope="knowledge:read",
-    input_schema={
-        "type": "object",
-        "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 500}, "failed": {"type": "boolean"}},
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"limit": {"type": "integer", "minimum": 1, "maximum": 500}, "failed": {"type": "boolean"}}
+    ),
 )
 def knowledge_runs(db, org, caller, limit: int = 50, failed: bool = False):
     return {"runs": runs.recent(db, org.id, limit, failed_only=failed)}
@@ -275,16 +239,14 @@ _LIST = "\n".join(
     description="Ask a live source of shared content (a submodule) and get the text it returns with the URL to cite. "
     "Sources, as submodule/source:\n" + _LIST,
     scope="knowledge:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "submodule": {"enum": sorted(name for name, content in catalog.CONTENT.items() if content.queries)},
             "source": {"type": "string", "maxLength": 100},
             "params": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 500}},
         },
-        "required": ["submodule", "source"],
-        "additionalProperties": False,
-    },
+        required=["submodule", "source"],
+    ),
 )
 def submodules_query(db, org, caller, submodule: str, source: str, params: dict | None = None):
     return shared.query(db, org.id, org.prefix, submodule, source, params or {})
@@ -301,9 +263,8 @@ _SOURCE_HELP = " ".join(f"{key}: {query.description}" for key, (_, query) in fin
         "open seats, shuttle times, events or scores. Send several searches with different wording in one step."
     ),
     scope="knowledge:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {
                 "type": "string",
                 "minLength": 1,
@@ -319,9 +280,8 @@ _SOURCE_HELP = " ".join(f"{key}: {query.description}" for key, (_, query) in fin
                 "about that one source. " + _SOURCE_HELP,
             },
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
 )
 def search_anything(db, org, caller, query: str, source: str | None = None):
     return find.find(db, org.id, org.prefix, query, source)

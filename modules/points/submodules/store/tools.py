@@ -1,6 +1,6 @@
 """Store tools: products and orders."""
 
-from core.tools import tool
+from core.tools import object_schema, tool
 from modules.points.submodules.store import service
 
 IDS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": service.MAX_IDS}
@@ -30,7 +30,7 @@ def store_products(db, org, caller):
     description="The store's orders, newest first, with the buyer, status, message and items.",
     scope="store:read",
     module="points.store",
-    input_schema={"type": "object", "properties": {"status": STATUS}, "additionalProperties": False},
+    input_schema=object_schema({"status": STATUS}),
 )
 def store_orders(db, org, caller, status: str | None = None):
     return {"orders": service.order_list(db, org.id, status)}
@@ -41,12 +41,7 @@ def store_orders(db, org, caller, status: str | None = None):
     description="Add a product, or change the product with id. A new product needs name, price and stock.",
     scope="store:write",
     module="points.store",
-    input_schema={
-        "type": "object",
-        "properties": {"id": {"type": "integer"}, **PRODUCT},
-        "minProperties": 1,
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"id": {"type": "integer"}, **PRODUCT}, minProperties=1),
 )
 def store_save_product(db, org, caller, id: int | None = None, **data):
     return {"product": service.save_product(db, org.id, data, id)}
@@ -57,7 +52,7 @@ def store_save_product(db, org, caller, id: int | None = None, **data):
     description="Delete products by id, up to 100. If one id is missing or has orders, nothing changes.",
     scope="store:write",
     module="points.store",
-    input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
+    input_schema=object_schema({"ids": IDS}, required=["ids"]),
 )
 def store_delete_products(db, org, caller, ids: list[int]):
     return service.delete_products(db, org.id, ids)
@@ -72,13 +67,11 @@ def store_delete_products(db, org, caller, ids: list[int]):
     ),
     scope="store:write",
     module="points.store",
-    input_schema={
-        "type": "object",
-        "properties": {"ids": IDS, "status": STATUS, "message": {"type": ["string", "null"], "maxLength": 2000}},
-        "required": ["ids"],
-        "minProperties": 2,
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"ids": IDS, "status": STATUS, "message": {"type": ["string", "null"], "maxLength": 2000}},
+        required=["ids"],
+        minProperties=2,
+    ),
 )
 def store_update_orders(db, org, caller, ids: list[int], **data):
     return {"orders": service.update_orders(db, org.id, ids, data)}
@@ -92,7 +85,7 @@ def store_update_orders(db, org, caller, ids: list[int], **data):
     ),
     scope="store:write",
     module="points.store",
-    input_schema={"type": "object", "properties": {"ids": IDS}, "required": ["ids"], "additionalProperties": False},
+    input_schema=object_schema({"ids": IDS}, required=["ids"]),
 )
 def store_delete_orders(db, org, caller, ids: list[int]):
     return service.delete_orders(db, org.id, ids)

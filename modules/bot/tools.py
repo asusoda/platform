@@ -7,7 +7,7 @@ permissions let it see. Nothing here writes to Discord.
 from datetime import UTC, datetime, timedelta
 
 from core.integrations.discord import DiscordDirectory, DiscordUnavailable
-from core.tools import ToolError, tool
+from core.tools import ToolError, object_schema, tool
 from modules.auth import scopes
 from modules.members import service as users
 
@@ -144,11 +144,7 @@ def discord_server(db, org, caller):
         "@everyone), and the active threads. Use the id with discord.messages."
     ),
     scope=SCOPE,
-    input_schema={
-        "type": "object",
-        "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 100}},
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"query": {"type": "string", "minLength": 1, "maxLength": 100}}),
 )
 def discord_channels(db, org, caller, query: str | None = None):
     directory = _directory()
@@ -178,17 +174,15 @@ def discord_channels(db, org, caller, query: str | None = None):
         "and a link. days keeps the last days only; before is a message id to page back from."
     ),
     scope=SCOPE,
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "channel_id": ID,
             "limit": {"type": "integer", "minimum": 1, "maximum": MAX_MESSAGES},
             "days": DAYS,
             "before": ID,
         },
-        "required": ["channel_id"],
-        "additionalProperties": False,
-    },
+        required=["channel_id"],
+    ),
 )
 def discord_messages(db, org, caller, channel_id: str, limit: int = 50, days: int | None = None, before=None):
     directory = _directory()
@@ -215,18 +209,16 @@ def discord_messages(db, org, caller, channel_id: str, limit: int = 50, days: in
         "channels you name, or of every text channel the bot sees, up to 2000 messages. days narrows it."
     ),
     scope=SCOPE,
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 200},
             "channel_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 20},
             "author_id": ID,
             "days": DAYS,
             "limit": {"type": "integer", "minimum": 1, "maximum": 100},
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
 )
 def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None, days: int = 30, limit: int = 25):
     directory = _directory()
@@ -273,12 +265,7 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
     "discord.pins",
     description="The pinned messages of one channel of the org's server.",
     scope=SCOPE,
-    input_schema={
-        "type": "object",
-        "properties": {"channel_id": ID},
-        "required": ["channel_id"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"channel_id": ID}, required=["channel_id"]),
 )
 def discord_pins(db, org, caller, channel_id: str):
     directory = _directory()
@@ -298,15 +285,13 @@ def discord_pins(db, org, caller, channel_id: str):
         "Needs the Server Members intent."
     ),
     scope=SCOPE,
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 100},
             "limit": {"type": "integer", "minimum": 1, "maximum": 100},
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
 )
 def discord_members(db, org, caller, query: str, limit: int = 20):
     directory = _directory()

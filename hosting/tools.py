@@ -4,6 +4,7 @@ tools work with the runpod module off."""
 from functools import partial
 
 from core import hosting
+from core.tools import object_schema
 from core.tools import tool as _tool
 from hosting import app_mcp, deploys, service, shared, templates
 
@@ -26,7 +27,7 @@ def apps_list(db, org, caller):
     "hosting.get",
     description="One app: its manifest, pod, tag and recent deployments.",
     scope="apps:read",
-    input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
+    input_schema=object_schema({"name": NAME}, required=["name"]),
 )
 def apps_get(db, org, caller, name: str):
     return service.get_app(db, org.id, name) | {"deployments": service.deployments(db, org.id, name)}
@@ -41,9 +42,8 @@ def apps_get(db, org, caller, name: str):
     "{port, tcp: true} for a database, or {running: true} for a part with no port. pod_id adopts a RunPod pod that "
     "already runs the app. mcp ({port, path} or {url}, and token_secret) names the app's MCP server.",
     scope="apps:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "name": NAME,
             "manifest": {"type": "object"},
             "repo": {"type": "string", "maxLength": 200},
@@ -51,9 +51,8 @@ def apps_get(db, org, caller, name: str):
             "provider": {"type": "string", "maxLength": 32},
             "pod_id": {"type": "string", "maxLength": 64},
         },
-        "required": ["name"],
-        "additionalProperties": False,
-    },
+        required=["name"],
+    ),
 )
 def apps_register(db, org, caller, name: str, manifest=None, repo=None, manifest_path=None, provider=None, pod_id=None):
     return service.put_app(db, org.id, name, manifest, repo, manifest_path, provider, pod_id)
@@ -64,7 +63,7 @@ def apps_register(db, org, caller, name: str, manifest=None, repo=None, manifest
     description="Forget an app. On This server its container goes too; a RunPod pod keeps running until it is "
     "terminated on RunPod.",
     scope="apps:manage",
-    input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
+    input_schema=object_schema({"name": NAME}, required=["name"]),
 )
 def apps_delete(db, org, caller, name: str):
     return service.delete_app(db, org.id, name)
@@ -83,16 +82,14 @@ def _rollback_preview(db, org, caller, name: str):
     description="Deploy an image tag of an app. The health check rolls a failed deploy back.",
     scope="apps:deploy",
     preview=_deploy_preview,
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "name": NAME,
             "tag": {"type": "string", "minLength": 1, "maxLength": 128},
             "ref": {"type": "string", "maxLength": 200},
         },
-        "required": ["name", "tag"],
-        "additionalProperties": False,
-    },
+        required=["name", "tag"],
+    ),
 )
 def apps_deploy(db, org, caller, name: str, tag: str, ref: str | None = None):
     return deploys.deploy(db, org.id, org.prefix, name, tag, caller.actor, ref=ref)
@@ -103,7 +100,7 @@ def apps_deploy(db, org, caller, name: str, tag: str, ref: str | None = None):
     description="Deploy the newest healthy tag other than the current one.",
     scope="apps:manage",
     preview=_rollback_preview,
-    input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
+    input_schema=object_schema({"name": NAME}, required=["name"]),
 )
 def apps_rollback(db, org, caller, name: str):
     return deploys.rollback(db, org.id, org.prefix, name, caller.actor)
@@ -113,7 +110,7 @@ def apps_rollback(db, org, caller, name: str):
     "hosting.pod",
     description="The live pod of an app on its provider: status, address and hardware.",
     scope="apps:read",
-    input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
+    input_schema=object_schema({"name": NAME}, required=["name"]),
 )
 def apps_pod(db, org, caller, name: str):
     return {"pod": service.pod(db, org.id, name)}
@@ -124,7 +121,7 @@ def apps_pod(db, org, caller, name: str):
     description="The tools an app's own MCP server offers, such as a deployed agent or its tracing. Call one with "
     "hosting.mcp_call. The app names its server under mcp in its manifest.",
     scope="apps:read",
-    input_schema={"type": "object", "properties": {"name": NAME}, "required": ["name"], "additionalProperties": False},
+    input_schema=object_schema({"name": NAME}, required=["name"]),
 )
 def apps_mcp_tools(db, org, caller, name: str):
     return {"tools": app_mcp.list_tools(db, org.id, name)}
@@ -134,16 +131,14 @@ def apps_mcp_tools(db, org, caller, name: str):
     "hosting.mcp_call",
     description="Call one tool on an app's own MCP server, by the name hosting.mcp_tools lists, with its arguments.",
     scope="apps:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "name": NAME,
             "tool": {"type": "string", "minLength": 1, "maxLength": 128},
             "arguments": {"type": "object"},
         },
-        "required": ["name", "tool"],
-        "additionalProperties": False,
-    },
+        required=["name", "tool"],
+    ),
 )
 def apps_mcp_call(db, org, caller, name: str, tool: str, arguments: dict | None = None):
     return app_mcp.call_tool(db, org.id, name, tool, arguments)
@@ -174,18 +169,16 @@ def hosting_providers(db, org, caller):
         "secret keys to values; they are saved as org secrets and never returned. Deploy it with hosting.deploy."
     ),
     scope="apps:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "template": {"type": "string", "minLength": 1, "maxLength": 64},
             "name": NAME,
             "values": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 2000}},
             "secrets": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 20000}},
             "provider": {"type": "string", "maxLength": 32},
         },
-        "required": ["template", "name"],
-        "additionalProperties": False,
-    },
+        required=["template", "name"],
+    ),
 )
 def apps_create_from_template(db, org, caller, template: str, name: str, values=None, secrets=None, provider=None):
     return templates.create(db, org.id, template, name, values, secrets, provider, caller.actor)
@@ -195,12 +188,7 @@ def apps_create_from_template(db, org, caller, template: str, name: str, values=
     "hosting.action",
     description="Start, stop or restart a deployed app.",
     scope="apps:manage",
-    input_schema={
-        "type": "object",
-        "properties": {"name": NAME, "action": {"enum": list(service.ACTIONS)}},
-        "required": ["name", "action"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema({"name": NAME, "action": {"enum": list(service.ACTIONS)}}, required=["name", "action"]),
 )
 def apps_action(db, org, caller, name: str, action: str):
     return service.app_action(db, org.id, name, action)
@@ -210,12 +198,9 @@ def apps_action(db, org, caller, name: str, action: str):
     "hosting.logs",
     description="The last lines of a This server app's output.",
     scope="apps:read",
-    input_schema={
-        "type": "object",
-        "properties": {"name": NAME, "lines": {"type": "integer", "minimum": 1, "maximum": service.MAX_LOG_LINES}},
-        "required": ["name"],
-        "additionalProperties": False,
-    },
+    input_schema=object_schema(
+        {"name": NAME, "lines": {"type": "integer", "minimum": 1, "maximum": service.MAX_LOG_LINES}}, required=["name"]
+    ),
 )
 def apps_logs(db, org, caller, name: str, lines: int = 200):
     return service.app_logs(db, org.id, name, lines)
@@ -236,15 +221,13 @@ def shared_apps_list(db, org, caller):
     description="Subscribe the org to a shared app and invite people by email. For the vault, each person gets an "
     "invite and sets their own master password.",
     scope="submodules:manage",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "name": NAME,
             "emails": {"type": "array", "items": {"type": "string", "maxLength": 254}, "maxItems": shared.MAX_EMAILS},
         },
-        "required": ["name"],
-        "additionalProperties": False,
-    },
+        required=["name"],
+    ),
 )
 def shared_apps_subscribe(db, org, caller, name: str, emails=None):
     return shared.subscribe(db, org.id, name, emails, caller.actor)

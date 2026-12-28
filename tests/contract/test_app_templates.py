@@ -79,7 +79,7 @@ health: {port: 8080, path: /health}
 def own_image(monkeypatch):
     """The templates in apps/ plus own-image, a template with an image input."""
     real = templates._load()
-    extra = {"own-image": templates._check("own-image", yaml.safe_load(OWN_IMAGE))}
+    extra = {"own-image": templates._parse_template("own-image", yaml.safe_load(OWN_IMAGE))}
     monkeypatch.setattr(templates, "_load", lambda root=templates.ROOT: {**real, **extra})
 
 

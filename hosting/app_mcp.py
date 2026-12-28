@@ -17,9 +17,9 @@ import httpx2
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from core import hosting, net, secrets
+from core import hosting, net
 from core.log import get_logger
-from hosting.base import AppError, find, manifest_of
+from hosting.base import AppError, find, manifest_of, secret_value
 from hosting.models import App
 
 logger = get_logger(__name__)
@@ -46,7 +46,7 @@ def _token(db, org_id: int | None, app: App) -> str | None:
     name = (manifest_of(app).get("mcp") or {}).get("token_secret")
     if not name:
         return None
-    value = secrets.get_deployment_secret(db, name) if org_id is None else secrets.get_secret(db, org_id, name)
+    value = secret_value(db, org_id, name)
     if not value:
         raise AppError(f"Set the secret {name} to the app's MCP token on the Secrets page", 503)
     return value

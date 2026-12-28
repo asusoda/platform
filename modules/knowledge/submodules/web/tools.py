@@ -3,7 +3,7 @@
 from functools import partial
 
 from core.integrations import registry
-from core.tools import ToolError
+from core.tools import ToolError, object_schema
 from core.tools import tool as _tool
 from modules.auth import scopes
 from modules.knowledge import fetch
@@ -27,15 +27,13 @@ def connected(db, org_id: int) -> bool:
     "knowledge.web_search",
     description="Search the web through Google, Brave and Bing. Returns titles, links, dates and snippets.",
     scope="web:read",
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=object_schema(
+        {
             "query": {"type": "string", "minLength": 1, "maxLength": 500},
             "time_range": {"enum": ["day", "week", "month", "year"]},
         },
-        "required": ["query"],
-        "additionalProperties": False,
-    },
+        required=["query"],
+    ),
     integration="searxng",
     available=connected,
 )
