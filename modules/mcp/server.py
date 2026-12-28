@@ -44,21 +44,32 @@ from modules.mcp import (
     oauth_rate_limit,
     runtime,
 )
+from modules.mcp.asgi import parse_bearer
+from modules.mcp.refusal_log import RefusalLog
 
 logger = get_logger(__name__)
+
+
+# The SDK's metadata lacks client_id_metadata_document_supported, and its token and revoke routes do not accept
+# private_key_jwt, so build_app replaces these three
+REPLACED_ROUTES = ("/.well-known/oauth-authorization-server", "/token", "/revoke")
+GET = ["GET", "OPTIONS"]
+POST = ["POST", "OPTIONS"]
 
 
 class Unauthorized(Exception):
     pass
 
 
-def _request_token(ctx) -> str | None:
+def _read_token(ctx) -> str | None:
+    """The bearer token of the HTTP request behind an MCP message, or None."""
     request = getattr(ctx, "request", None)
-    header = request.headers.get("authorization", "") if request is not None else ""
-    return header[7:].strip() if header.lower().startswith("bearer ") else None
+    if request is None:
+        return None
+    return parse_bearer(request.headers.get("authorization")) or None
 
 
-def _list(token: str | None) -> list[types.Tool]:
+def _list_tools(token: str | None) -> list[types.Tool]:
     with db_connect.SessionLocal() as db:
         caller = machine_tokens.verify(db, token)
         if caller is None:
@@ -68,16 +79,16 @@ def _list(token: str | None) -> list[types.Tool]:
         return [
             types.Tool(
                 name=spec.name,
-                description=runtime.described(spec, caller),
+                description=runtime.describe(spec, caller),
                 input_schema=spec.input_schema,
                 annotations=types.ToolAnnotations(read_only_hint=spec.read_only, destructive_hint=spec.confirm),
             )
-            for spec in runtime.listed(db, caller, step_up=step_up)
+            for spec in runtime.list_tools(db, caller, step_up=step_up)
         ]
 
 
 # a failed tool is a normal answer with is_error, not a crash. the agent should read it and try something else.
-def _call(token: str | None, name: str, arguments: dict | None) -> types.CallToolResult:
+def _call_tool(token: str | None, name: str, arguments: dict | None) -> types.CallToolResult:
     with db_connect.SessionLocal() as db:
         caller = machine_tokens.verify(db, token)
         if caller is None:
@@ -97,12 +108,12 @@ def _error_result(message: str) -> types.CallToolResult:
 
 
 async def on_list_tools(ctx, params) -> types.ListToolsResult:
-    tools = await to_thread.run_sync(_list, _request_token(ctx))
+    tools = await to_thread.run_sync(_list_tools, _read_token(ctx))
     return types.ListToolsResult(tools=tools)
 
 
 async def on_call_tool(ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
-    return await to_thread.run_sync(_call, _request_token(ctx), params.name, params.arguments)
+    return await to_thread.run_sync(_call_tool, _read_token(ctx), params.name, params.arguments)
 
 
 def build_server() -> Server:
@@ -125,17 +136,45 @@ def build_app(host: str = "0.0.0.0"):  # nosec B104 - the container binds all in
     OAuth keeps its state in the database, so it works with more than one process too. Only the
     limit of requests of each IP counts in each process.
     """
-    server = build_server()
     configured = oauth.configured_url()
-    public = oauth.public_url()
-    if configured and not public:
-        logger.warning("MCP OAuth is off: %s", oauth.url_problem(configured))
-    if not public:
-        return edges.OriginCheck(server.streamable_http_app(stateless_http=True, json_response=True, host=host), "/mcp")
+    if oauth.public_url():
+        return _build_oauth_app(host)
+    if configured:
+        logger.warning("MCP OAuth is off: %s", oauth.find_url_problem(configured))
+    app = build_server().streamable_http_app(stateless_http=True, json_response=True, host=host)
+    return edges.OriginCheck(app, "/mcp")
+
+
+def _build_oauth_app(host: str):
+    """The MCP server with the OAuth routes, the sign-in pages and the discovery documents."""
     path = oauth.public_path()
     provider = oauth_provider.Provider(oauth_pages.login_url)
+    auth = _auth_settings(oauth.public_url())
+    metadata = cors_middleware(MetadataHandler(oauth_discovery.server_metadata_model()).handle, GET)
+    app = build_server().streamable_http_app(
+        streamable_http_path=path,
+        stateless_http=True,
+        json_response=True,
+        host=host,
+        auth=auth,
+        token_verifier=provider,
+        custom_starlette_routes=[
+            Route(metadata_path, endpoint=metadata, methods=GET)
+            for metadata_path in oauth_discovery.server_metadata_paths()
+        ],
+    )
+    # The SDK's protected resource metadata has no scopes_supported, so oauth_discovery.resource_metadata replaces it
+    resource_path = oauth_discovery.resource_metadata_path()
+    app.router.routes[:] = _without_paths(app.router.routes, (resource_path,))
+    app.router.routes.append(Route(resource_path, endpoint=cors_middleware(_resource_metadata, GET), methods=GET))
+    # After the /mcp route, so that a request to /mcp itself never reaches the mount
+    app.router.routes.append(Mount(path, routes=[*_oauth_routes(provider, auth, metadata), *oauth_pages.routes()]))
+    return _add_edges(app, path)
+
+
+def _auth_settings(public: str) -> AuthSettings:
     # From strings, so the issuer keeps the URL as written: clients compare it as a string (RFC 8414)
-    auth = AuthSettings.model_validate(
+    return AuthSettings.model_validate(
         {
             "issuer_url": public,
             "resource_server_url": public,
@@ -145,66 +184,42 @@ def build_app(host: str = "0.0.0.0"):  # nosec B104 - the container binds all in
             "validate_token_resource": False,  # nosec B105 - a setting name, not a password
         }
     )
-    metadata = MetadataHandler(oauth_discovery.server_metadata_model())
-    metadata_route = cors_middleware(metadata.handle, ["GET", "OPTIONS"])
-    # Replaced below: the SDK's metadata lacks client_id_metadata_document_supported, and its token and
-    # revoke routes do not accept private_key_jwt
-    replaced = ("/.well-known/oauth-authorization-server", "/token", "/revoke")
-    oauth_routes = [
-        route
-        for route in create_auth_routes(
-            provider,
-            auth.issuer_url,
-            client_registration_options=oauth_discovery.REGISTRATION,
-            revocation_options=oauth_discovery.REVOCATION,
-        )
-        if getattr(route, "path", "") not in replaced
-    ]
+
+
+def _oauth_routes(provider: oauth_provider.Provider, auth: AuthSettings, metadata) -> list:
+    """The OAuth routes of the SDK, with our own in place of REPLACED_ROUTES."""
+    sdk_routes = create_auth_routes(
+        provider,
+        auth.issuer_url,
+        client_registration_options=oauth_discovery.REGISTRATION,
+        revocation_options=oauth_discovery.REVOCATION,
+    )
     authenticator = client_auth.ClientAuthenticator(provider)
-    oauth_routes += [
+    return [
+        *_without_paths(sdk_routes, REPLACED_ROUTES),
         _client_route("/token", TokenHandler(provider, authenticator).handle),
         _client_route("/revoke", functools.partial(_revoke, provider, authenticator)),
+        Route("/.well-known/oauth-authorization-server", endpoint=metadata, methods=GET),
     ]
-    oauth_routes.append(
-        Route("/.well-known/oauth-authorization-server", endpoint=metadata_route, methods=["GET", "OPTIONS"])
-    )
-    root_metadata = [
-        Route(where, endpoint=metadata_route, methods=["GET", "OPTIONS"])
-        for where in oauth_discovery.server_metadata_paths()
-    ]
-    app = server.streamable_http_app(
-        streamable_http_path=path,
-        stateless_http=True,
-        json_response=True,
-        host=host,
-        auth=auth,
-        token_verifier=provider,
-        custom_starlette_routes=root_metadata,
-    )
-    # The SDK's protected resource metadata has no scopes_supported, so oauth_discovery.resource_metadata replaces it
-    resource_path = oauth_discovery.resource_metadata_path()
-    app.router.routes[:] = [
-        existing for existing in app.router.routes if getattr(existing, "path", "") != resource_path
-    ]
-    app.router.routes.append(
-        Route(
-            resource_path, endpoint=cors_middleware(_resource_metadata, ["GET", "OPTIONS"]), methods=["GET", "OPTIONS"]
-        )
-    )
-    # After the /mcp route, so that a request to /mcp itself never reaches the mount
-    app.router.routes.append(Mount(path, routes=[*oauth_routes, *oauth_pages.routes()]))
-    # read this from the inside out: the last one we wrap is the first one a request meets. so it goes rate limit ->
-    # origin -> the rest, and each layer can stop it before the next one does any work.
-    edged = edges.IssuerOnErrors(edges.ScopeChallenge(app, path), path)
-    for route, label in (
-        ("/register", "client registration"),
-        ("/token", "token request"),
-        ("/revoke", "token revocation"),
-    ):
-        edged = edges.RefusalLog(edged, path, route, label)
+
+
+def _without_paths(routes, paths: tuple[str, ...]) -> list:
+    return [route for route in routes if getattr(route, "path", "") not in paths]
+
+
+# read this from the bottom up: the last one we wrap is the first one a request meets. so it goes rate limit -> origin
+# -> the rest, and each layer can stop it before the next one does any work.
+def _add_edges(app, path: str):
+    """The app behind the HTTP rules of edges.py, the refusal log and the rate limit."""
+    app = edges.ScopeChallenge(app, path)
+    app = edges.IssuerOnErrors(app, path)
+    app = RefusalLog(app, path, "/register", "client registration")
+    app = RefusalLog(app, path, "/token", "token request")
+    app = RefusalLog(app, path, "/revoke", "token revocation")
     # Outside the refusal logs, so that they record the client_id of a Basic-only request
-    edged = edges.ClientIdFromBasic(edged, path)
-    return oauth_rate_limit.RateLimit(edges.OriginCheck(edged, path), path)
+    app = edges.ClientIdFromBasic(app, path)
+    app = edges.OriginCheck(app, path)
+    return oauth_rate_limit.RateLimit(app, path)
 
 
 async def _revoke(provider, authenticator, request) -> Response:
@@ -218,9 +233,9 @@ async def _revoke(provider, authenticator, request) -> Response:
     token = form.get("token")
     if not isinstance(token, str) or not token:
         return JSONResponse({"error": "invalid_request", "error_description": "token is required"}, status_code=400)
-    found = await provider.load_access_token(token) or await provider.load_refresh_token(client, token)
-    if found is not None and found.client_id == client.client_id:
-        await provider.revoke_token(found)
+    grant = await provider.load_access_token(token) or await provider.load_refresh_token(client, token)
+    if grant is not None and grant.client_id == client.client_id:
+        await provider.revoke_token(grant)
     return Response(status_code=200, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
 
 
@@ -228,9 +243,9 @@ def _client_route(path: str, handle) -> Route:
     """A route that a client calls with its credentials, with CORS and a body limit, as the SDK makes them."""
     limited = RequestBodyLimitMiddleware(request_response(handle), DEFAULT_MAX_REQUEST_BODY_SIZE)
     app = CORSMiddleware(
-        app=limited, allow_origins="*", allow_methods=["POST", "OPTIONS"], allow_headers=[MCP_PROTOCOL_VERSION_HEADER]
+        app=limited, allow_origins="*", allow_methods=POST, allow_headers=[MCP_PROTOCOL_VERSION_HEADER]
     )
-    return Route(path, endpoint=app, methods=["POST", "OPTIONS"])
+    return Route(path, endpoint=app, methods=POST)
 
 
 async def _resource_metadata(request) -> JSONResponse:

@@ -91,7 +91,7 @@ def list_integrations(db, org):
 @_route("/tool-groups", ["GET"])
 def list_tool_groups(db, org):
     """The tool groups that the org's tokens can reach over MCP and /api/tools."""
-    return tool_groups.listing(org)
+    return tool_groups.get_groups(org)
 
 
 @_route("/tool-groups", ["PUT"])

@@ -15,9 +15,12 @@ Serves every module's tools to apps and agents with a machine token, over MCP at
 | `oauth_requests.py` | Authorization requests, the officer check with Discord, consent and the authorization code |
 | `oauth_grants.py` | The code exchange, refresh with the officer check, revocation and the cleanup of old rows |
 | `oauth_provider.py` | The provider of the mcp SDK, on top of the files above |
-| `oauth_pages.py` | The Discord sign-in and the consent page of the OAuth flow (`/mcp/oauth/login`, `/mcp/oauth/callback`, `/mcp/oauth/consent`) |
+| `oauth_consent.py` | The HTML of the consent page: the org, the scopes in groups with presets, and the limits |
+| `oauth_pages.py` | The Discord sign-in and the answers to the consent form (`/mcp/oauth/login`, `/mcp/oauth/callback`, `/mcp/oauth/consent`) |
 | `client_auth.py` | Client keys: `private_key_jwt` client assertions (RFC 7523), the keys of a client, and the authenticator of `/mcp/token` and `/mcp/revoke` |
-| `edges.py` | HTTP rules in front of the SDK: the `Origin` check, the scope hint and step-up (403 `insufficient_scope`), `iss` on error redirects, the log of refused registrations, token requests and token revocations, and `client_id` from the Basic header |
+| `edges.py` | HTTP rules in front of the SDK: the `Origin` check, the scope hint and step-up (403 `insufficient_scope`), `iss` on error redirects, and `client_id` from the Basic header |
+| `refusal_log.py` | The log of refused registrations, token requests and token revocations, with no secrets in it |
+| `asgi.py` | What these layers share: reading a header, the bearer token or the body, and a JSON answer |
 | `models.py`, `jobs.py` | The OAuth tables; the job that deletes old OAuth rows |
 | `runtime.py` | Lists and calls tools for a machine caller: scope, module switch, tool group and input checks, the confirm step and the rate class of the tool's `GUARDRAILS` row; writes each call to the audit log; runs the `batch` and `guide` tools and the modules gateway |
 | `layers.py` | Sorts tools into base, module and service tools, finds a module's `SKILL.md`, and reads the skills in `skills/` for `guide` |

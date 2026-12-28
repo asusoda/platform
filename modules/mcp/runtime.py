@@ -30,6 +30,7 @@ from core.tools import TOOLS, ToolError, ToolSpec, group, object_schema, rate_li
 from modules import manifest
 from modules.auth.machine_tokens import OAUTH_KIND, MachineCaller
 from modules.integrations import service as remote
+from modules.integrations.servers import SERVERS
 from modules.mcp import layers
 from modules.mcp import service as tool_groups
 from modules.organizations import service as organizations
@@ -84,7 +85,8 @@ GUIDE_SPEC = ToolSpec(
 )
 TOOL_NAME = {"type": "string", "minLength": 1, "maxLength": 200}
 DOMAIN_NAME = {"type": "string", "minLength": 1, "maxLength": 64}
-CALL_GATEWAYS = ("modules.call",)
+SKILL = "modules.skill"
+CALL = "modules.call"
 
 
 # why a gateway and not just all tools in the list? an agent reads the whole list before it does anything, and a
@@ -109,7 +111,7 @@ GATEWAYS = {
             [],
         ),
         _build_gateway(
-            "modules.skill",
+            SKILL,
             "How to use a module: what it is for, which tool to call when, and what to check first.",
             {"name": DOMAIN_NAME},
             ["name"],
@@ -121,7 +123,7 @@ GATEWAYS = {
             ["name"],
         ),
         _build_gateway(
-            "modules.call",
+            CALL,
             "Run one module tool, as tool and its arguments. A confirm tool needs confirm=true in arguments.",
             {"tool": TOOL_NAME, "arguments": {"type": "object"}},
             ["tool"],
@@ -141,14 +143,14 @@ def _may_use(db, spec: ToolSpec, org: Organization, caller: MachineCaller, *, an
     """Whether the caller may call the tool. any_scope skips the scope check, for step-up."""
     if not any_scope and not caller.allows(spec.scope):
         return False
-    if not tool_groups.reaches(org, spec.name):
+    if not tool_groups.can_reach(org, spec.name):
         return False
     if spec.module is not None and not organizations.module_enabled(org, spec.module):
         return False
     return spec.available is None or spec.available(db, caller.organization_id)
 
 
-def available(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec]:
+def list_available(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec]:
     """Tools this token may call: its scopes allow them, its org has their module on and their service connected.
 
     With step_up, also the module tools that need a scope the token does not have, so that an OAuth client
@@ -159,17 +161,18 @@ def available(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolS
     return sorted(local + _remote_tools(db, org, caller), key=lambda spec: spec.name)
 
 
-def listed(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec]:
+def list_tools(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec]:
     """The tool list: the base and service tools, batch, guide, and the modules gateway when a module tool is behind it."""
-    found = available(db, caller, step_up=step_up)
-    if not found:
+    tools = list_available(db, caller, step_up=step_up)
+    if not tools:
         return []
-    top = [spec for spec in found if layers.layer(spec) != "module"]
-    gates = list(GATEWAYS.values()) if len(top) < len(found) else []
-    return sorted([*top, *gates, BATCH_SPEC, GUIDE_SPEC], key=lambda spec: spec.name)
+    shown = [spec for spec in tools if layers.layer(spec) != "module"]
+    if len(shown) < len(tools):
+        shown += GATEWAYS.values()
+    return sorted([*shown, BATCH_SPEC, GUIDE_SPEC], key=lambda spec: spec.name)
 
 
-def missing_scope(db, caller: MachineCaller, name: str) -> str | None:
+def find_missing_scope(db, caller: MachineCaller, name: str) -> str | None:
     """The scope that a module tool needs and the caller does not have, or None.
 
     None also when the tool does not exist or its org cannot use it: those calls get 404 from call().
@@ -187,9 +190,8 @@ def _remote_tools(db, org: Organization, caller: MachineCaller) -> list[ToolSpec
     """The tools of the org's connected MCP servers, when the integrations module is on."""
     if not organizations.module_enabled(org, "integrations"):
         return []
-    return [
-        spec for spec in remote.tools_for(db, caller.organization_id, caller) if tool_groups.reaches(org, spec.name)
-    ]
+    tools = remote.tools_for(db, caller.organization_id, caller)
+    return [spec for spec in tools if tool_groups.can_reach(org, spec.name)]
 
 
 # everything goes through here, mcp and /api/tools, single and batch. so there is one place where the checks are and
@@ -198,7 +200,7 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
     """Run one tool. Raises ToolError. Every call, refused or not, is written to the audit log."""
     started = time.monotonic()
     status = 200
-    pending = False
+    details: dict[str, Any] = {}
     try:
         org = _get_org(db, caller)
         # these three only pass things on, so they dont count against the calls per minute themselves. every call
@@ -208,50 +210,20 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
         if name in GATEWAYS:
             return _run_gateway(db, caller, GATEWAYS[name], arguments, source)
         if name == GUIDE:
-            return _read_guide(arguments)
+            return _run_guide(arguments)
         limits.consume(db, caller.organization_id, CALLS_LIMIT)
         db.commit()
-        spec = TOOLS.get(name)
-        if spec is not None and not _may_use(db, spec, org, caller):
-            spec = None
-        if (
-            spec is None
-            and name not in TOOLS
-            and organizations.module_enabled(org, "integrations")
-            and tool_groups.reaches(org, name)
-        ):
-            spec = remote.find(db, caller.organization_id, caller, name)
-        if spec is None:
-            # Same answer for unknown and not allowed, so a token cannot probe for tools
-            raise ToolError(f"No tool named {name}", 404)
-        args = dict(arguments or {})
-        try:
-            jsonschema.validate(args, spec.input_schema)
-        except jsonschema.ValidationError as error:
-            raise ToolError(f"Invalid arguments: {error.message}", 400) from error
-        if name in TOOLS and "additionalProperties" not in spec.input_schema:
-            # A module tool takes only the arguments its schema names
-            unknown = sorted(set(args) - set(spec.input_schema.get("properties") or {}))
-            if unknown:
-                raise ToolError(f"Invalid arguments: unknown {', '.join(unknown)}", 400)
+        spec = _get_tool(db, org, caller, name)
+        args = _parse_arguments(spec, arguments)
+        if name in TOOLS:
+            _ensure_no_unknown(spec, args)
         # "is True" on purpose. an agent that sends "yes" or 1 didnt really confirm. and pop, because the tool
         # itself doesnt know about confirm.
         confirmed = args.pop("confirm", False) is True
         if spec.confirm and not confirmed:
-            pending = True
-            result = _preview(spec, args)
-            if spec.preview is not None:
-                result["preview"] = spec.preview(db, org, caller, **args)
-            return result
-        rate = rate_limit(spec.guard.rate)
-        if rate is not None:
-            limits.consume(db, caller.organization_id, rate)
-            db.commit()
-        result = spec.func(db, org, caller, **args)
-        if not spec.read_only:
-            # Drops the cached org reads of every process, as an HTTP write does
-            publish("org")
-        return result
+            details["confirm"] = "pending"
+            return _preview(db, org, caller, spec, args)
+        return _run_tool(db, org, caller, spec, args)
     except ToolError as error:
         status = error.status
         db.rollback()
@@ -267,26 +239,81 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
         # the agent only sees "Tool failed". whatever really broke is in our log and not in some chat.
         raise ToolError("Tool failed", 500) from None
     finally:
+        details["ms"] = round((time.monotonic() - started) * 1000)
         audit.record(
             f"tool {name}",
             source=source,
-            org=None if status == 403 else _org_prefix(db, caller),
+            org=None if status == 403 else _find_org_prefix(db, caller),
             actor_kind="machine",
             actor_id=caller.actor,
             status=status,
-            details={"ms": round((time.monotonic() - started) * 1000)} | ({"confirm": "pending"} if pending else {}),
+            details=details,
         )
+
+
+def _get_tool(db, org: Organization, caller: MachineCaller, name: str) -> ToolSpec:
+    """The tool with this name. Raises the same 404 for an unknown tool and for one the caller may not use, so a token
+    cannot probe for tools."""
+    spec = TOOLS.get(name)
+    if spec is not None and _may_use(db, spec, org, caller):
+        return spec
+    if spec is None and organizations.module_enabled(org, "integrations") and tool_groups.can_reach(org, name):
+        remote_spec = remote.find(db, caller.organization_id, caller, name)
+        if remote_spec is not None:
+            return remote_spec
+    raise ToolError(f"No tool named {name}", 404)
+
+
+def _parse_arguments(spec: ToolSpec, arguments: dict | None) -> dict[str, Any]:
+    """A copy of the arguments, checked against the tool's schema. Raises ToolError."""
+    args = dict(arguments or {})
+    try:
+        jsonschema.validate(args, spec.input_schema)
+    except jsonschema.ValidationError as error:
+        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
+    return args
+
+
+def _ensure_no_unknown(spec: ToolSpec, args: dict[str, Any]) -> None:
+    """A module tool takes only the arguments its schema names."""
+    if "additionalProperties" in spec.input_schema:
+        return
+    unknown = sorted(set(args) - set(spec.input_schema.get("properties") or {}))
+    if unknown:
+        raise ToolError(f"Invalid arguments: unknown {', '.join(unknown)}", 400)
+
+
+def _preview(db, org: Organization, caller: MachineCaller, spec: ToolSpec, args: dict[str, Any]) -> dict:
+    """The answer to a confirm tool called without confirm=true. Nothing has changed."""
+    result = {
+        "confirm_required": True,
+        "tool": spec.name,
+        "arguments": args,
+        "message": f"Nothing changed. To run {spec.name}, call it again with the same arguments and confirm=true.",
+    }
+    if spec.preview is not None:
+        result["preview"] = spec.preview(db, org, caller, **args)
+    return result
+
+
+def _run_tool(db, org: Organization, caller: MachineCaller, spec: ToolSpec, args: dict[str, Any]) -> Any:
+    """Count the call against the tool's rate class, run it, and drop the cached org reads after a write."""
+    rate = rate_limit(spec.guard.rate)
+    if rate is not None:
+        limits.consume(db, caller.organization_id, rate)
+        db.commit()
+    result = spec.func(db, org, caller, **args)
+    if not spec.read_only:
+        # Drops the cached org reads of every process, as an HTTP write does
+        publish("org")
+    return result
 
 
 # one bad call doesnt take down the others, you get a result for each. and because it uses call() again, a batch
 # cant do anything that a single call couldnt.
 def _run_batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> dict:
     """Run each call of a batch with call() and collect the results. A failed call stops the rest only with stop_on_error."""
-    args = dict(arguments or {})
-    try:
-        jsonschema.validate(args, BATCH_SPEC.input_schema)
-    except jsonschema.ValidationError as error:
-        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
+    args = _parse_arguments(BATCH_SPEC, arguments)
     results = []
     for item in args["calls"]:
         name = item["tool"]
@@ -302,17 +329,13 @@ def _run_batch(db, caller: MachineCaller, arguments: dict | None, source: str) -
     return {"results": results}
 
 
-def _read_guide(arguments: dict | None) -> dict:
+def _run_guide(arguments: dict | None) -> dict:
     """The list of skills, or the text of the one that arguments name."""
-    args = dict(arguments or {})
-    try:
-        jsonschema.validate(args, GUIDE_SPEC.input_schema)
-    except jsonschema.ValidationError as error:
-        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
+    args = _parse_arguments(GUIDE_SPEC, arguments)
     name = args.get("name")
     if name is None:
-        return {"skills": layers.guides(), "next": "Call guide with a name, such as platform-mcp."}
-    text = layers.guide(name)
+        return {"skills": layers.list_guides(), "next": "Call guide with a name, such as platform-mcp."}
+    text = layers.read_guide(name)
     if text is None:
         raise ToolError(f"No skill named {name}. guide with no name lists them", 404)
     return {"name": name, "skill": text}
@@ -320,63 +343,59 @@ def _read_guide(arguments: dict | None) -> dict:
 
 def _run_gateway(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, source: str) -> Any:
     """Run the modules gateway: list the modules or a module's tools, give its skill, or run one module tool."""
-    args = dict(arguments or {})
-    try:
-        jsonschema.validate(args, spec.input_schema)
-    except jsonschema.ValidationError as error:
-        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
-    action = spec.name.split(".", 1)[1]
-    if action == "call":
-        tool = args["tool"]
-        if tool in GATEWAYS or tool in (BATCH, GUIDE):
-            raise ToolError(f"{spec.name} cannot run {tool}", 400)
-        target = TOOLS.get(tool)
-        found = layers.layer(target) if target else ("service" if group(tool) in layers.SERVERS else "module")
-        if found != "module":
-            raise ToolError(f"{tool} is in the tool list. Call it by its name, not through {spec.name}", 400)
-        return call(db, caller, tool, args.get("arguments"), source=source)
+    args = _parse_arguments(spec, arguments)
+    if spec.name == CALL:
+        return _call_module_tool(db, caller, args["tool"], args.get("arguments"), source)
     # An OAuth client also sees the tools that need a scope it lacks, as in the tool list (step-up)
-    groups = layers.grouped(available(db, caller, step_up=caller.kind == OAUTH_KIND), "module")
+    tools = list_available(db, caller, step_up=caller.kind == OAUTH_KIND)
+    domains = layers.tools_by_domain(tools, "module")
     name = args.get("name")
     if name is None:
-        return {"modules": [_module_summary(key, specs) for key, specs in groups.items()]}
-    specs = groups.get(name)
+        return {"modules": [_module_summary(domain, specs) for domain, specs in domains.items()]}
+    specs = domains.get(name)
     if specs is None:
         raise ToolError(f"No module named {name}", 404)
-    if action == "skill":
-        text = layers.skill(name, specs)
+    if spec.name == SKILL:
+        text = layers.read_skill(name, specs)
         if text is None:
             raise ToolError(f"The {name} module has no skill. modules.tools lists its tools", 404)
         return {"name": name, "skill": text}
-    return {"name": name, "tools": [describe(s) | {"description": described(s, caller)} for s in specs]}
+    return {"name": name, "tools": [spec_to_dict(spec) | {"description": describe(spec, caller)} for spec in specs]}
+
+
+def _call_module_tool(db, caller: MachineCaller, name: str, arguments: dict | None, source: str) -> Any:
+    """Run a module tool for modules.call. A tool of the tool list is refused: the caller sends that one by its name."""
+    if name in GATEWAYS or name in (BATCH, GUIDE):
+        raise ToolError(f"{CALL} cannot run {name}", 400)
+    if _find_layer(name) != "module":
+        raise ToolError(f"{name} is in the tool list. Call it by its name, not through {CALL}", 400)
+    return call(db, caller, name, arguments, source=source)
+
+
+def _find_layer(name: str) -> str:
+    """The layer of a tool name. The tools of a connected service are not in TOOLS, so their group tells it."""
+    spec = TOOLS.get(name)
+    if spec is not None:
+        return layers.layer(spec)
+    return "service" if group(name) in SERVERS else "module"
 
 
 def _module_summary(name: str, specs: list[ToolSpec]) -> dict:
-    info = manifest.info(layers.owner(name, specs))
+    info = manifest.info(layers.find_module(name, specs))
     return {
         "name": name,
         "tools": len(specs),
         "description": info.description if info else "",
-        "skill": layers.skill(name, specs) is not None,
+        "skill": layers.read_skill(name, specs) is not None,
     }
 
 
-def _preview(spec: ToolSpec, args: dict) -> dict:
-    """The answer to a confirm tool called without confirm=true. Nothing has changed."""
-    return {
-        "confirm_required": True,
-        "tool": spec.name,
-        "arguments": args,
-        "message": f"Nothing changed. To run {spec.name}, call it again with the same arguments and confirm=true.",
-    }
-
-
-def _org_prefix(db, caller: MachineCaller) -> str | None:
+def _find_org_prefix(db, caller: MachineCaller) -> str | None:
     org = db.query(Organization).filter_by(id=caller.organization_id).first()
     return org.prefix if org else None
 
 
-def described(spec: ToolSpec, caller: MachineCaller) -> str:
+def describe(spec: ToolSpec, caller: MachineCaller) -> str:
     """The description, with a note when the caller lacks the scope and can ask for it (step-up)."""
     if not spec.scope or caller.allows(spec.scope):
         return spec.description
@@ -386,7 +405,8 @@ def described(spec: ToolSpec, caller: MachineCaller) -> str:
     )
 
 
-def describe(spec: ToolSpec) -> dict:
+def spec_to_dict(spec: ToolSpec) -> dict:
+    """The tool as /api/tools and modules.tools show it."""
     return {
         "name": spec.name,
         "description": spec.description,

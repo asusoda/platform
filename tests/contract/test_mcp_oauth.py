@@ -33,7 +33,7 @@ def oauth_client(app, monkeypatch, signed_in):
 
     monkeypatch.setattr(config, "MCP_PUBLIC_URL", "")
     monkeypatch.setenv("ACCOUNTS_BASE_URL", HOST)
-    monkeypatch.setattr(oauth_requests, "discord_directory", FakeBot)
+    monkeypatch.setattr(oauth_requests, "get_directory", FakeBot)
 
     def discord_user_id(client_id, client_secret, code, redirect_uri):
         assert redirect_uri == f"{PUBLIC}/oauth/callback"
@@ -349,7 +349,7 @@ def test_not_an_officer(oauth_client, monkeypatch, signed_in):
         def officer_guilds(self, user_id, org_roles):
             return []
 
-    monkeypatch.setattr(oauth_requests, "discord_directory", NoOfficer)
+    monkeypatch.setattr(oauth_requests, "get_directory", NoOfficer)
     signed_in["discord_id"] = "900000000000000002"
     registered = _register(oauth_client)
     authorize = oauth_client.get(
@@ -576,7 +576,7 @@ def test_refresh_stops_when_the_officer_loses_the_role(oauth_client, client, off
         def officer_guilds(self, user_id, org_roles):
             return []
 
-    monkeypatch.setattr(oauth_requests, "discord_directory", NoOfficer)
+    monkeypatch.setattr(oauth_requests, "get_directory", NoOfficer)
     refused = _token(
         oauth_client,
         grant_type="refresh_token",
@@ -604,7 +604,7 @@ def test_refresh_when_discord_does_not_answer(oauth_client, client, officer_head
         def officer_guilds(self, user_id, org_roles):
             raise DiscordUnavailable("down")
 
-    monkeypatch.setattr(oauth_requests, "discord_directory", Down)
+    monkeypatch.setattr(oauth_requests, "get_directory", Down)
     # A recent check is enough
     first = _token(
         oauth_client,
@@ -639,7 +639,7 @@ def test_refresh_asks_discord_only_about_the_tokens_org(oauth_client, client, of
             asked.append(org_roles)
             return [guild_id for guild_id, _ in org_roles]
 
-    monkeypatch.setattr(oauth_requests, "discord_directory", Recording)
+    monkeypatch.setattr(oauth_requests, "get_directory", Recording)
     refreshed = _token(
         oauth_client,
         grant_type="refresh_token",
@@ -669,9 +669,9 @@ def test_rate_limit_windows():
 
     limiter = oauth_rate_limit.RateLimit(None, "/mcp")
     count, seconds = oauth_rate_limit.RATE_LIMITS["/token"]
-    assert limiter._rule("/mcp/token") == "/token"
-    assert limiter._rule("/mcp/oauth/consent") == "/oauth"
-    assert limiter._rule("/mcp") is None and limiter._rule("/mcp/tokens") is None
+    assert limiter._find_rule("/mcp/token") == "/token"
+    assert limiter._find_rule("/mcp/oauth/consent") == "/oauth"
+    assert limiter._find_rule("/mcp") is None and limiter._find_rule("/mcp/tokens") is None
     for _ in range(count):
         assert limiter.allow("/token", "1.2.3.4", now=1000.0 * seconds) == 0
     assert limiter.allow("/token", "1.2.3.4", now=1000.0 * seconds) > 0
@@ -928,13 +928,13 @@ def test_client_id_urls_that_the_draft_does_not_allow(url):
     from modules.mcp import oauth, oauth_clients
 
     with pytest.raises(oauth.OAuthError):
-        oauth_clients.check_metadata_url(url)
+        oauth_clients.validate_metadata_url(url)
 
 
 def test_a_client_id_url_with_a_query_is_allowed():
     from modules.mcp import oauth_clients
 
-    oauth_clients.check_metadata_url("https://agent.example/client.json?v=2")
+    oauth_clients.validate_metadata_url("https://agent.example/client.json?v=2")
 
 
 @pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "10.0.0.5", "169.254.169.254", "[::1]"])
@@ -1470,7 +1470,7 @@ def test_a_failed_key_fetch_is_not_tried_again_at_once(monkeypatch, client_key):
     url = "https://agent.example/oauth/jwks.json"
     for _ in range(3):
         with pytest.raises(oauth.OAuthError):
-            client_auth._fetch_keys(url)
+            client_auth._load_keys(url)
     assert fetches == [url]
 
 
@@ -1485,7 +1485,7 @@ def test_the_key_cache_stays_bounded(monkeypatch, client_key):
         client_auth, "fetch_jwks", lambda url: oauth_fetch.Fetched(200, {}, json.dumps({"keys": [public]}).encode())
     )
     for n in range(10):
-        client_auth._fetch_keys(f"https://agent.example/jwks/{n}.json")
+        client_auth._load_keys(f"https://agent.example/jwks/{n}.json")
     assert len(client_auth._jwks_cache) == 3
     # The newest entries stay
     assert "https://agent.example/jwks/9.json" in client_auth._jwks_cache
@@ -1501,7 +1501,7 @@ def test_refused_registrations_are_logged(oauth_client, caplog):
         "client_secret": "never-logged-secret",
         "jwks": {"keys": [{"kty": "oct", "k": "never-logged-key"}]},
     }
-    with caplog.at_level(logging.WARNING, logger="modules.mcp.edges"):
+    with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
         assert (
             oauth_client.post(
@@ -1527,7 +1527,7 @@ def test_registration_log_cuts_urls(oauth_client, caplog):
         "redirect_uris": ["cursor://user:pw-secret@x/cb?token=query-secret#frag-secret"],
         "client_uri": "https://a.example/?k=uri-secret",
     }
-    with caplog.at_level(logging.WARNING, logger="modules.mcp.edges"):
+    with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
     line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
     assert "cursor://x/cb?…" in line and "https://a.example/?…" in line
@@ -1536,19 +1536,19 @@ def test_registration_log_cuts_urls(oauth_client, caplog):
 
 
 def test_redact_urls():
-    from modules.mcp import edges
+    from modules.mcp import refusal_log
 
-    assert edges.redact_urls("go to https://h.example:8443/p?q=1 now") == "go to https://h.example:8443/p?… now"
-    assert edges.redact_urls('"myapp:/cb?t=x"') == '"myapp:/cb?…"'
-    assert edges.redact_urls("http://localhost:3000/callback") == "http://localhost:3000/callback"
-    assert edges.redact_urls("no url here: a/b") == "no url here: a/b"
+    assert refusal_log.redact_urls("go to https://h.example:8443/p?q=1 now") == "go to https://h.example:8443/p?… now"
+    assert refusal_log.redact_urls('"myapp:/cb?t=x"') == '"myapp:/cb?…"'
+    assert refusal_log.redact_urls("http://localhost:3000/callback") == "http://localhost:3000/callback"
+    assert refusal_log.redact_urls("no url here: a/b") == "no url here: a/b"
 
 
 def test_registration_log_escapes_field_names(oauth_client, caplog):
     import logging
 
     body = {"redirect_uris": ["cursor://x/cb"], "x\nFAKE LINE": 1}
-    with caplog.at_level(logging.WARNING, logger="modules.mcp.edges"):
+    with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
     line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
     assert "\n" not in line
@@ -1559,16 +1559,16 @@ def test_a_large_registration_passes_whole_and_is_not_kept(oauth_client, caplog,
     import json
     import logging
 
-    from modules.mcp import edges
+    from modules.mcp import refusal_log
 
-    monkeypatch.setattr(edges, "MAX_LOGGED_BODY", 100)
+    monkeypatch.setattr(refusal_log, "MAX_LOGGED_BODY", 100)
     body = json.dumps({"redirect_uris": ["cursor://x/cb"], "pad": "x" * 500}).encode()
 
     def chunks():
         for start in range(0, len(body), 64):
             yield body[start : start + 64]
 
-    with caplog.at_level(logging.WARNING, logger="modules.mcp.edges"):
+    with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         response = oauth_client.post("/mcp/register", content=chunks(), headers={"content-type": "application/json"})
     # The handler read the whole body: it refused the redirect URI, not a cut-off JSON document
     assert response.status_code == 400 and response.json()["error"] == "invalid_redirect_uri"
@@ -1583,7 +1583,7 @@ def test_registration_log_cuts_urls_with_escaped_characters(oauth_client, caplog
         "redirect_uris": ["cursor://x/cb?a=1\\&token=redirect-secret"],
         "client_uri": "https://x.test/?a=1\\&token=uri-secret",
     }
-    with caplog.at_level(logging.WARNING, logger="modules.mcp.edges"):
+    with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         assert oauth_client.post("/mcp/register", json=body).status_code == 400
     line = next(r.getMessage() for r in caplog.records if "client registration refused" in r.getMessage())
     assert "https://x.test/?…" in line and "cursor://x/cb?…" in line
@@ -1667,7 +1667,7 @@ def test_bad_client_secrets_are_refused_and_logged(oauth_client, client, officer
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     registered, code, verifier = _secret_code(oauth_client, client, officer_headers, token_endpoint_auth_method=None)
     form = {"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT, "code_verifier": verifier}
-    with caplog.at_level(logging.WARNING, logger="modules.mcp.edges"):
+    with caplog.at_level(logging.WARNING, logger="modules.mcp.refusal_log"):
         wrong = oauth_client.post(
             "/mcp/token", data=form, headers=_basic(registered["client_id"], "wrong-secret-value")
         )
@@ -1695,13 +1695,13 @@ def test_bad_client_secrets_are_refused_and_logged(oauth_client, client, officer
 def test_a_large_basic_only_token_request_gets_its_client_id(oauth_client, client, officer_headers, monkeypatch):
     from cryptography.fernet import Fernet
 
-    from modules.mcp import edges
+    from modules.mcp import refusal_log
 
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
     registered, code, verifier = _secret_code(oauth_client, client, officer_headers, token_endpoint_auth_method=None)
     # Larger than the refusal log keeps, smaller than the SDK's limit
     form = {"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT, "code_verifier": verifier}
-    form["pad"] = "x" * (edges.MAX_LOGGED_BODY + 40_000)
+    form["pad"] = "x" * (refusal_log.MAX_LOGGED_BODY + 40_000)
     granted = oauth_client.post(
         "/mcp/token", data=form, headers=_basic(registered["client_id"], registered["client_secret"])
     )
@@ -1732,9 +1732,9 @@ def test_two_client_authentication_methods_are_refused(oauth_client, client, off
 
 def test_each_scope_is_in_one_group_of_the_consent_page(app):
     from modules.auth import scopes
-    from modules.mcp import oauth_pages
+    from modules.mcp import oauth_consent
 
-    groups = oauth_pages._scope_groups()
+    groups = oauth_consent.list_scope_groups()
     assert "Other" not in [title for title, _, _ in groups], "add the scope to scopes.GROUPS"
     names = [scope for _, _, found in groups for scope in found]
     assert sorted(names) == sorted(scopes.SCOPES)
@@ -1752,7 +1752,7 @@ def test_presets_of_the_consent_page(app):
 
 def test_the_consent_page_shows_presets_and_groups(oauth_client):
     from modules.auth import scopes
-    from modules.mcp import oauth_pages
+    from modules.mcp import oauth_consent
 
     registered = _register(oauth_client)
     authorize = _authorize(oauth_client, registered["client_id"], _pkce()[1], scope="points:write org:read")
@@ -1765,7 +1765,7 @@ def test_the_consent_page_shows_presets_and_groups(oauth_client):
     # data-cfasync="false" makes Cloudflare Rocket Loader leave the script as it is, so the CSP lets it run
     script = page.text.split('<script data-cfasync="false">')[1].split("</script>")[0]
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
-    assert digest == oauth_pages.SCRIPT_HASH
+    assert digest == oauth_consent.SCRIPT_HASH
     assert f"script-src 'sha256-{digest}'" in page.headers["content-security-policy"]
 
     assert 'data-preset="org:read points:write">Asked for by the client (2)' in page.text

@@ -27,11 +27,15 @@ officer role. When an officer revokes that token, the refresh token stops workin
 
 import datetime
 import hashlib
-from typing import cast
+from collections.abc import Callable
+from typing import Any, cast
 from urllib.parse import urlparse, urlsplit
+
+from anyio import to_thread
 
 from core import sign_in
 from core.config import config
+from core.db import db_connect
 
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
 # The client authentication of a document client: none (a public client with PKCE), or a signed assertion
@@ -48,29 +52,42 @@ class OAuthError(ValueError):
 INVALID_SCOPE = "invalid_scope"
 
 
+# the mcp server is async and our db code isnt. so the db work goes to a thread, otherwise one slow query would stop
+# every other request.
+async def run_in_session(func: Callable, *args) -> Any:
+    """Run func(db, *args) in a worker thread, with its own database session. func commits."""
+    return await to_thread.run_sync(_call_with_session, func, *args)
+
+
+def _call_with_session(func: Callable, *args) -> Any:
+    with db_connect.SessionLocal() as db:
+        return func(db, *args)
+
+
 def hash_value(value: str) -> str:
     """The SHA-256 hex digest that the OAuth tables store in place of a key, code or refresh token."""
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def epoch(moment: object) -> int:
+def to_epoch(moment: object) -> int:
     """Seconds since 1970 for a naive UTC datetime column."""
     return int(cast(datetime.datetime, moment).replace(tzinfo=datetime.UTC).timestamp())
 
 
-def strings(value: object) -> list[str]:
+def to_strings(value: object) -> list[str]:
     """A JSON list column as a list of strings."""
     return [str(item) for item in cast(list, value or [])]
 
 
-def optional_text(value: object) -> str | None:
+def to_optional_text(value: object) -> str | None:
+    """A nullable text column as a string or None."""
     return None if value is None else str(value)
 
 
 # The public URL
 
 
-def url_problem(url: str) -> str | None:
+def find_url_problem(url: str) -> str | None:
     """Why OAuth cannot use this public URL of /mcp, or None when it can."""
     parsed = urlparse(url)
     if not parsed.hostname or parsed.query or parsed.fragment:
@@ -91,7 +108,7 @@ def configured_url() -> str:
 def public_url() -> str:
     """The public URL of /mcp, such as https://api.example.org/mcp, or "" when OAuth is off."""
     url = configured_url()
-    return url if url and url_problem(url) is None else ""
+    return url if url and find_url_problem(url) is None else ""
 
 
 def public_path() -> str:
@@ -99,7 +116,7 @@ def public_path() -> str:
     return urlparse(public_url()).path or "/mcp"
 
 
-def same_resource(resource: str) -> bool:
+def is_this_server(resource: str) -> bool:
     """Whether an RFC 8707 resource names this MCP server: its public URL, or a path above it on the same origin."""
     ours, theirs = urlsplit(public_url()), urlsplit(resource.strip())
     if (theirs.scheme.lower(), (theirs.netloc or "").lower()) != (ours.scheme.lower(), ours.netloc.lower()):

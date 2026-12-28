@@ -271,7 +271,7 @@ def test_each_module_with_tools_has_a_skill():
     from modules.mcp import layers
 
     manifest.load_tools()
-    for name, specs in layers.grouped(list(TOOLS.values()), "module").items():
-        path = layers.folder(name, specs) / layers.SKILL_FILE
+    for name, specs in layers.tools_by_domain(list(TOOLS.values()), "module").items():
+        path = layers.module_folder(name, specs) / layers.SKILL_FILE
         assert path.is_file(), f"Add {path.relative_to(ROOT)}: modules.skill gives it to agents for the {name} tools"
         assert path.read_text().startswith(f"---\nname: {name}\n"), f"{path.relative_to(ROOT)} starts with name: {name}"

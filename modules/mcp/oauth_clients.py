@@ -47,13 +47,12 @@ METADATA_KEPT = (
 logger = get_logger(__name__)
 
 
-def check_redirect_uri(uri: str) -> None:
+def validate_redirect_uri(uri: str) -> None:
     """Refuse a redirect URI that the MCP spec does not allow: it must use https, or be on localhost."""
     parsed = urlparse(uri)
     scheme, host = parsed.scheme.lower(), parsed.hostname or ""
-    if scheme == "http" and host in LOOPBACK_HOSTS:
-        pass
-    elif scheme != "https" or not host:
+    is_local = scheme == "http" and host in LOOPBACK_HOSTS
+    if not is_local and (scheme != "https" or not host):
         raise OAuthError(f"Redirect URI {uri} must use https, or http on localhost")
     if parsed.fragment:
         raise OAuthError(f"Redirect URI {uri} must not have a fragment")
@@ -61,23 +60,23 @@ def check_redirect_uri(uri: str) -> None:
 
 # a program on your computer takes whatever port is free, so it cant know the port when it registers. everything
 # else has to be the same.
-def same_loopback_uri(registered: str, requested: str) -> bool:
+def is_same_loopback_uri(registered: str, requested: str) -> bool:
     """True when both URIs are http on the same loopback host and differ at most in the port (RFC 8252 7.3)."""
-    a, b = urlsplit(registered), urlsplit(requested)
-    if a.scheme.lower() != "http" or (a.hostname or "") not in LOOPBACK_HOSTS:
+    ours, theirs = urlsplit(registered), urlsplit(requested)
+    if ours.scheme.lower() != "http" or (ours.hostname or "") not in LOOPBACK_HOSTS:
         return False
     parts = ("scheme", "hostname", "username", "password", "path", "query", "fragment")
-    return all(getattr(a, part) == getattr(b, part) for part in parts)
+    return all(getattr(ours, part) == getattr(theirs, part) for part in parts)
 
 
 class Client(OAuthClientInformationFull):
     """The SDK's client information, with any port allowed on a loopback redirect URI."""
 
     def validate_redirect_uri(self, redirect_uri: AnyUrl | None) -> AnyUrl:
-        if redirect_uri is not None and any(
-            same_loopback_uri(str(uri), str(redirect_uri)) for uri in self.redirect_uris or []
-        ):
-            return redirect_uri
+        if redirect_uri is not None:
+            for registered in self.redirect_uris or []:
+                if is_same_loopback_uri(str(registered), str(redirect_uri)):
+                    return redirect_uri
         return super().validate_redirect_uri(redirect_uri)
 
 
@@ -85,7 +84,7 @@ def register_client(db, info: dict) -> None:
     """Store a client from the SDK's registration handler. Raises OAuthError. Commits."""
     secret = info.pop("client_secret", None)
     for uri in info.get("redirect_uris") or []:
-        check_redirect_uri(str(uri))
+        validate_redirect_uri(str(uri))
     if len(json.dumps(info, default=str)) > MAX_CLIENT_BYTES:
         raise OAuthError(f"The client metadata is larger than {MAX_CLIENT_BYTES} bytes")
     if db.query(OAuthClient).filter(OAuthClient.cache_until.is_(None)).count() >= MAX_REGISTERED_CLIENTS:
@@ -110,7 +109,7 @@ def is_metadata_url(client_id: str) -> bool:
     return client_id.startswith("https://")
 
 
-def check_metadata_url(url: str, name: str = "client_id") -> None:
+def validate_metadata_url(url: str, name: str = "client_id") -> None:
     """Refuse a client_id (or jwks_uri) URL that the draft does not allow. Raises OAuthError."""
     parts = urlsplit(url)
     if len(url) > METADATA_MAX_URL:
@@ -134,43 +133,19 @@ def fetch_metadata_document(url: str) -> Fetched:
 
 def client_from_document(url: str, fetched: Fetched) -> dict:
     """The client metadata from a fetched document, after the checks of the draft and the MCP spec. Raises OAuthError."""
-    if fetched.status != 200:
-        raise OAuthError(f"The client metadata document returned {fetched.status}, not 200")
-    if len(fetched.body) > METADATA_MAX_BYTES:
-        raise OAuthError(f"The client metadata document is larger than {METADATA_MAX_BYTES} bytes")
-    try:
-        document = json.loads(fetched.body)
-    except ValueError as error:
-        raise OAuthError("The client metadata document is not JSON") from error
-    if not isinstance(document, dict):
-        raise OAuthError("The client metadata document must be a JSON object")
-    # otherwise i could copy your document to my own site and say that im you.
-    if document.get("client_id") != url:
-        raise OAuthError("The client_id in the document must be the URL of the document")
-    for name in ("client_name", "redirect_uris"):
-        if not document.get(name):
-            raise OAuthError(f"The client metadata document must have {name}")
-    if "client_secret" in document or "client_secret_expires_at" in document:
-        raise OAuthError("The client metadata document must not have a client secret")
+    document = _parse_document(fetched)
+    _validate_identity(url, document)
     method = document.get("token_endpoint_auth_method", PUBLIC_CLIENT)
     if method not in (PUBLIC_CLIENT, KEY_CLIENT):
         raise OAuthError(
             f'token_endpoint_auth_method "{method}" is not supported. Use "{PUBLIC_CLIENT}" or "{KEY_CLIENT}"'
         )
     if method == KEY_CLIENT:
-        check_client_keys(document)
-    uris = document["redirect_uris"]
-    if not isinstance(uris, list) or not all(isinstance(item, str) for item in uris):
-        raise OAuthError("redirect_uris must be a list of URLs")
-    for uri in uris:
-        check_redirect_uri(uri)
+        validate_client_keys(document)
+    _validate_redirect_uris(document["redirect_uris"])
     info = {key: document[key] for key in METADATA_KEPT if key in document}
-    grants = info.setdefault("grant_types", ["authorization_code", "refresh_token"])
-    if not isinstance(grants, list) or "authorization_code" not in grants:
-        raise OAuthError("grant_types must have authorization_code")
-    responses = info.setdefault("response_types", ["code"])
-    if not isinstance(responses, list) or "code" not in responses:
-        raise OAuthError("response_types must have code")
+    info["grant_types"] = _get_list(info, "grant_types", ["authorization_code", "refresh_token"], "authorization_code")
+    info["response_types"] = _get_list(info, "response_types", ["code"], "code")
     # Platform scopes are granted on the consent page, so a client can ask for any of them
     asked = set(str(info.get("scope") or "").split())
     info |= {
@@ -184,17 +159,59 @@ def client_from_document(url: str, fetched: Fetched) -> dict:
         raise OAuthError(f"The client metadata document is not valid: {error.errors()[0]['msg']}") from error
 
 
-def check_client_keys(document: dict) -> None:
+def _parse_document(fetched: Fetched) -> dict:
+    """The JSON object in the response. Raises OAuthError."""
+    if fetched.status != 200:
+        raise OAuthError(f"The client metadata document returned {fetched.status}, not 200")
+    if len(fetched.body) > METADATA_MAX_BYTES:
+        raise OAuthError(f"The client metadata document is larger than {METADATA_MAX_BYTES} bytes")
+    try:
+        document = json.loads(fetched.body)
+    except ValueError as error:
+        raise OAuthError("The client metadata document is not JSON") from error
+    if not isinstance(document, dict):
+        raise OAuthError("The client metadata document must be a JSON object")
+    return document
+
+
+def _validate_identity(url: str, document: dict) -> None:
+    """The document says who it is about, has what a client needs, and holds no secret. Raises OAuthError."""
+    # otherwise i could copy your document to my own site and say that im you.
+    if document.get("client_id") != url:
+        raise OAuthError("The client_id in the document must be the URL of the document")
+    for name in ("client_name", "redirect_uris"):
+        if not document.get(name):
+            raise OAuthError(f"The client metadata document must have {name}")
+    if "client_secret" in document or "client_secret_expires_at" in document:
+        raise OAuthError("The client metadata document must not have a client secret")
+
+
+def _validate_redirect_uris(uris: object) -> None:
+    if not isinstance(uris, list) or not all(isinstance(uri, str) for uri in uris):
+        raise OAuthError("redirect_uris must be a list of URLs")
+    for uri in uris:
+        validate_redirect_uri(str(uri))
+
+
+def _get_list(info: dict, name: str, default: list[str], required: str) -> list:
+    """The list under name, or the default. Raises OAuthError when it does not hold the required value."""
+    values = info.get(name, default)
+    if not isinstance(values, list) or required not in values:
+        raise OAuthError(f"{name} must have {required}")
+    return values
+
+
+def validate_client_keys(document: dict) -> None:
     """The public keys of a private_key_jwt client: jwks or an https jwks_uri, not both. Raises OAuthError."""
     jwks, jwks_uri = document.get("jwks"), document.get("jwks_uri")
     if (jwks is None) == (jwks_uri is None):
         raise OAuthError("A private_key_jwt client must have one of jwks and jwks_uri")
-    if jwks_uri is not None:
-        if not isinstance(jwks_uri, str):
-            raise OAuthError("jwks_uri must be an https URL")
-        check_metadata_url(jwks_uri, "jwks_uri")
-    else:
+    if jwks_uri is None:
         client_auth.parse_keys(jwks)
+        return
+    if not isinstance(jwks_uri, str):
+        raise OAuthError("jwks_uri must be an https URL")
+    validate_metadata_url(jwks_uri, "jwks_uri")
 
 
 def resolve_client(db, client_id: str) -> dict | None:
@@ -204,13 +221,13 @@ def resolve_client(db, client_id: str) -> dict | None:
     gives None, and is not cached.
     """
     if not is_metadata_url(client_id):
-        return get_client(db, client_id)
+        return find_client(db, client_id)
     now = utcnow()
     row = db.query(OAuthClient).filter_by(client_id=client_id).first()
     if row is not None and row.cache_until is not None and cast(datetime.datetime, row.cache_until) > now:
         return dict(cast(dict, row.info))
     try:
-        check_metadata_url(client_id)
+        validate_metadata_url(client_id)
         fetched = fetch_metadata_document(client_id)
         info = client_from_document(client_id, fetched)
     except OAuthError as error:
@@ -238,7 +255,7 @@ def client_host(client_id: str) -> str | None:
     return urlsplit(client_id).hostname if is_metadata_url(client_id) else None
 
 
-def get_client(db, client_id: str) -> dict | None:
+def find_client(db, client_id: str) -> dict | None:
     """The stored metadata of a client with its secret, or None. A document client gets its last cached document."""
     row = db.query(OAuthClient).filter_by(client_id=client_id).first()
     if row is None:
@@ -252,7 +269,7 @@ def get_client(db, client_id: str) -> dict | None:
     return info
 
 
-def touch(db, client_id: str) -> None:
+def mark_used(db, client_id: str) -> None:
     """Set the last use of a client. Does not commit."""
     db.query(OAuthClient).filter_by(client_id=client_id).update({"last_used_at": utcnow()})
 

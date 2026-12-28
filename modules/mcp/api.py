@@ -19,18 +19,18 @@ tools_blueprint = Blueprint("tools", __name__)
 well_known_blueprint = Blueprint("mcp_well_known", __name__)
 
 
-def _caller(db):
+def _find_caller(db):
     return machine_tokens.verify(db, bearer_token())
 
 
 @tools_blueprint.route("", methods=["GET"])
 def list_tools():
     with db_connect.SessionLocal() as db:
-        caller = _caller(db)
+        caller = _find_caller(db)
         if caller is None:
             return jsonify({"error": "A valid machine token is required"}), 401
         try:
-            return jsonify({"tools": [runtime.describe(spec) for spec in runtime.listed(db, caller)]})
+            return jsonify({"tools": [runtime.spec_to_dict(spec) for spec in runtime.list_tools(db, caller)]})
         except ToolError as error:
             return jsonify({"error": error.message}), error.status
 
@@ -38,7 +38,7 @@ def list_tools():
 @tools_blueprint.route("/<string:name>", methods=["POST"])
 def call_tool(name):
     with db_connect.SessionLocal() as db:
-        caller = _caller(db)
+        caller = _find_caller(db)
         if caller is None:
             return jsonify({"error": "A valid machine token is required"}), 401
         arguments = raw_json_body()
@@ -56,7 +56,7 @@ def _document_response(body: dict | None):
     return jsonify(body), 200, {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600"}
 
 
-def _on(path: str) -> bool:
+def _is_discovery_path(path: str) -> bool:
     """Whether OAuth is on and the request path is one of the MCP server's discovery paths."""
     return bool(oauth.public_url()) and path in [
         oauth_discovery.resource_metadata_path(),
@@ -67,11 +67,11 @@ def _on(path: str) -> bool:
 @well_known_blueprint.route("/oauth-protected-resource/<path:resource>", methods=["GET"])
 def protected_resource(resource):
     """Protected resource metadata (RFC 9728) of the MCP server."""
-    return _document_response(oauth_discovery.resource_metadata() if _on(request.path) else None)
+    return _document_response(oauth_discovery.resource_metadata() if _is_discovery_path(request.path) else None)
 
 
 @well_known_blueprint.route("/oauth-authorization-server", methods=["GET"])
 @well_known_blueprint.route("/oauth-authorization-server/<path:issuer>", methods=["GET"])
 def authorization_server(issuer=None):
     """Authorization server metadata (RFC 8414) of the MCP server."""
-    return _document_response(oauth_discovery.server_metadata() if _on(request.path) else None)
+    return _document_response(oauth_discovery.server_metadata() if _is_discovery_path(request.path) else None)

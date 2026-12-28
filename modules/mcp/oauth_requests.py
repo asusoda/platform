@@ -13,7 +13,7 @@ from modules.auth import machine_tokens
 from modules.auth.scopes import SCOPES
 from modules.mcp.models import OAuthRequest
 from modules.mcp.oauth import OAuthError, hash_value
-from modules.mcp.oauth_clients import touch
+from modules.mcp.oauth_clients import mark_used
 from modules.organizations.models import Organization
 
 REQUEST_SECONDS = 600
@@ -38,7 +38,7 @@ def start(db, client_id: str, params: dict) -> str:
             expires_at=utcnow() + datetime.timedelta(seconds=REQUEST_SECONDS),
         )
     )
-    touch(db, client_id)
+    mark_used(db, client_id)
     db.commit()
     return key
 
@@ -56,7 +56,7 @@ def find_request(db, key: str | None, *, signed_in: bool) -> OAuthRequest | None
     return row
 
 
-def discord_directory():
+def get_directory():
     """The Discord directory that reads officer roles with BOT_TOKEN."""
     global _directory
     if _directory is None:
@@ -76,17 +76,15 @@ def officer_orgs(db, discord_id: str, org_id: int | None = None) -> list[Organiz
     orgs = query.order_by(Organization.name).all()
     if discord_id in superadmin_ids():
         return orgs
-    directory = discord_directory()
+    directory = get_directory()
     if not directory.is_ready():
         raise DiscordUnavailable("BOT_TOKEN is not set")
-    guilds = {
-        str(guild)
-        for guild in directory.officer_guilds(discord_id, [(org.guild_id, org.officer_role_id) for org in orgs])
-    }
-    return [org for org in orgs if org.guild_id in guilds]
+    roles = [(org.guild_id, org.officer_role_id) for org in orgs]
+    guild_ids = {str(guild_id) for guild_id in directory.officer_guilds(discord_id, roles)}
+    return [org for org in orgs if org.guild_id in guild_ids]
 
 
-def signed_in(db, row: OAuthRequest, discord_id: str, org_ids: list[int]) -> str:
+def mark_signed_in(db, row: OAuthRequest, discord_id: str, org_ids: list[int]) -> str:
     """Record the Discord sign-in. Returns the consent key, which replaces the sign-in key. Commits."""
     key = secrets.token_urlsafe(32)
     row.discord_id = discord_id
@@ -123,11 +121,12 @@ def approve(db, row: OAuthRequest, org_id: int, scopes: list[str], limits: dict 
 
 
 def deny(db, row: OAuthRequest) -> None:
+    """Drop the request of an officer who said no. Commits."""
     db.delete(row)
     db.commit()
 
 
-def load_code(db, client_id: str, code: str) -> OAuthRequest | None:
+def find_code(db, client_id: str, code: str) -> OAuthRequest | None:
     """The approved request of an authorization code that has not expired, or None."""
     row = db.query(OAuthRequest).filter_by(code_hash=hash_value(code), client_id=client_id).first()
     if row is None or row.expires_at <= utcnow() or row.organization_id is None:

@@ -16,6 +16,7 @@ from modules.organizations.models import Organization
 
 CONFIG_KEY = "mcp"
 GROUPS_KEY = "tool_groups"
+LAYER_ORDER = ("base", "service", "module")
 
 
 class ToolGroupError(ServiceError):
@@ -23,34 +24,33 @@ class ToolGroupError(ServiceError):
 
 
 # None is "never touched, so everything". an empty list is "nothing". dont mix them up.
-def allowed(org: Organization) -> set[str] | None:
+def allowed_groups(org: Organization) -> set[str] | None:
     """The groups the org allows, or None when it allows every group."""
     saved = org.section(CONFIG_KEY).get(GROUPS_KEY)
     return {str(group) for group in saved} if isinstance(saved, list) else None
 
 
-def reaches(org: Organization, name: str) -> bool:
+def can_reach(org: Organization, name: str) -> bool:
     """Whether the org's tokens can reach the tool name."""
-    groups = allowed(org)
+    groups = allowed_groups(org)
     return groups is None or group(name) in groups
 
 
-def known() -> dict[str, dict[str, Any]]:
+def list_groups() -> dict[str, dict[str, Any]]:
     """Every group: its layer and how many Platform tools it has. A pass-through service has tools None."""
-    found: dict[str, dict[str, Any]] = {}
+    groups: dict[str, dict[str, Any]] = {}
     for spec in sorted(TOOLS.values(), key=lambda spec: spec.name):
-        entry = found.setdefault(spec.group, {"key": spec.group, "layer": layers.layer(spec), "tools": 0})
+        entry = groups.setdefault(spec.group, {"key": spec.group, "layer": layers.layer(spec), "tools": 0})
         entry["tools"] += 1
     for key in SERVERS:
-        found.setdefault(key, {"key": key, "layer": "service", "tools": None})
-    order = {"base": 0, "service": 1, "module": 2}
-    return dict(sorted(found.items(), key=lambda item: (order[item[1]["layer"]], item[0])))
+        groups.setdefault(key, {"key": key, "layer": "service", "tools": None})
+    return dict(sorted(groups.items(), key=lambda item: (LAYER_ORDER.index(item[1]["layer"]), item[0])))
 
 
-def listing(org: Organization) -> dict:
+def get_groups(org: Organization) -> dict:
     """{"allowed": [...] or null, "groups": [{"key", "layer", "tools"}]}."""
-    groups = allowed(org)
-    return {"allowed": sorted(groups) if groups is not None else None, "groups": list(known().values())}
+    groups = allowed_groups(org)
+    return {"allowed": sorted(groups) if groups is not None else None, "groups": list(list_groups().values())}
 
 
 def set_groups(db, org: Organization, groups: object) -> dict:
@@ -58,7 +58,7 @@ def set_groups(db, org: Organization, groups: object) -> dict:
     if groups is not None:
         if not isinstance(groups, list) or not all(isinstance(group, str) for group in groups):
             raise ToolGroupError("groups must be a list of group names or null")
-        unknown = sorted(set(groups) - set(known()))
+        unknown = sorted(set(groups) - set(list_groups()))
         if unknown:
             raise ToolGroupError(f"Unknown tool groups: {', '.join(unknown)}")
     section = org.section(CONFIG_KEY)
@@ -68,4 +68,4 @@ def set_groups(db, org: Organization, groups: object) -> dict:
         section[GROUPS_KEY] = sorted(set(cast(list[str], groups)))
     org.set_section(CONFIG_KEY, section or None)
     db.commit()
-    return listing(org)
+    return get_groups(org)

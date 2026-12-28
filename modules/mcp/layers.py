@@ -42,41 +42,42 @@ def layer(spec: ToolSpec) -> str:
     return "service" if is_service(spec) else "module"
 
 
-def grouped(specs: list[ToolSpec], kind: str) -> dict[str, list[ToolSpec]]:
+def tools_by_domain(specs: list[ToolSpec], kind: str) -> dict[str, list[ToolSpec]]:
     """The tools of one layer by domain, in name order."""
-    found: dict[str, list[ToolSpec]] = {}
-    for spec in sorted(specs, key=lambda tool: tool.name):
+    domains: dict[str, list[ToolSpec]] = {}
+    for spec in sorted(specs, key=lambda spec: spec.name):
         if layer(spec) == kind:
-            found.setdefault(spec.group, []).append(spec)
-    return found
+            domains.setdefault(spec.group, []).append(spec)
+    return domains
 
 
 # sounds complicated for "which module is this". its because the tool is called store.something, but the module
 # behind it is points.store. so try the exact name -> then the parent -> then whatever most of the tools belong to.
-def owner(name: str, specs: list[ToolSpec]) -> str:
+def find_module(name: str, specs: list[ToolSpec]) -> str:
     """The module of a module domain, such as points or points.store for store.
 
     The module or sub-module named like the domain, else the parent module named like it, else the module most
     of its tools belong to, else the domain name.
     """
-    found = [spec.module for spec in specs if spec.module]
-    named = [module for module in found if module == name or module.endswith(f".{name}")]
-    if named:
-        return named[0]
-    if any(module.partition(".")[0] == name for module in found):
+    modules = [spec.module for spec in specs if spec.module]
+    if not modules:
         return name
-    counts = Counter(found)
-    return counts.most_common(1)[0][0] if counts else name
+    for module in modules:
+        if module == name or module.endswith(f".{name}"):
+            return module
+    if any(module.partition(".")[0] == name for module in modules):
+        return name
+    return Counter(modules).most_common(1)[0][0]
 
 
-def folder(name: str, specs: list[ToolSpec]) -> Path:
+def module_folder(name: str, specs: list[ToolSpec]) -> Path:
     """The folder of a module domain."""
-    return manifest.folder(owner(name, specs))
+    return manifest.folder(find_module(name, specs))
 
 
-def skill(name: str, specs: list[ToolSpec]) -> str | None:
+def read_skill(name: str, specs: list[ToolSpec]) -> str | None:
     """The SKILL.md of a module domain, or None."""
-    path = folder(name, specs) / SKILL_FILE
+    path = module_folder(name, specs) / SKILL_FILE
     return path.read_text()[:MAX_SKILL] if path.is_file() else None
 
 
@@ -86,24 +87,24 @@ def _parse_frontmatter(text: str) -> dict:
         return {}
     head = text[4:].split("\n---", 1)[0]
     try:
-        found = yaml.safe_load(head)
+        frontmatter = yaml.safe_load(head)
     except yaml.YAMLError:
         return {}
-    return found if isinstance(found, dict) else {}
+    return frontmatter if isinstance(frontmatter, dict) else {}
 
 
-def guides() -> list[dict]:
+def list_guides() -> list[dict]:
     """The skills in skills/: name and description, in name order."""
-    found = []
+    guides = []
     for path in sorted(GUIDES.glob(f"*/{SKILL_FILE}")):
-        front = _parse_frontmatter(path.read_text())
-        found.append({"name": path.parent.name, "description": str(front.get("description", ""))})
-    return found
+        frontmatter = _parse_frontmatter(path.read_text())
+        guides.append({"name": path.parent.name, "description": str(frontmatter.get("description", ""))})
+    return guides
 
 
 # name comes from outside and we use it in a path. so only names that we listed ourselves.
-def guide(name: str) -> str | None:
+def read_guide(name: str) -> str | None:
     """The text of one skill in skills/, or None."""
-    if name not in {item["name"] for item in guides()}:
+    if name not in {guide["name"] for guide in list_guides()}:
         return None
     return (GUIDES / name / SKILL_FILE).read_text()[:MAX_SKILL]

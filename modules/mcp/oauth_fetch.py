@@ -68,7 +68,7 @@ def fetch_public(url: str, limit: int) -> Fetched:
 
 def cache_time(headers: dict[str, str]) -> datetime.timedelta:
     """How long to keep a fetched document: its Cache-Control max-age, from 0 to MAX_CACHE."""
-    directives = [d.strip().lower() for d in headers.get("cache-control", "").split(",") if d.strip()]
+    directives = [part.strip().lower() for part in headers.get("cache-control", "").split(",")]
     if "no-store" in directives or "no-cache" in directives:
         return datetime.timedelta(0)
     for directive in directives:
