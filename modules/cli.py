@@ -21,7 +21,7 @@ from core.db import db_connect
 REQUIRED_SETTINGS = ("BOT_TOKEN", "CLIENT_ID", "CLIENT_SECRET", "SYS_ADMIN")
 # Setting -> the feature that is off without it
 OPTIONAL_SETTINGS = {
-    "CLERK_SECRET_KEY": "member store login",
+    "CLERK_SECRET_KEY": "member store login",  # nosec B105 - a feature, not a password
     "NOTION_API_KEY": "calendar (unless every org saves its own token)",
     "SENTRY_DSN": "error reporting",
 }
