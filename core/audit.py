@@ -5,6 +5,9 @@ status below 400). Request bodies are not stored. This file has no Flask, so ser
 than AUDIT_RETENTION_DAYS (default 365) are deleted daily by the audit.prune job.
 """
 
+# "who deleted the store products?" thats the question this answers. every write leaves a row: who, what, which org,
+# when. the request body is NOT saved, because bodies can have secrets in them.
+
 import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -49,6 +52,8 @@ class AuditEntry(Base):
         }
 
 
+# its own session, so the row stays even if the callers transaction rolls back. and it never raises, a broken audit
+# log shouldnt stop people from working.
 def record(
     action: str,
     *,

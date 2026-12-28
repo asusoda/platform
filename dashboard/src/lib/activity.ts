@@ -15,6 +15,8 @@ export const TIMELINE_KINDS: { value: TimelineKind; label: string }[] = [
   { value: 'ci', label: 'CI' },
 ];
 
+// five lists from five places and every one looks different. so first bring them all into this one shape, and then
+// its just: put together, sort, show.
 export type TimelineRow = {
   // The source and the key in it, such as audit:12
   id: string;
@@ -123,6 +125,8 @@ export function fromCi(repos: CiRepo[]): TimelineRow[] {
   );
 }
 
+// why parse and not just compare the text? "2026-10-08T18:30Z" and "2026-10-08T11:30-07:00" are the same moment,
+// but as text they are not.
 // Every row, newest first. The sources write times in more than one ISO form, so rows sort by the parsed time.
 export function mergeTimeline(...lists: TimelineRow[][]): TimelineRow[] {
   const time = (row: TimelineRow) => Date.parse(row.at) || 0;

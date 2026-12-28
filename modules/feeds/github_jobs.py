@@ -5,6 +5,9 @@ the internship and new grad lists that SimplifyJobs and vanshb03 keep. A role ma
 is closed. Rows that start with an arrow belong to the company in the row above.
 """
 
+# theres no api for these lists, its a table in a readme that people edit by hand. so this is a small parser that
+# has to be ok with a bit of mess: html in cells, emojis that mean something, and empty names.
+
 import datetime
 import hashlib
 import re
@@ -82,6 +85,7 @@ def parse(markdown: str) -> list[dict]:
         if len(cells) < 6:
             continue
         name = clean(cells[1])
+        # an arrow instead of a name means "same company as above". so remember the last one.
         company = company if name in ("", SUBSIDIARY) else name
         role_raw = cells[2]
         role = re.sub(f"[{CLOSED}{NO_SPONSORSHIP}]|{CITIZENSHIP}", "", clean(role_raw)).strip()
@@ -121,6 +125,8 @@ def first_url(cell: str) -> str | None:
     return None
 
 
+# the table says "Oct 06" and no year. so if its january and we read "Dec 28", that would be 11 months in the future
+# -> it must be last year.
 def posted_within(date_posted: str, days: int, today: datetime.date) -> bool:
     """Whether a date like "Oct 06" is at most days before today. A date after today is last year's."""
     try:
@@ -139,6 +145,9 @@ def without_tracking(url: str) -> str:
     return urlunparse(parsed._replace(query=urlencode(query)))
 
 
+# how do you know its the same job when the row moves around in the table? not by its position. take what makes it
+# that job (company, role, place, link) and hash it. the tracking stuff in the link goes out first, otherwise the
+# same job with another ?ref= is "new".
 def item_key(row: dict) -> str:
     """A stable id for a posting from its company, role, first location and link."""
     location = row["location"].split("/")[0].strip().lower()

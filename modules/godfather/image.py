@@ -4,6 +4,9 @@ resolve() reads the image from its registry with the OCI distribution API and an
 the image must be public. An image built FROM godfather-base keeps the version label and passes.
 """
 
+# godfather needs a few programs inside the image (the login script for example). without them the pod starts, costs
+# money, and nobody can get in. so read the label from the registry BEFORE we create anything.
+
 import dataclasses
 import re
 
@@ -46,6 +49,8 @@ class Reference:
     tag: str
     digest: str | None
 
+    # a tag can move, :latest today is not :latest tomorrow. a digest cant, its the hash of the content. so check it
+    # once and start exactly that one.
     def pinned(self, digest: str) -> str:
         """The reference by digest, which RunPod pulls as is."""
         host = "" if self.registry == DOCKER_HUB else f"{self.registry}/"
@@ -59,6 +64,8 @@ class ImageInfo:
     version: str | None
 
 
+# "python" is really registry-1.docker.io/library/python:latest. docker fills in all of that quietly, so we have to
+# do the same.
 def parse(reference: str) -> Reference:
     """Split registry, repository, tag and digest. Docker Hub names get registry-1.docker.io and library/."""
     name, _, digest_part = reference.partition("@")
@@ -135,6 +142,9 @@ def _blob(url: str, ref: Reference, token: list[str | None]) -> dict:
 
 def _fetch(ref: Reference) -> ImageInfo:
     base = f"https://{ref.registry}/v2/{ref.repository}"
+    # registries want a token even for public images, but they only tell you where to get it after you failed once.
+    # so: ask -> 401 -> get the token -> ask again. its in a list so the helper can change it and we keep it for the
+    # next request.
     token: list[str | None] = [None]
     response = _get(f"{base}/manifests/{ref.digest or ref.tag}", ref, MANIFEST_TYPES, token)
     if response.status_code in (401, 403, 404):
@@ -143,6 +153,8 @@ def _fetch(ref: Reference) -> ImageInfo:
         raise ImageError(f"The registry answered {response.status_code} for {ref.repository}")
     digest = response.headers.get("Docker-Content-Digest") or ref.digest
     manifest = response.json()
+    # one tag can hold several builds (intel, arm...), then we get a list first and not the image. so pick
+    # linux/amd64 and ask once more.
     if manifest.get("mediaType") in INDEX_TYPES or "manifests" in manifest:
         entry = next(
             (

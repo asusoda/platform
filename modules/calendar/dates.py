@@ -65,6 +65,8 @@ class DateParser:
             capture_exception(e_date)
             return None
 
+    # classic off by one. an event from monday to wednesday: notion says "ends wednesday", google wants "ends
+    # thursday", because for google the end is the first day thats free again.
     @staticmethod
     def exclusive_end(end_date_dict: dict | None) -> dict | None:
         """The day after an all-day end, else end_date_dict.
@@ -76,6 +78,8 @@ class DateParser:
         last_day = datetime.strptime(end_date_dict["date"], "%Y-%m-%d")
         return {"date": (last_day + timedelta(days=1)).strftime("%Y-%m-%d")}
 
+    # notion lets you write only a start. google doesnt. so make one up: whole day -> one day long, with a time ->
+    # one hour long.
     @staticmethod
     def ensure_end_date(start_date_dict: dict, end_date_dict: dict | None = None) -> dict:
         """end_date_dict if it has a date, else the day after an all-day start or one hour after a timed start.

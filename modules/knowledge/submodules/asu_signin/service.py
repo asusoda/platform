@@ -9,6 +9,10 @@ When a page load ends on a sign-in page, the session has expired. The saved sess
 expired, and the event asu.session_expired is sent one time for that expiry.
 """
 
+# some ASU pages only open when you are signed in, and there is no api for them. so an officer signs in once, and we
+# keep the cookies, not the password. thats the one thing to remember here: the password only passes through, it is
+# never written down anywhere.
+
 from __future__ import annotations
 
 import json
@@ -74,6 +78,8 @@ _lock = threading.Lock()
 _expiry = threading.Lock()
 
 
+# why a thread? because the person has to pick up the phone and approve duo. that can take a minute, and no request
+# should hang that long. so start it, return right away, and let the dashboard ask how its going.
 def _thread(target: Callable, *args) -> None:
     threading.Thread(target=target, args=args, name="asu-signin", daemon=True).start()
 
@@ -167,6 +173,7 @@ def start(db, org_id: int, netid: object, password: object, actor: str | None) -
         raise AsuError(reason, 409)
     with _lock:
         current = _attempts.get(org_id)
+        # two at once would send two duo pushes to the same phone.
         if current is not None and current.state in ("running", "duo_code"):
             raise AsuError("A sign-in is already running. Wait for it to finish", 409)
         _attempts[org_id] = Attempt(state="running", message="Opening the ASU sign-in page.", started_at=_now())
@@ -183,6 +190,8 @@ def _update(org_id: int, **changes) -> None:
             setattr(attempt, name, value)
 
 
+# the error text comes from a browser that just typed your password somewhere. so before we show or log anything,
+# cut it out.
 def _scrub(text: str, *values: str) -> str:
     for value in values:
         if value:
@@ -210,6 +219,7 @@ def _run(org_id: int, netid: str, password: str, actor: str | None) -> None:
     except (SignInFailed, AsuError) as e:
         _fail(org_id, _scrub(str(e), netid, password))
         return
+    # only the type of the error goes in the log, not its message. we dont know whats inside.
     except Exception as e:
         logger.warning("asu sign-in failed org=%s error=%s", org_id, type(e).__name__)
         _fail(org_id, "The sign-in failed on the API. See the error log")
@@ -233,6 +243,8 @@ def sign_out(db, org_id: int) -> dict:
     return status(db, org_id)
 
 
+# ten agents can hit the expired session at the same moment. mark it first, inside the lock, and only the one who
+# marked it sends the message.
 def _expire(db, org_id: int, org_prefix: str) -> None:
     """Marks the saved session expired and sends asu.session_expired, one time for each expiry."""
     with _expiry:
@@ -268,6 +280,8 @@ def read(db, org_id: int, org_prefix: str, url: str) -> Fetched:
     if sso.is_login_url(loaded.url):
         _expire(db, org_id, org_prefix)
         raise SessionExpired(EXPIRED, 409)
+    # the browser had to go through the sign-in link again and got new cookies. save them, or the next read has to
+    # do the same thing again.
     if loaded.state is not None:
         _save(db, org_id, {**saved, "state": loaded.state}, saved.get("signed_in_by"))
     if loaded.status == 0 or loaded.status >= 400:

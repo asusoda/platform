@@ -10,7 +10,10 @@ const RETRY_MS = 30_000;
 
 type Report = { kind: string; message: string; stack: string | null; page: string };
 
+// a broken page can throw the same error on every render, thats hundreds in a second. so the same message goes out
+// once a minute.
 const lastSent = new Map<string, number>();
+// funny problem: how do you report "the api is down" to the api? you cant. so keep it and send it when its back.
 let waiting: { prefix: string; report: Report }[] = [];
 let flushing = false;
 

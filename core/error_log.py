@@ -7,6 +7,11 @@ on_new_group(). Groups not seen for ERROR_RETENTION_DAYS (default 90) are delete
 No Flask here.
 """
 
+# if one bug hits 500 users, i want ONE line that says "x500" and not 500 lines. so errors get a fingerprint (what
+# kind, where in our code), and the same fingerprint just adds +1.
+#
+# its a small sentry inside our own database, so any officer can see it with no extra account.
+
 import contextvars
 import hashlib
 import logging
@@ -105,6 +110,8 @@ def _fingerprint(*parts: str | None) -> str:
     return hashlib.sha256("\x1f".join(p or "" for p in parts).encode()).hexdigest()
 
 
+# a stack trace often ends deep inside some library. "KeyError in requests/models.py" helps nobody. so take the last
+# line that is OUR code, thats where i would start to look.
 def _repo_frame(tb: list[traceback.FrameSummary]) -> str | None:
     """file:function of the innermost frame in this repo, outside .venv, else of the innermost frame."""
     inside = [f for f in tb if f.filename.startswith(REPO_ROOT) and "/.venv/" not in f.filename]
@@ -144,6 +151,8 @@ def capture(
 
     group_key replaces the message in the fingerprint, so messages with ids in them still group together.
     """
+    # saving an error can fail, which logs an error, which wants to be saved... the guard breaks that circle. its
+    # per thread, so it only blocks itself.
     if getattr(_guard, "active", False):
         return None
     _guard.active = True
@@ -155,6 +164,8 @@ def capture(
         now = datetime.now(UTC)
         with session() as db:
             group = db.query(ErrorGroup).filter(ErrorGroup.fingerprint == fingerprint).first()
+            # two reasons to tell someone: never seen before, or we said it was fixed and its back. everything else
+            # is just +1.
             fresh = group is None or group.resolved_at is not None
             if group is None:
                 group = ErrorGroup(fingerprint=fingerprint, source=source, org=org, kind=kind[:200], count=0)
@@ -212,6 +223,8 @@ class ErrorLogHandler(logging.Handler):
                 location = f"{os.path.relpath(record.pathname, REPO_ROOT)}:{record.funcName}"
                 stack = None
                 text = message
+                # record.msg is the template before the values go in: "user %s not found". so user 5 and user 9 land
+                # in the same group.
                 group_key = str(record.msg)
             capture(
                 source=self.source,

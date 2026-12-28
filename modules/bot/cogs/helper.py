@@ -48,6 +48,8 @@ class HelperCog(commands.Cog):
         entry = {"message_id": payload.message_id, "emoji": str(payload.emoji)}
         return entry in self.message_listen_for
 
+    # why the raw event? the normal one only comes for messages the bot still has in memory. after a restart thats
+    # none of them, and signing up for an old post would do nothing.
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
         """Add the member who reacted to the game of the server. Raw events also come for messages not in the cache."""

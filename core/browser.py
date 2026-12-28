@@ -10,6 +10,15 @@ host. Chromium starts with a proxy that goes nowhere, so a request that the guar
 are closed. Playwright is imported only when a function runs.
 """
 
+# some pages are empty until javascript runs, so we need a real browser. but a browser runs code from strangers,
+# inside our network. so we dont let it touch the network at all:
+#
+# page wants something -> we catch the request -> python fetches it with core.net (checked!) -> we hand the bytes
+# back
+#
+# and as a second lock, the browser is started with a proxy that doesnt exist. so if anything slips past us, it goes
+# nowhere.
+
 import importlib
 import json
 import os
@@ -35,6 +44,8 @@ MAX_REQUESTS = 200
 REQUEST_TIMEOUT = (5, 20)
 # Headers that requests sets itself, and response headers that no longer match the decoded body
 DROP_REQUEST = frozenset({"host", "content-length", "connection", "accept-encoding"})
+# requests already unzipped the body for us. so if we pass on "content-encoding: gzip", the browser unzips it again
+# and gets garbage.
 DROP_RESPONSE = frozenset({"content-encoding", "content-length", "transfer-encoding", "connection"})
 MISSING_PATH = "Set BROWSER_SECRET and put it in the BROWSER_URL path, such as ws://browser:3000/<BROWSER_SECRET>"
 
@@ -51,6 +62,7 @@ def _env_int(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+# each browser eats a few hundred mb. a semaphore = only so many at a time, the rest wait in line.
 _open = threading.BoundedSemaphore(_env_int("BROWSER_MAX_PAGES", 2))
 
 
@@ -162,6 +174,7 @@ def answer(route: Any, max_bytes: int = MAX_BYTES) -> None:
     route.fulfill(status=response.status_code, headers=_response_headers(response), body=body)
 
 
+# a page can ask for things forever (ads, trackers, polling). after max_requests we just say no.
 def guard(context: Any, max_bytes: int = MAX_BYTES, max_requests: int = MAX_REQUESTS) -> None:
     """Route every request of context through answer(), at most max_requests of them, and close every WebSocket."""
     count = {"n": 0}

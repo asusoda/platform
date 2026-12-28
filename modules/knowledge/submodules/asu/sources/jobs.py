@@ -28,6 +28,8 @@ def extract_jobs(fetched: Fetched) -> str:
     return "\n".join(out).strip()
 
 
+# some postings only write "$15.00/hr" without saying its the pay. so say it for them, and the rest of the code can
+# treat it like any other label.
 def _relabel(line: str) -> str:
     if labeled(line) is None and _PAY.match(line):
         return f"Pay: {line}"

@@ -20,6 +20,8 @@ logger = get_logger(__name__)
 superadmin_blueprint = Blueprint("superadmin", __name__)
 
 
+# every route here is one line because of this helper: open a session, run the work, turn errors into json, close
+# it.
 def _run(work):
     """work(db) in a new session, through respond."""
     db = db_connect.SessionLocal()

@@ -99,12 +99,16 @@ def name_for_guild(db, guild_id: object) -> str | None:
     return cast(str, org.name) if org else None
 
 
+# the one question the whole platform keeps asking: is this on for this org? careful, "not set" means two different
+# things. a module that isnt set is on (so older orgs didnt lose anything when switches came), a sub-module that
+# isnt set is off.
 def module_enabled(org: Organization, name: str) -> bool:
     """Whether a module or a sub-module is on. A sub-module is on when its module is on and its own switch is on.
 
     A missing module switch is on. A missing sub-module switch is off. A sub-module in LEGACY_PARENTS is also on
     when its own switch and the module it names are on.
     """
+    # "points.store" -> module points, sub store. "points" -> module points, no sub.
     settings = (org.config or {}).get("modules") or {}
     module, _, sub = name.partition(".")
     if sub:
@@ -117,6 +121,7 @@ def module_enabled(org: Organization, name: str) -> bool:
     return settings.get(name, True) is not False
 
 
+# for jobs. why crawl anything if no org has it on?
 def any_org_uses(db, name: str) -> bool:
     """Whether an active org has the module or sub-module on. True for a module that no org can turn off."""
     load_submodules()
@@ -165,6 +170,7 @@ def switch_key(name: str) -> str:
     return LEGACY_SWITCHES.get(name, name)
 
 
+# check everything first, write after. if one name in the request is wrong, nothing changes at all.
 def set_modules(db, org: Organization, changes: object, actor: str | None = None) -> list[dict]:
     """Turn modules and sub-modules on or off. `changes` maps a switch key (or a legacy key) to a bool. Commits.
 
@@ -182,6 +188,7 @@ def set_modules(db, org: Organization, changes: object, actor: str | None = None
         if not isinstance(enabled, bool):
             raise ModuleError(f"Value for {name} must be true or false")
         mapped[key] = enabled
+    # remember which ones go from off to on. we need that later, and after we save they all just look on.
     turned_on = [
         sub for key, on in mapped.items() if on and (sub := submodules.get(key)) and not module_enabled(org, key)
     ]
@@ -194,6 +201,7 @@ def set_modules(db, org: Organization, changes: object, actor: str | None = None
     org.config = config
     flag_modified(org, "config")
     db.commit()
+    # only after the commit. the hook can start real work, and that work should see the switch as on.
     for sub in turned_on:
         hook = sub.on_enable
         if hook is not None and module_enabled(org, sub.key):
@@ -255,6 +263,7 @@ def branding(org: Organization) -> dict:
     return {key: saved.get(key) or None for key in BRANDING_KEYS}
 
 
+# officers can put any url here and every visitors browser will load it. so https only, and nothing weird inside.
 def _clean_url(field: str, value: object) -> str | None:
     if value is None or value == "":
         return None
@@ -319,6 +328,9 @@ def set_settings(db, org: Organization, changes: object) -> dict:
 
 
 # Org config keys that their own routes write. PUT settings keeps their stored values.
+# this route takes the config from the request body. and once it took all of it, so an officer could just write
+# access.knowledge_publisher in there and give their own org the right to publish for everyone. so now these keys
+# always keep what is stored, no matter what the body says.
 OWN_ROUTE_KEYS = ("modules", "leetcode", "knowledge", "branding", "dashboard", "godfather", "access")
 
 
@@ -385,6 +397,8 @@ def delete_secret(db, org_id: int, name: str) -> bool:
     return secrets.delete_secret(db, org_id, name)
 
 
+# all the dashboard needs to draw the token form. a bit long, but its only turning a few maps around: tool -> scope
+# into scope -> tools, that kind of thing.
 def token_list(db, org_id: int) -> dict:
     """The org's active machine tokens, the scopes a token can hold, each integration with the scopes that reach it,
     and how a client reaches the MCP server (mcp).
@@ -474,6 +488,8 @@ def revoke_token(db, org_id: int, token_id: int) -> bool:
     return machine_tokens.revoke(db, org_id, token_id)
 
 
+# an agent can make a token for another agent. the rule: a child never gets more than its parent. same scopes or
+# fewer, same limits, and it doesnt live longer either.
 def issue_child_token(db, caller: machine_tokens.MachineCaller, data: dict) -> dict:
     """Issue a token for the caller's org with a subset of the caller's scopes and the caller's limits.
 

@@ -8,6 +8,9 @@ Firecrawl and chunk settings, while one or more orgs subscribe. A subscribed org
 fetches one page or API with parameters, answers the caller, and then indexes what it read as a source of the org.
 """
 
+# every ASU club wants the same dining hours and the same course pages. if we crawl them per org, thats the same
+# page 20 times and 20 times the embedding bill. so crawl it once, and an org just subscribes.
+
 import hashlib
 from functools import partial
 from typing import Any
@@ -112,6 +115,8 @@ def list_submodules(db, org_id: int) -> list[dict]:
     return result
 
 
+# the page list lives in the code, the sources live in the database. this makes the second match the first: new ones
+# get added, changed ones updated. and the ones no longer on the list are switched off, not deleted.
 def sync_shared(db, sub: Submodule, content: Content) -> dict:
     """Make the sub-module's shared crawled sources match its page list. Retired ones are disabled. Flushes."""
     row = row_for(db, sub)
@@ -236,6 +241,8 @@ def _params(value: Any) -> dict[str, str]:
     return out
 
 
+# not everything can be crawled ahead of time, like "seats left in CSE 340". so for those we go and look when
+# someone asks.
 def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, params: Any) -> dict:
     """Run a live query and return the cited URL and text. Queues indexing of the result when allowed."""
     content = _content(name)
@@ -263,6 +270,8 @@ def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, param
         raise KnowledgeError(str(e), 502) from e
     limit = settings().scraper.query_max_chars
     text = text if len(text) <= limit else text[:limit].rsplit("\n", 1)[0]
+    # we already paid for reading this page, so keep it. saving happens in a job though, the person who asked
+    # shouldnt wait for the embedding.
     if source.index and text.strip():
         defer(
             "submodules.index_result",
@@ -284,6 +293,7 @@ def index_result(
     It never writes into a shared crawled source, which other orgs read.
     """
     owner = _content(submodule)
+    # same url -> same key. so asking the same thing tomorrow updates the source instead of making a second one.
     digest = hashlib.sha256(url.encode()).hexdigest()[:10]
     key = f"{owner.live_prefix}{query_key}-{digest}"
     source = db.query(KnowledgeSource).filter_by(organization_id=org_id, key=key).first()

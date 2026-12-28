@@ -8,6 +8,11 @@ The mcp SDK's ClientAuthenticator does not support private_key_jwt, so ClientAut
 those two routes and leaves the other methods to the SDK.
 """
 
+# whats the point of this? a normal client proves who it is with a secret that both sides know. but then both sides
+# can leak it. here the client keeps a private key and signs a small note ("its me, for this server, until in 5
+# minutes"), and we only have the public key. we could publish our whole database and nobody could pretend to be
+# that client.
+
 import base64
 import datetime
 import hashlib
@@ -168,6 +173,8 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
     try:
         candidates = _candidates(_keys(client), header)
         if not candidates and header.get("kid"):
+            # a key we dont know? maybe the client just changed its keys and our copy is old. so fetch once more
+            # before we say no.
             candidates = _candidates(_keys(client, refresh=True), header)
     except oauth.OAuthError as e:
         raise InvalidAssertion(f"The keys of the client cannot be read: {e}") from e
@@ -198,6 +205,8 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
     _use_once(db, client_id, str(claims["jti"]), float(claims["exp"]))
 
 
+# somebody who sees the note could send it again. so every note has an id (jti) and we remember the used ones. the
+# db does the check for us: the same id a second time breaks the unique constraint.
 def _use_once(db, client_id: str, jti: str, exp: float) -> None:
     jti_hash = hashlib.sha256(f"{client_id}\n{jti}".encode()).hexdigest()
     expires = datetime.datetime.fromtimestamp(exp + LEEWAY_SECONDS, datetime.UTC).replace(tzinfo=None)

@@ -8,6 +8,10 @@ A token that another token issued (modules/organizations/service.py issue_child_
 expired, and revoke() also revokes it.
 """
 
+# why sha-256 here and not bcrypt like for a password? a password is short and people pick bad ones, so you make
+# guessing slow. this is 32 random bytes, nobody guesses that, and we check it on every single request, so fast is
+# good.
+
 import datetime
 import hashlib
 import re
@@ -71,6 +75,8 @@ def declare_limits(integration: str, names: tuple[str, ...], check: Callable[[ob
     LIMIT_NAMES[integration] = names
 
 
+# fail closed: a limit we dont know is an error and not ignored. otherwise you type githb by mistake and think the
+# token is limited, but its not.
 def check_limits(value: object) -> dict | None:
     """Cleaned per-integration limits, or None for no limits. Raises TokenError."""
     if value is None or value == {}:
@@ -131,6 +137,7 @@ def issue(
         raise TokenError("expires_days must be a positive integer")
     cleaned_limits = check_limits(limits)
     expires_at = utcnow() + datetime.timedelta(days=expires_days) if expires_days else None
+    # a child cant live longer than its parent. so whichever ends first wins.
     if not_after is not None and (expires_at is None or expires_at > not_after):
         expires_at = not_after
     row = MachineToken(
@@ -199,6 +206,8 @@ def _live(row: MachineToken | None, now: datetime.datetime) -> bool:
     return row is not None and row.revoked_at is None and (row.expires_at is None or row.expires_at > now)
 
 
+# think of a chain: you made token A, A made B, B made C. now you revoke A. C has to stop too, right? so on every
+# check we walk up the chain, and one dead parent anywhere is enough to say no.
 def _parents_live(db, row: MachineToken, now: datetime.datetime) -> bool:
     """Whether every parent of row, in the same org, is live. A parent that is gone counts as revoked."""
     current = row
@@ -221,6 +230,8 @@ def verify(db, token: str | None) -> MachineCaller | None:
     now = utcnow()
     if row is None or not _live(row, now) or not _parents_live(db, row, now):
         return None
+    # once a minute is good enough for "last used". otherwise every read of an agent would also be a write to the
+    # db.
     if row.last_used_at is None or (now - row.last_used_at).total_seconds() > 60:
         row.last_used_at = now
         db.commit()
@@ -235,6 +246,8 @@ def verify(db, token: str | None) -> MachineCaller | None:
     )
 
 
+# same chain, but walking down: first the direct children, then their children, and so on. created_by.like("%#%") is
+# only a cheap first filter, parent_id does the real check.
 def revoke_children(db, organization_id: int, token_ids: list[int]) -> list[int]:
     """Revoke the active tokens of the org that these tokens issued, and theirs, MAX_DEPTH levels down. No commit.
 

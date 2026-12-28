@@ -5,6 +5,9 @@ that give its read-only and its other tools, and how to find the repo or page a 
 on the server; an agent sees only the tools.
 """
 
+# github already wrote a good mcp server with a lot of tools. why write our own? so we just pass theirs through, and
+# add what we need on top: the orgs key stays with us, and our tokens can be limited to some repos.
+
 import os
 import re
 from collections.abc import Callable
@@ -94,9 +97,12 @@ FREE_TEXT = frozenset({"body", "content", "message", "title", "description", "co
 # A .. path segment, a backslash, or an encoded dot or slash
 PATH_ESCAPE = re.compile(r"(?:^|/)\.\.(?:/|$)|\\|%2e|%2f", re.IGNORECASE)
 # A search qualifier that names a repo or an account, also negated
+# the sneaky one. the token may only see repo A, so we check owner and repo. but the agent can also search for
+# "repo:someone/private password" and never fill in those fields at all.
 SEARCH_TARGET = re.compile(r"(?:^|[\s(])-?(?:repo|org|user|owner):", re.IGNORECASE)
 
 
+# same idea with paths: "../../other/repo" in a file path could end up in a github url and walk out of the repo.
 def _escapes(value: object) -> bool:
     """Whether a value, or a string inside it, has a path part that leaves the named repo."""
     if isinstance(value, str):
@@ -108,6 +114,8 @@ def _escapes(value: object) -> bool:
     return False
 
 
+# checking owner/repo is not enough, there are other ways out. so go over every argument and ask: could this one
+# point somewhere else?
 def _github_target_check(arguments: dict, patterns: list[str]) -> str | None:
     """Why a call with a repo limit could reach another repo through its other arguments, or None."""
     owners = {pattern.split("/", 1)[0] for pattern in patterns}

@@ -44,10 +44,14 @@ def _run(func):
         raise ToolError(f"Discord: {e}", 502) from e
 
 
+# a discord id is not random, the first part of it is the time. so "messages from the last 7 days" can be asked as
+# "ids bigger than this one". we build an id that no message has, just for the comparison.
 def _snowflake(when: datetime) -> str:
     return str((int(when.timestamp() * 1000) - DISCORD_EPOCH_MS) << 22)
 
 
+# discord keeps permissions as one number where every bit is one permission. & VIEW_CHANNEL asks "is that one bit
+# set?".
 def _private(channel: dict, guild_id: str) -> bool:
     """Whether @everyone cannot view the channel: an officer or staff channel."""
     for overwrite in channel.get("permission_overwrites") or []:
@@ -67,6 +71,8 @@ def _channel_row(channel: dict, guild_id: str) -> dict:
     }
 
 
+# the bot can be in the servers of several orgs. so without this check, an agent of one org could read another ones
+# channels just by knowing the id.
 def _own_channel(directory: DiscordDirectory, guild_id: str, channel_id: str) -> dict:
     """The channel when it is in the org's server. Same answer for missing and another server's."""
     channel = directory.get_channel(channel_id)
@@ -92,6 +98,7 @@ def _message_row(message: dict, guild_id: str) -> dict:
     }
 
 
+# discord gives 100 messages at most per call. so take the oldest one we got and ask again for what came before it.
 def _history(directory, channel_id: str, limit: int, before: str | None, since: str | None) -> list[dict]:
     """Up to limit messages, newest first, older than before and newer than since."""
     found: list[dict] = []
@@ -233,6 +240,8 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
             readable = [c for c in directory.get_channels(guild_id) if int(c.get("type", 0)) in (0, 5)]
             targets = [str(c["id"]) for c in readable]
         since = _snowflake(datetime.now(UTC) - timedelta(days=days))
+        # theres no search for us here, so we really read messages and look at them. thats slow, so there is a
+        # budget of 2000 and every channel gets its share.
         per_channel = max(100, MAX_SCANNED // max(1, len(targets)))
         found, scanned, skipped = [], 0, []
         for target in targets:

@@ -76,6 +76,8 @@ def dual_auth_required(f):
     return wrapper
 
 
+# three things to try, in order: a clerk token -> our own token in the session cookie -> our own token in the
+# header. the first one that works decides who you are.
 def _dual_auth_refusal():
     """None when the request has a Clerk token or a platform token, and sets g. Else the refusal response.
 
@@ -162,6 +164,8 @@ def org_officer_required(f):
     return wrapper
 
 
+# two different questions here. "who are you" was answered above. this one is "may you touch THIS org", because an
+# officer of one club is nobody in another club.
 def _with_org_scope(f, *args, **kwargs):
     """Run an authenticated route, refusing callers who are not officers of the org in its URL."""
     denial = org_officer_denial()
@@ -218,6 +222,8 @@ def superadmin_required(f):
     return wrapper
 
 
+# members dont get one of our tokens. they signed in with discord, so all we have is their discord id, and then we
+# ask discord if they are in this orgs server.
 def member_required(f):
     """Require a Discord login session from a member of the active org named by org_prefix.
 
@@ -259,6 +265,7 @@ def member_required(f):
     return wrapper
 
 
+# for machines its three checks: is the token real -> does it have this scope -> is it for this org.
 def machine_scope_required(scope: str):
     """For routes called by apps and agents with a machine token (Bearer plat_...).
 

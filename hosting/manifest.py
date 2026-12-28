@@ -5,6 +5,9 @@ provider: This server caps the container with them, and RunPod picks the smalles
 manifest has no gpu and no cpu. A field that only one provider reads says so in its description.
 """
 
+# the manifest is the one file that says what an app needs: which image, how much memory, how do we know its alive.
+# both providers read the same file, so the same app can move from our server to runpod.
+
 import re
 from typing import Any
 from urllib.parse import quote
@@ -31,6 +34,7 @@ DEFAULT_MANIFEST_PATH = "platform.app.yaml"
 RESERVED_NAME = "templates"
 MAX_MANIFEST_BYTES = 100_000
 
+# "8000/http" or "5432/tcp"
 _PORT = {"type": "string", "pattern": r"^[0-9]{1,5}/(http|tcp)$"}
 # What an app is for. The dashboard groups apps by kind; deploys ignore it.
 APP_KINDS = ("bot", "agent", "site", "service")
@@ -185,6 +189,7 @@ def validated(manifest: Any, provider: str | None = None) -> dict:
     return manifest
 
 
+# this ends up inside a github url. so no "..", or somebody walks to a different place in the api.
 def safe_path(value: str, pattern: re.Pattern, name: str) -> str:
     if not isinstance(value, str) or not pattern.match(value) or ".." in value:
         raise AppError(f"{name} is not valid")

@@ -62,6 +62,8 @@ export function MemberStorePage() {
     retry: false,
   });
   const signedIn = orders.isSuccess;
+  // the cart remembers products from before. meanwhile the price can change or the shirt can be sold out. so when
+  // the store loads again, go through the cart and take the fresh data.
   // Rebuilds the cart from the current products each time the store loads.
   useEffect(() => {
     if (store.data) setCart((lines) => freshCart(lines, store.data.products));

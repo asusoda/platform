@@ -18,6 +18,8 @@ def _rate(name: str, default: float) -> float:
     return min(max(value, 0.0), 1.0)
 
 
+# every setting comes from the environment and is read once, here. so when i wonder "where does this value come
+# from", there is only one file to look at.
 class Config:
     """Centralized configuration management for the application"""
 
@@ -81,6 +83,8 @@ class Config:
             )
 
             # Access checks (modules/auth/access.py): false logs refusals, true enforces them
+            # first only log who WOULD be refused, look at the log, then turn it on. flipping new access rules
+            # straight to "refuse" is how you lock everyone out on a sunday.
             self.ACCESS_ENFORCE = os.environ.get("ACCESS_ENFORCE", "false").lower() == "true"
 
             # The largest request body in MB. Godfather file transfers are up to 100 MB. A bigger body gets 413.

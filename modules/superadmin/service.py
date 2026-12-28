@@ -35,6 +35,9 @@ def is_superadmin(discord_id: object) -> bool:
 ORG_HAS_PODS = "The org has apps or pods on a hosting provider. Delete them first, then delete the org"
 
 
+# how do you delete EVERYTHING of an org without a list of all tables? you ask the tables. every table says what it
+# points to (foreign keys), so we follow them: points at organizations -> belongs to the org. points at a table that
+# belongs to the org -> belongs to it too. a new module with new tables just works.
 def _org_filters(table: Table, owned: dict[str, Any], org_id: int) -> list[Any]:
     """The conditions that select the rows of table that belong to the org, directly or through a parent row."""
     filters = []
@@ -69,6 +72,8 @@ def delete_organization(db, org_id: int) -> str:
         filters = _org_filters(table, owned, org_id)
         if filters:
             owned[table.name] = or_(*filters)
+    # sorted_tables gives parents first. for deleting we need it the other way around, children first, otherwise the
+    # db says no because something still points at the row.
     for table in reversed(tables):
         for fk in table.foreign_keys:
             if fk.column.table.name == "organizations" and fk.ondelete == "SET NULL":
@@ -206,6 +211,7 @@ def change_errors(db, action: str, ids: Any) -> dict:
     return {"changed": error_log.set_resolved(db, ids, resolved=action == "resolve", actor="superadmin")}
 
 
+# the prefix ends up in urls, so from "Club @ ASU!" we get club_asu.
 def prefix_for(name: str, guild_id: object) -> str:
     """A prefix from a guild name: lowercase letters, digits and underscores, 2 to 20 characters."""
     prefix = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:20].rstrip("_")
@@ -245,6 +251,8 @@ def add_organization(db, guild: dict) -> Organization:
 NEAR = 0.8
 
 
+# three small group by queries and then dict lookups, instead of asking three times for each org. with 50 orgs thats
+# 3 queries and not 150.
 def org_list(db) -> list[dict]:
     """Every org with its member count, modules on, limits near, open errors and last audit time. Needs no bot."""
     orgs = db.query(Organization).order_by(Organization.name).all()
@@ -296,6 +304,7 @@ def server(db, bot_ready: bool | None) -> dict:
     }
 
 
+# max(..., 1) because a limit can be 0, and 0 used of 0 would always count as "near".
 def _near(row: dict) -> bool:
     return row["value"] is not None and row["enabled"] and row["used"] >= NEAR * max(row["value"], 1)
 
@@ -335,6 +344,7 @@ class ServerError(ServiceError):
     """A bad request about the server's services."""
 
 
+# three sources, best one first: what a superadmin said -> the label on the container -> nobody knows.
 def _owner_of(service: dict, row: ServiceOwner | None, orgs: dict) -> dict:
     """The owner the superadmin set; else the org of a platform.org label; else Platform for Platform's own
     containers."""
@@ -417,6 +427,8 @@ def set_service_owner(db, name: str, body: Any, actor: str | None) -> dict:
 SERVICE_ACTIONS = ("start", "stop", "restart")
 
 
+# one list in the dashboard, but behind it are three different things: our own apps, other containers, and systemd
+# units. each one is controlled in another way, so first find out what it is.
 def _target(name: str) -> tuple[str, str | None, str]:
     """How to control a service of the host agent's list: ("app", org or None, container), ("containers", None,
     name) or ("units", None, unit). Raises ServerError when the service cannot be controlled."""

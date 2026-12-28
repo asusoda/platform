@@ -6,6 +6,9 @@ that drops the member into their own account. A root certificate goes to an offi
 with pod admin on.
 """
 
+# why certificates and not just adding everyones key to the pod? because then someone has to remove them again. a
+# certificate says "this key, on this pod, until 9pm", and after that its worthless. nothing to clean up.
+
 import datetime
 import re
 
@@ -15,6 +18,8 @@ from cryptography.hazmat.primitives.serialization import SSHCertificateBuilder, 
 
 # Forced command and principal prefix the pod image expects; part of the pod image contract.
 LOGIN_COMMAND = "/usr/local/bin/godfather-login"
+# start 5 minutes in the past, because the clock on the pod can be a little behind ours, and then a fresh
+# certificate is "not valid yet".
 CERT_BEFORE = datetime.timedelta(minutes=5)
 CERT_AFTER = datetime.timedelta(hours=12)
 ADMIN_CERT_AFTER = datetime.timedelta(hours=1)
@@ -28,6 +33,7 @@ ALLOWED_KEY_TYPES = (
 PUBLIC_KEY_RE = re.compile(r"^[a-z0-9-]+ [A-Za-z0-9+/=]+( [\x21-\x7e ]{0,200})?$")
 
 
+# the pod id is part of the certificate, so a badge for one pod doesnt open another one.
 def pod_principal(pod_id: str) -> str:
     """The certificate principal a pod accepts."""
     return f"gf-{pod_id}"
@@ -99,6 +105,8 @@ def sign_user_key(
         .add_extension(b"permit-pty", b"")
         .add_extension(b"permit-port-forwarding", b"")
     )
+    # the difference between a member and root is this one option. force-command means: no matter what you wanted to
+    # run, you get godfather-login, and that puts you in your own account.
     if is_admin:
         builder = builder.add_extension(b"permit-agent-forwarding", b"")
     else:

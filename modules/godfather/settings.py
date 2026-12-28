@@ -23,6 +23,7 @@ def godfather_settings(db, org_id: int, deployment_image: str) -> dict:
     return {"pod_image": saved.get("pod_image"), "deployment_pod_image": deployment_image}
 
 
+# the org can choose one, otherwise the default of the whole deployment.
 def pod_image(db, org_id: int, deployment_image: str) -> str:
     """The image a new pod gets when the request names none."""
     return godfather_settings(db, org_id, deployment_image)["pod_image"] or deployment_image

@@ -34,6 +34,8 @@ export function DeployPanel({
       onDone();
     },
   });
+  // you preview tag A, then type tag B and press deploy. now you deploy something you never saw. so every edit
+  // throws the preview away and you have to look again.
   const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
     set(e.target.value.trim());
     preview.reset();

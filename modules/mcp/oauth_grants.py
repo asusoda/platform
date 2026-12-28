@@ -1,5 +1,9 @@
 """MCP OAuth grants: the code exchange, refresh with the officer check, revocation and the cleanup of old rows."""
 
+# a grant is the memory of "this officer said yes to this client". the access token lives an hour, the refresh token
+# 30 days, and every hour the client comes back and swaps. thats also our chance to look again if the officer is
+# still an officer.
+
 import datetime
 import secrets
 from typing import cast
@@ -112,6 +116,8 @@ def exchange_refresh(db, client_id: str, refresh: str, scopes: list[str]) -> dic
         raise OAuthError("The refresh token is not valid, has expired or its connection was revoked")
     grant, token = found
     now = utcnow()
+    # three answers: yes -> go on. no -> revoke everything right now. dont know (discord is down) -> ok if the last
+    # yes is less than 24 hours old.
     checked = _still_officer(db, token)
     if checked is False:
         machine_tokens.revoke(db, token.organization_id, token.id)
@@ -130,6 +136,8 @@ def exchange_refresh(db, client_id: str, refresh: str, scopes: list[str]) -> dic
         raise OAuthError(INVALID_SCOPE)
     new_refresh = REFRESH_PREFIX + secrets.token_urlsafe(32)
     # The update finds the old hash only once, so a refresh token that two requests send rotates once
+    # why not just read, compare and write? two requests at the same moment would both read the old hash and both be
+    # fine. here the db does compare and write in one step, so only one of them can win.
     changed = (
         db.query(OAuthGrant)
         .filter_by(id=grant.id, refresh_hash=grant.refresh_hash)

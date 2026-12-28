@@ -74,6 +74,9 @@ type ChildProps = { className?: unknown; ref?: unknown; type?: unknown; 'aria-de
 
 type BindRef = (child: unknown, trigger: unknown) => (node: Element | null) => (() => void) | void;
 
+// why so much code for a small label? because we dont want an extra <span> around everything, that breaks layouts.
+// so we put the handlers right on the button thats already there, and have to be careful not to throw away the ones
+// it already has.
 // Puts the trigger on the child. A fragment gets a span. Event handlers from the child and from Base UI both run.
 function renderTrigger(
   children: ReactNode,
@@ -99,6 +102,9 @@ function renderTrigger(
   return cloneElement(children, merged);
 }
 
+// two people want a ref to the same element, but an element has only one ref. so we give it one function that calls
+// both. and it has to stay the same function between renders, because for react a new function means "take the old
+// one off and put the new one on", every time.
 // A new callback when the child or trigger ref changes, so React detaches the old one.
 function useTriggerRef(): BindRef {
   const latest = useRef({ child: undefined as unknown, trigger: undefined as unknown });

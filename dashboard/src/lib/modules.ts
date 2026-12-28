@@ -104,6 +104,7 @@ const MODULE_LABELS: Record<string, string> = {
   auth: 'Sign-in',
   dashboard: 'Dashboard',
   mcp: 'MCP',
+  // we renamed things, but old rows in the db still have the old names. so keep both here.
   // Older names, from before the renames
   storefront: 'Store',
   leetcode: 'LeetCode',

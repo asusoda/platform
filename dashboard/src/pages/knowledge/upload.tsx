@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { bytes } from '../../lib/format';
 import type { UploadResult } from '../../lib/types';
 
+// the server checks all of this again. this is only so you find out now and not after uploading 25 MB.
 // Limits from modules/knowledge/documents.py.
 const UPLOAD_TYPES = ['.txt', '.md', '.markdown', '.csv', '.html', '.htm', '.pdf', '.docx'];
 const MAX_FILES = 20;

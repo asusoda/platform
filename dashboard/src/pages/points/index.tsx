@@ -32,6 +32,8 @@ export function PointsPage() {
   const { members, entries } = usePoints(prefix);
   const imports = useQuery(pointsImportsQuery(prefix));
   const list = members.data?.users ?? [];
+  // useState would do the same, but the url gives us more for free: reload keeps the drawer open, and you can send
+  // the link to somebody.
   // The open member is in the URL (?member=<email or uuid>), so a link opens the drawer.
   const [params, setParams] = useSearchParams();
   const openKey = params.get('member');

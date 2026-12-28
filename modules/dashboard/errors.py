@@ -48,6 +48,8 @@ def _alert(group: dict) -> None:
     events.emit(group.get("org"), "errors", _message(group), server=bool(os.environ.get("ERROR_WEBHOOK_URL")))
 
 
+# core doesnt know what an org is or who wants alerts, it only stores errors. so we plug those two things in from
+# here.
 def setup(source: str) -> None:
     """Record this process's errors as source (api, bot, worker, mcp), with org lookup and Discord alerts."""
     error_log.set_org_resolver(_org_prefix)

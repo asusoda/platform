@@ -1,5 +1,8 @@
 """The OAuthAuthorizationServerProvider of the mcp SDK, on top of the MCP OAuth tables."""
 
+# the sdk knows the oauth protocol but not where we keep things. so it asks for an object with these methods, and we
+# answer from our tables. only translation in here, the decisions are in oauth_requests and oauth_grants.
+
 from anyio import to_thread
 from mcp.server.auth import provider as sdk
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -28,6 +31,8 @@ def _session(func, *args):
         db.close()
 
 
+# the sdk is async and our db code isnt. so the db work goes to a thread, otherwise one slow query would stop every
+# other request.
 async def _run(func, *args):
     return await to_thread.run_sync(_session, func, *args)
 

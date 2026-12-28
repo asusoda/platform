@@ -4,6 +4,8 @@ from core.db import db_connect
 from core.jobs import JobBusy, defer, job
 
 
+# this one only looks who has work and gives each org its own job. so if one orgs crawl is slow or crashes, the
+# others dont care.
 @job("knowledge.crawl_due", cron="*/10 * * * *", audit=False, once=())
 def crawl_due() -> None:
     """Queue knowledge.crawl_org for each org with a due source, and once for the shared submodules' sources."""

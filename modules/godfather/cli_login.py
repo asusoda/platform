@@ -8,6 +8,9 @@ A CLI that listens on 127.0.0.1 gets the token without a paste: the callback sen
 the CLI with a one-time code, and the CLI redeems the code with its PKCE verifier (RFC 7636, S256).
 """
 
+# how does a program in your terminal sign in with discord? it cant show a login page. so it opens your browser,
+# listens on 127.0.0.1, and waits for the browser to come back with a code. same trick gcloud uses.
+
 import base64
 import datetime
 import hashlib
@@ -36,6 +39,7 @@ STATE_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
 
 
+# one token per person. laptop stolen? just sign in again and the old one is dead.
 def issue(db, org_id: int, discord_id: str) -> str:
     """A fresh CLI token for this member, revoking their older ones. Commits."""
     now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
@@ -87,6 +91,7 @@ def loopback(port: object, state: object, challenge: object, method: object) -> 
     return {"port": number, "state": state, "code_challenge": challenge}
 
 
+# we save the hash and not the code. so if someone reads our database, there is nothing in it they could use.
 def _hash(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
 
@@ -124,7 +129,10 @@ def redeem(db, org_id: int, code: object, code_verifier: object, now=None) -> tu
     if row is None or row.expires_at <= now:
         raise ServiceError("The sign-in code is invalid or expired. Sign in again.")
     discord_id = str(row.discord_id)
+    # other programs on the same laptop could see the code when the browser comes back. but only the cli that
+    # started this knows the verifier.
     matches = hmac.compare_digest(challenge_for(code_verifier), str(row.code_challenge))
+    # delete it even when the verifier was wrong. one try, not a guessing game.
     db.delete(row)
     db.commit()
     if not matches:

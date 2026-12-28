@@ -80,6 +80,8 @@ export type PageEntry = {
 
 const prefetchOverview = (client: QueryClient, prefix: string) => void client.prefetchQuery(overviewQuery(prefix));
 
+// the routes, the sidebar, the titles and the docs links all read this one list. so a new page is one line, and it
+// cant be in the sidebar but missing in the router.
 // Every org page, in sidebar order. To add a page, write the page file and add one entry here.
 export const PAGES: PageEntry[] = [
   { path: '', label: 'Overview', docs: 'concepts', icon: LayoutDashboard, section: 'top', page: OverviewPage, prefetch: prefetchOverview },

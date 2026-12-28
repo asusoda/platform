@@ -1,5 +1,8 @@
 """MCP OAuth authorization requests: the request from /authorize, the officer check, consent and the code."""
 
+# one row per sign-in and it walks through states: started -> signed in with discord -> approved, now it has a code
+# -> swapped for a token and gone. you can see where it is by which columns are filled.
+
 import datetime
 import secrets
 
@@ -40,6 +43,7 @@ def start(db, client_id: str, params: dict) -> str:
     return key
 
 
+# signed_in has to match, so nobody can jump to the consent step without the discord step.
 def find_request(db, key: str | None, *, signed_in: bool) -> OAuthRequest | None:
     """The open request for a cookie key: before Discord sign-in, or after it when signed_in is True."""
     if not key:
@@ -96,6 +100,7 @@ def approve(db, row: OAuthRequest, organization_id: int, scopes: list[str], limi
 
     limits is {integration: {name: [items]}}, as on the Connections page.
     """
+    # the org comes from a form, and a form can be edited. so check it against the list we wrote down ourselves.
     if organization_id not in (row.officer_org_ids or []):
         raise OAuthError("Choose an org where you are an officer")
     chosen = sorted(set(scopes) & set(SCOPES))

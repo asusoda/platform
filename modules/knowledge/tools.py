@@ -256,6 +256,8 @@ def knowledge_runs(db, org, caller, limit: int = 50, failed: bool = False):
     return {"runs": runs.recent(db, int(org.id), limit, failed_only=failed)}
 
 
+# the description is built from the catalog. add a live source over there and it shows up here too, nobody has to
+# remember to update this text.
 _LIST = "\n".join(
     f"- {content.name}/{q.key}: {q.description} Params: "
     + (", ".join(f"{p.name}{' (required)' if p.required else ''}" for p in q.params) or "none")
@@ -302,6 +304,8 @@ _SOURCE_HELP = " ".join(f"{key}: {q.description}" for key, (_, q) in find.SOURCE
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1000,
+                # for an agent the description IS the interface, there is no docs page it reads first. thats why
+                # there is a bad and a good example right in it.
                 "description": "What to search for, in keywords. It is the whole request: name the subject in full, "
                 "with no pronoun. Bad: hours. Good: Hayden Library hours Sunday.",
             },

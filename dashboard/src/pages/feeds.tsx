@@ -256,6 +256,8 @@ function FeedsPage({ kind }: { kind: Kind }) {
   });
   const run = useMutation({ mutationFn: (key: string) => send(`/api/feeds/${prefix}/feeds/${key}/run`, 'POST', {}), onSuccess: refresh });
   const remove = useMutation({ mutationFn: (key: string) => send(`/api/feeds/${prefix}/feeds/${key}`, 'DELETE'), onSuccess: refresh });
+  // three buttons, three errors, one place to show them. so show the newest one, not an old one from a button you
+  // pressed before.
   // The error of the action that ran last
   const actionError = [toggle, run, remove].reduce<(typeof toggle | typeof run | typeof remove) | null>(
     (last, m) => (!last || m.submittedAt > last.submittedAt ? m : last),

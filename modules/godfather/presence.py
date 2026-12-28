@@ -19,6 +19,8 @@ logger = get_logger("godfather.presence")
 
 TIMEOUT_SECONDS = 5
 NO_CONTRACT_STATUS = 3
+# who is online? there is no list for that. but everybody comes in through godfather-login, and that leaves a
+# process with their name in it. so look at the running processes and read it from there.
 # A fixed script with no outside input. Each output line is: kind seconds username-field.
 SCRIPT = (
     f"test -x /usr/local/bin/godfather-login || exit {NO_CONTRACT_STATUS}; "

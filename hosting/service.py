@@ -75,6 +75,8 @@ limits.declare(
 )
 
 
+# our own server is small, so apps on it share a memory budget. on an update, count only the difference: 512 -> 768
+# takes 256 more, not 768.
 def check_server(db, org_id: int, name: str, manifest: dict, new: bool) -> None:
     """The org's This server limits, for an app that takes the memory in its manifest."""
     if new:
@@ -282,6 +284,7 @@ def app_logs(db, org_id: int | None, name: str, lines: Any = 200) -> dict:
     if not isinstance(lines, int) or isinstance(lines, bool):
         lines = 200
     app, client = _deployed(db, org_id, name)
+    # not every provider can give us logs. so ask if it has the method instead of checking its name.
     read = getattr(client, "logs", None)
     if read is None:
         raise AppError(f"{base.provider_of(app).title} shows logs in its own console", 409)

@@ -10,6 +10,8 @@ INTEGRATION_SCOPES: dict[str, str] = {}
 SCOPE_USES: dict[str, tuple[str, ...]] = {}
 
 
+# every module calls this for its own scopes when its imported. so this file doesnt need to know any module, and a
+# new module doesnt need to touch this file.
 def declare(name: str, description: str, integration: str | None = None, uses: tuple[str, ...] = ()) -> None:
     SCOPES[name] = description
     if integration is not None:

@@ -1,5 +1,8 @@
 """The live ASU class search: sections, meeting days, and open seats for one term."""
 
+# the class search website is a javascript app, so there is nothing in the html. but the app itself has to get its
+# data from somewhere, and thats a json api. so ask the same api directly.
+
 from __future__ import annotations
 
 from typing import Any
@@ -12,6 +15,8 @@ from modules.knowledge.submodules.asu.params import class_keywords, class_terms,
 _PAGE = "https://catalog.apps.asu.edu/catalog/classes/classlist"
 _API = "https://eadvs-cscc-catalog-api.apps.asu.edu/catalog-microservices/api/v1/search/classes"
 # The public class search page sends this header; the API answers Unauthorized without it.
+# yes, really the word null. thats what their own page sends when nobody is signed in, and without it the api says
+# no.
 _HEADERS = {"Authorization": "Bearer null"}
 #: Sections listed for one search.
 MAX_SECTIONS = 25
@@ -40,6 +45,7 @@ _LEVELS = {
 _SESSIONS = {"a": "A", "b": "B", "c": "C", "other": "DYN"}
 
 
+# if there is a course code, use the fields made for it (subject, number) and leave the keywords empty.
 def filters(params: dict[str, str]) -> list[tuple[str, str]]:
     """The class search filters. Only term is required; everything else narrows."""
     keywords = text(params, "keywords")
@@ -101,6 +107,7 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
     if text(params, "open_only").lower() == "true":
         rows = [r for r in rows if isinstance(r, dict) and _open(r)]
     if not rows:
+        # an agent reads this, so tell it what to try next.
         raise QueryError(
             "no section matches in that term; try the course code like CSE 310, another term, or fewer words"
         )

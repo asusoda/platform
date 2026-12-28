@@ -34,6 +34,8 @@ import { useInvalidate } from './shared';
 import { countBy, DomainFilter, domainOf, SourceTable } from './sources';
 import { UploadForm } from './upload';
 
+// the crawl runs in the background and nobody tells the page when its done. so we look every 5 seconds for a while,
+// and then stop, because asking forever is just wasted requests.
 // How long the sources list refetches every 5 seconds after a crawl or sync starts.
 const WATCH_MS = 90_000;
 

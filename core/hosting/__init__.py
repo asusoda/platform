@@ -7,6 +7,10 @@ is imported. The providers are RunPod (core/hosting/runpod.py), on the org's own
 (core/hosting/server.py), capped containers on the deployment's server.
 """
 
+# an app has to run somewhere, runpod or our own server. they are nothing alike, but the hosting module shouldnt
+# care. so there is one list of questions every provider has to answer (start it, is it healthy, whats the url), and
+# the rest of the code only asks those.
+
 import importlib
 from typing import Any, Protocol
 
@@ -48,6 +52,8 @@ class HostingClient(Protocol):
     def delete_pod(self, pod_id: str) -> Any: ...
 
 
+# Protocol = duck typing that the type checker understands. no base class needed, if it has these methods, it is
+# one.
 class HostingProvider(Protocol):
     """One hosting provider. name is the key stored with pods and apps."""
 
@@ -132,6 +138,8 @@ def get(name: object) -> HostingProvider:
 TERMINATED = "TERMINATED"
 
 
+# create can time out on our side and still work on theirs. if we just try again we pay for two pods. so first look
+# for one with the name we were about to use, and adopt it.
 def find_by_name(
     provider: HostingProvider, client: HostingClient, name: str, held: set[str] | frozenset[str] = frozenset()
 ) -> dict | None:

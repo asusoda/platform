@@ -49,6 +49,7 @@ def register_audit(app: Flask, token_manager) -> None:
         audited = request.method in WRITE_METHODS or rule in AUDITED_READS
         if not rule or not audited or rule in SKIPPED_ROUTES or not rule.startswith("/api/"):
             return response
+        # nothing changed, so nothing to write down.
         if response.status_code >= 400:
             return response
         try:

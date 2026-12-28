@@ -31,6 +31,8 @@ MIN_SECRET_CHARS = 8
 for _server in SERVERS.values():
     registry.use(_server.integration, "integrations")
 
+# asking github for its tool list takes a request, and we would do it on every single call. it changes maybe once a
+# month, so 10 minutes is fine.
 _cache: dict[tuple[str, int], tuple[float, list[dict]]] = {}
 
 
@@ -55,11 +57,14 @@ def clear_cache() -> None:
     _cache.clear()
 
 
+# if the server doesnt say that a tool only reads, we treat it as one that writes. wrong in the safe direction.
 def _read_only(tool: dict) -> bool:
     annotations = tool.get("annotations")
     return isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
 
 
+# how do we know if a tool works on one repo? fill all its arguments with "x" and see if a target comes out. if not,
+# a token with a repo limit doesnt get to see it, because we couldnt check it.
 def _takes_target(server: RemoteServer, tool: dict) -> bool:
     schema = tool.get("inputSchema")
     properties = schema.get("properties") if isinstance(schema, dict) else None
@@ -122,6 +127,8 @@ def _text(result: dict) -> str:
     return "\n".join(p for p in parts if isinstance(p, str))
 
 
+# what if a github action printed our own key in its log? then the log goes to the agent with the key in it. so look
+# for every secret we know and blank it out, last step before it leaves.
 def _masked(value: Any, hidden: list[str]) -> Any:
     """value with every org secret value replaced by [secret]."""
     if not hidden:

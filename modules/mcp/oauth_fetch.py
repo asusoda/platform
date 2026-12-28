@@ -1,5 +1,8 @@
 """The fetch of an https URL that an OAuth client gives, such as its metadata document or jwks_uri."""
 
+# dangerous one: a stranger gives us a url and our server goes and opens it. what if its http://localhost or
+# something inside our network? then they use us to look around in there. thats called ssrf.
+
 import datetime
 import http.client
 import socket
@@ -23,6 +26,8 @@ class Fetched:
     body: bytes
 
 
+# why not check the name and then just connect to the name? because dns can answer something else the second time.
+# so we check the address and then connect to that same address.
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """HTTPS to an address that was checked before. The certificate must still match the host name."""
 

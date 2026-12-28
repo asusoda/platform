@@ -9,6 +9,9 @@ client (RFC 7591). Google: Platform uses its Google OAuth app (ACCOUNTS_GOOGLE_*
 Both use PKCE. The sign-in must finish within PENDING_SECONDS.
 """
 
+# oauth in short: we send the officer to google, google asks "is that ok?", and sends them back to us with a short
+# code. then we trade that code for a token, server to server. the browser never sees the token, only the code.
+
 import base64
 import hashlib
 import hmac
@@ -146,6 +149,9 @@ def _well_known(url: str, name: str) -> dict | None:
     )
 
 
+# nothing about notion is hardcoded here. the mcp server itself says where to sign in, that server says which urls
+# it has, and then we introduce ourselves and get a client id. so the next service that speaks this standard should
+# mostly be config.
 def _discover(resource: str) -> dict:
     """The authorization server metadata for an MCP server."""
     found = _well_known(resource, "oauth-protected-resource") or {}
@@ -180,6 +186,8 @@ def _register(meta: dict) -> dict:
     return client
 
 
+# pkce: we make up a random secret, and only send its hash at the start. later we show the real one. so someone who
+# steals the code on the way still cant use it, they only ever saw the hash.
 def _challenge(verifier: str) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
@@ -192,6 +200,8 @@ def start(db, org_id: int, key: str, actor: str | None) -> str:
     if blocked:
         raise OAuthError(blocked, 409)
     verifier = random.token_urlsafe(64)
+    # state comes back to us untouched. so it tells us which org this belongs to, and the random part proves that WE
+    # started it, and not someone who sent the officer a link.
     state = f"{org_id}.{key}.{random.token_urlsafe(32)}"
     params = {
         "response_type": "code",
@@ -206,6 +216,7 @@ def start(db, org_id: int, key: str, actor: str | None) -> str:
             raise OAuthError("The Google OAuth app is not set", 409)
         client = {"client_id": app.client_id, "client_secret": app.client_secret}
         authorize, token_url = GOOGLE_AUTHORIZE, GOOGLE_TOKEN
+        # without "offline" google gives us a token for an hour and nothing to renew it with.
         params |= {"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"}
     else:
         meta = _discover(service.resource)
@@ -261,9 +272,12 @@ def finish(db, state: str, code: str) -> tuple[int, str]:
         raise OAuthError("This sign-in was not started here", 400)
     org_id, key = int(parts[0]), parts[1]
     pending = _load(db, org_id, _pending_name(key))
+    # compare_digest takes the same time no matter where the strings differ. a normal == stops at the first wrong
+    # letter, and with enough tries you can measure that.
     if pending is None or not hmac.compare_digest(str(pending.get("state", "")), state):
         raise OAuthError("This sign-in was not started here, or it was already used", 400)
     secrets.delete_secret(db, org_id, _pending_name(key))
+    # (and the pending row is gone already at this point, even if we fail here. so a code can never be tried twice.)
     if time.time() - float(pending.get("created") or 0) > PENDING_SECONDS:
         raise OAuthError("This sign-in took too long. Start it again", 400)
     body = _token_request(
@@ -296,6 +310,7 @@ def access_token(db, org_id: int, key: str) -> str | None:
     if not saved or not saved.get("access_token"):
         return None
     expires_at = saved.get("expires_at")
+    # renew a minute early. a token that has 2 seconds left is dead by the time the request gets there.
     if expires_at is None or float(expires_at) - time.time() > REFRESH_MARGIN_SECONDS:
         return str(saved["access_token"])
     if not saved.get("refresh_token"):
@@ -307,6 +322,8 @@ def access_token(db, org_id: int, key: str) -> str | None:
         return None
     saved |= {
         "access_token": body["access_token"],
+        # some services give you a new refresh token every time, some dont. so take the new one if there is one, or
+        # we lock ourselves out.
         "refresh_token": body.get("refresh_token") or saved["refresh_token"],
         "expires_at": _expires(body),
     }

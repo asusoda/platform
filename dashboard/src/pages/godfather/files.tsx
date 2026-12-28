@@ -49,6 +49,8 @@ function notRunning(error: unknown) {
   return error instanceof ApiError && error.status === 409 && error.message.includes('not running');
 }
 
+// a bit of a trick. we cant use a normal link, because the request needs our token in a header. so fetch it
+// ourselves, make a link to the thing in memory, click it, and throw it away.
 // Saves a blob as a file through a temporary link.
 function save(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -145,6 +147,8 @@ function NameForm({
 
 function Editor({ prefix, pod, path, onBack }: { prefix: string; pod: Pod; path: string; onBack: () => void }) {
   const base = podPath(prefix, pod.id);
+  // null = you didnt touch it, so show what is on the pod. thats not the same as '', that means you deleted
+  // everything.
   const [draft, setDraft] = useState<string | null>(null);
   const file = useQuery({
     queryKey: ['godfather', prefix, 'file', pod.id, path],

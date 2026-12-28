@@ -254,6 +254,8 @@ def delete_feed(db, org_id: int, key: str) -> None:
     secrets.delete_secret(db, org_id, _secret_name(key))
 
 
+# the whole thing: read the source -> which items did we never see -> post them. "seen" is just a table with one row
+# per item.
 def run(db, feed: Feed, post_existing: bool = False) -> dict:
     """Read the feed's source and post new items. Commits.
 
@@ -268,6 +270,7 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
         items = _read(feed)
     except SourceError as e:
         return _fail(db, feed, str(e), started)
+    # only ask for the keys we have right now, not for everything we ever posted.
     seen = {
         k
         for (k,) in db.query(FeedPost.item_key).filter(
@@ -282,6 +285,8 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
     for item in new:
         if not seeding and posted >= MAX_POSTS_PER_RUN:
             break
+        # write first, then post. the other way around: post, crash, and next time we dont know that we already
+        # posted it.
         # The row is written before the post. A run that runs at the same time gets the unique key error and skips it.
         row = FeedPost(feed_id=feed.id, item_key=item.key, title=item.title[:300], posted=not seeding)
         db.add(row)

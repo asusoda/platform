@@ -33,6 +33,8 @@ export function useSidebarCollapsed(): [boolean, () => void] {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // shortcuts are annoying when they fire at the wrong time. so not while you type, not while a dialog is open,
+      // and not ten times because you hold the key.
       if (e.defaultPrevented || e.repeat || e.altKey || e.shiftKey) return;
       const mod = e.ctrlKey || e.metaKey;
       const bracket = e.key === '[' && !mod && !typing(e.target);

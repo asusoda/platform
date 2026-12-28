@@ -24,6 +24,9 @@ class Result:
     ok: bool | None = None
 
 
+# why follow redirects by hand? because the first address can be fine and then send us to something inside our own
+# network. so every hop is checked again. and all hops share one timeout, otherwise 5 slow redirects would take 5
+# times as long.
 def fetch(url: str, timeout: float) -> Result:
     """GET url and follow redirects one at a time, so that net.check_public checks each hop. The body is not read.
 

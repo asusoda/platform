@@ -7,6 +7,8 @@ from modules.knowledge.content.types import QueryParam, QuerySource
 from modules.knowledge.submodules.asu.params import topic
 
 # Words that ask for recent stories rather than name a topic.
+# "latest asu news" has no topic in it. if we search the site for "latest", we get stories with the word latest in
+# them. so no real word left -> just open the front page.
 _NOT_A_TOPIC = {"latest", "recent", "new", "newest", "today", "news", "asu", "stories", "top"}
 
 

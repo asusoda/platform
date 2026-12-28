@@ -15,6 +15,12 @@ Each job belongs to a module: the part of its name before the first dot, or the 
 A periodic job of a module that no org has on does not run (set_module_gate). always=True runs it anyway.
 """
 
+# a job is a function that runs later, somewhere else. defer("knowledge.crawl", org_id=3) writes one row in
+# postgres, and the worker sees it.
+#
+# why a queue in postgres and not celery + redis? one less thing to run. and the row is in the same database, so we
+# can just ask it with sql what is running right now.
+
 import contextvars
 import os
 import threading
@@ -91,6 +97,7 @@ def _periodic_enabled() -> bool:
     return os.environ.get("JOBS_PERIODIC", "true").strip().lower() != "false"
 
 
+# cron = it runs by itself on a schedule. no cron = it runs when someone calls defer().
 def job(
     name: str,
     *,
@@ -124,6 +131,8 @@ def job(
         if cron:
 
             def periodic(timestamp: int) -> None:
+                # no org uses the module -> dont bother. no point in checking feeds every few minutes if nobody
+                # turned feeds on.
                 if gate_open(entry):
                     _execute(entry, {})
 
@@ -160,6 +169,8 @@ def _audit_args(kwargs: dict) -> dict:
     }
 
 
+# every job goes through here, so timing, logging, the audit row and the failure alert are written once and not in
+# each job. it raises again at the end because the queue has to know it failed, thats how retries work.
 def _execute(entry: Job, kwargs: dict) -> None:
     """Run a job, log it, and record it in the audit log. Re-raises so the queue can retry."""
     started = time.monotonic()
@@ -188,6 +199,8 @@ def _execute(entry: Job, kwargs: dict) -> None:
             )
 
 
+# careful with loops here: a failed job sends an event, sending an event is also a job, and if THAT fails... so
+# events.* jobs dont report themselves.
 def _send_failure(entry: Job, kwargs: dict, error: Exception) -> None:
     """Send the job.failed event when the job ran for one org. An events.* job sends none, so it cannot loop."""
     from core import events
@@ -203,12 +216,16 @@ def _send_failure(entry: Job, kwargs: dict, error: Exception) -> None:
         events.emit(org, "job.failed", message)
 
 
+# double clicks. someone presses "crawl now" five times -> same name, same org -> same lock -> only the first one
+# gets in, the others hear "already queued".
 def _queueing_lock(entry: Job, kwargs: dict) -> str | None:
     if entry.once is None:
         return None
     return entry.name + ":" + ":".join(f"{name}={kwargs.get(name)}" for name in entry.once)
 
 
+# different from the one above. that one stops duplicates in the queue, this one says one heavy job per org at a
+# TIME. so one org with 20 crawls waits for itself, and not everyone else for it.
 def org_lock(org_id: object) -> str:
     """The lock of a heavy job: one heavy job of an org runs at a time."""
     return f"org:{org_id if org_id is not None else 'shared'}"

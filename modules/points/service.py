@@ -1,5 +1,8 @@
 """Points logic shared by the REST API, tools and jobs. No Flask here."""
 
+# there is no "total" column anywhere. every award is its own row, and the total is the sum. so you can always see
+# where the points came from, and deleting one wrong entry fixes the total by itself.
+
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -31,6 +34,7 @@ def total_points(db, user_id, organization_id):
     return db.query(func.sum(Points.points)).filter_by(user_id=user_id, organization_id=organization_id).scalar()
 
 
+# one query for everybody and not one for each member.
 def totals_by_user(db, organization_id) -> dict[int, float]:
     """The sum of each user's points in the org, by user id. Users with no entries are not in it. One query."""
     rows = (
@@ -187,6 +191,8 @@ def member_history(db, organization_id, key: str) -> dict:
     }
 
 
+# all or nothing. if 1 of 30 names is wrong and we give points to the other 29, you fix the name, run it again, and
+# now 29 people have double points.
 def award(db, organization_id, members: list[str], points: float, event: str | None, awarded_by: str) -> list[dict]:
     """Give each member the same points in one commit. If one key is not a member, nothing changes."""
     found: dict[str, User] = {}
@@ -209,6 +215,7 @@ def award(db, organization_id, members: list[str], points: float, event: str | N
     return [point_json(row) for row in rows]
 
 
+# preview and delete both use this, so what you see in the preview is exactly what gets deleted.
 def _matching(db, organization_id, ids: list[int] | None, event: str | None) -> list[Points]:
     if not ids and event is None:
         raise PointsError("Send ids or event")

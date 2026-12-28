@@ -38,11 +38,13 @@ def fetch(config: dict, get: Fetch, now: datetime.datetime) -> list[Item]:
             found.extend(READERS[source](get, now))
         except (SourceError, ValueError, TypeError, KeyError) as e:
             failures.append(f"{source}: {e}")
+    # one site down is normal, use the other two. only when all of them are down its really an error.
     if failures and len(failures) == len(config["sources"]):
         raise SourceError("; ".join(failures))
     start = now + datetime.timedelta(days=config["min_days_ahead"])
     end = now + datetime.timedelta(days=config["max_days_ahead"])
     unique: dict[str, dict] = {}
+    # the same hackathon can be on two sites. so the name is the key and the first one wins.
     for event in sorted(found, key=lambda e: e["start"]):
         key = name_key(event["name"])
         if key and key not in unique and start <= event["start"] <= end:

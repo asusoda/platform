@@ -37,6 +37,7 @@ export function OverviewPage() {
     );
   }
   const s = data.sections;
+  // only the newest run of each repo. the question here is just "is it green right now?".
   const runs = (ci.data?.repos ?? []).flatMap((r) => r.runs.slice(0, 1).map((run) => ({ repo: r.repo, ...run })));
   // A module missing from the list is always on.
   const on = (name: string) => data.modules.find((m) => m.name === name)?.enabled ?? true;

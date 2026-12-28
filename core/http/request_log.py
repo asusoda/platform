@@ -26,6 +26,8 @@ def bearer_token() -> str | None:
     return None
 
 
+# we accept a few kinds of credentials: a machine token (plat_), our own jwt, a clerk one, a session cookie. here we
+# only say which KIND it was, for the log. this is not the access check, so an expired token is fine too.
 def credential(token_manager) -> tuple[str, str | None]:
     """Classify the request's credential and return (kind, discord_id)."""
     token = bearer_token()
@@ -71,6 +73,8 @@ def register_request_logging(app: Flask, token_manager) -> None:
     @app.before_request
     def _start_timer():
         g.request_started = time.perf_counter()
+        # contextvars = globals, but one per request. set it here, and an error ten functions deeper knows its org
+        # without anyone passing it along.
         # The error log tags errors of this request with its org and route
         error_log.current_org.set(org_from_request() if request.path.startswith("/api/") else None)
         error_log.current_route.set(request.url_rule.rule if request.url_rule else request.path)

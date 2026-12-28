@@ -7,6 +7,9 @@ crawls cannot take every slot from the light jobs. SIGTERM and SIGINT stop both 
 running jobs end.
 """
 
+# the api should answer fast. crawling 500 pages is not fast. so the api only writes "please do this" in a table,
+# and this process picks it up and does it.
+
 import asyncio
 import signal
 import sys
@@ -23,6 +26,8 @@ logger = get_logger(__name__)
 async def run(concurrency: dict[str, int]) -> None:
     app = jobs.procrastinate_app()
     async with app.open_async():
+        # two loops, not one. why? if one org starts a few long crawls, they would take every slot, and a simple
+        # "send this alert" waits an hour. with its own lane for heavy jobs the light ones always get through.
         workers = [
             asyncio.create_task(
                 app.run_worker_async(queues=[queue], concurrency=slots, name=queue, install_signal_handlers=False),

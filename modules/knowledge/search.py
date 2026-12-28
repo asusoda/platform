@@ -5,6 +5,10 @@ fusion over the caller's organization, public sources, and the sources of the su
 subscribes to. Both legs run in SQL.
 """
 
+# two ways to search, and both are bad at something. text search finds "CSE 340" exactly but doesnt know that "dorm"
+# and "residence hall" are the same thing. vector search knows that, but is fuzzy on codes and names. so run both
+# and mix the two lists.
+
 from typing import Any
 
 from sqlalchemy import text
@@ -24,12 +28,15 @@ MAX_WINDOW = 5
 CANDIDATES = 50
 TEXT_CONFIG = "english"
 # What an org reads: its own chunks, public chunks, and the chunks of the submodules it subscribes to
+# who may see what is decided in here, once, and both searches use it. so nobody can forget it in one of them.
 VISIBLE_SQL = (
     "(c.organization_id = :org OR c.public OR c.submodule_id IN"
     " (SELECT submodule_id FROM submodule_subscriptions WHERE organization_id = :org))"
 )
 
 
+# "<=>" is the cosine distance from pgvector, 0 means same direction. and why the model check? because numbers from
+# two different models live in two different worlds, comparing them gives you a number but it means nothing.
 def _dense_sql(db, org_id: int, category: str | None, vector: list[float], model: str, limit: float) -> list[str]:
     params: dict[str, Any] = {
         "org": org_id,
@@ -47,11 +54,15 @@ def _dense_sql(db, org_id: int, category: str | None, vector: list[float], model
         " SELECT c.id, c.embedding <=> CAST(:vec AS vector) AS distance"
         " FROM knowledge_chunks c JOIN knowledge_versions v ON v.id = c.version_id"
         f" WHERE {where} ORDER BY distance LIMIT :n"
+        # the nearest one can still be far away. so cut off whats too far, otherwise every question gets an
+        # "answer".
         ") nearest WHERE distance <= :max"
     )
     return [row[0] for row in db.execute(text(sql), params)]
 
 
+# to_tsvector breaks the text into word stems (running -> run), websearch_to_tsquery reads the question the way
+# google would, with quotes and minus.
 def _lexical_sql(db, org_id: int, category: str | None, query_text: str) -> list[str]:
     params: dict[str, Any] = {"org": org_id, "q": query_text, "n": CANDIDATES}
     where = VISIBLE_SQL
@@ -67,6 +78,9 @@ def _lexical_sql(db, org_id: int, category: str | None, query_text: str) -> list
     return [row[0] for row in db.execute(text(sql), params)]
 
 
+# how do you mix two lists when one has distances and the other has text scores? you cant compare the numbers. so
+# forget the numbers and only look at the place: first place gives 1/61, second 1/62 and so on. whoever is high up
+# in both lists wins.
 def rrf(lists: list[list[str]], k: float = 60.0) -> list[tuple[str, float]]:
     """Reciprocal rank fusion. Each ranked list contributes 1 / (k + rank)."""
     scores: dict[str, float] = {}
@@ -116,6 +130,7 @@ def search(
             vector, model = _vector(embedder.embed_query(query_text), "query embedding"), embedder.model
             db.commit()  # keeps the count of the embedded query
         except (EmbeddingError, KnowledgeError, limits.LimitError):
+            # no embedding, no problem. half a search is better than an error.
             logger.warning("query embedding failed or is over the org's limit, searching on text only")
 
     # Mode text drops the vector leg. Mode vector drops the text leg when a vector is at hand.
@@ -138,6 +153,7 @@ def search(
         .all()
     }
 
+    # the summary already told the story, the detail under it would only take a spot from something new.
     # A row whose summary already ranked higher adds nothing.
     seen: set[tuple[str, int]] = set()
     ordered = []
@@ -155,6 +171,8 @@ def search(
     return {"results": _widen(db, ordered, window), "dense": vector is not None}
 
 
+# a chunk alone is often cut in the middle of a thought. so hand over the neighbors before and after it too. and if
+# two hits are neighbors, their windows overlap, so the second one is skipped.
 def _widen(db, ordered: list, window: int) -> list[dict]:
     """Each hit as evidence; page text hits carry `window` neighbors on each side, without repeats."""
     covered: dict[str, list[tuple[int, int]]] = {}

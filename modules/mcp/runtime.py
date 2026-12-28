@@ -92,6 +92,9 @@ GUIDE_SPEC = ToolSpec(
 )
 
 
+# why a gateway and not just all tools in the list? an agent reads the whole list before it does anything, and a
+# long list eats its context and makes it pick worse. so the list has the basics, and for the rest it asks: which
+# modules are there -> how does this one work -> what tools does it have -> call one.
 def _gateway(name: str, description: str, properties: dict, required: list[str]) -> ToolSpec:
     """A gateway tool. It needs no scope of its own: the tools it lists or runs check theirs."""
     schema = {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
@@ -197,6 +200,8 @@ def _remote(db, org: Organization, caller: MachineCaller) -> list[ToolSpec]:
     ]
 
 
+# everything goes through here, mcp and /api/tools, single and batch. so there is one place where the checks are and
+# one place that writes the audit log.
 def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source: str) -> Any:
     """Run one tool. Raises ToolError. Every call, refused or not, is written to the audit log."""
     started = time.monotonic()
@@ -204,6 +209,8 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
     pending = False
     try:
         org = _org(db, caller)
+        # these three only pass things on, so they dont count against the calls per minute themselves. every call
+        # inside a batch comes back through here and counts then.
         if name == BATCH:
             return _batch(db, caller, arguments, source)
         if name in GATEWAYS:
@@ -235,6 +242,8 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
             unknown = sorted(set(args) - set(spec.input_schema.get("properties") or {}))
             if unknown:
                 raise ToolError(f"Invalid arguments: unknown {', '.join(unknown)}", 400)
+        # "is True" on purpose. an agent that sends "yes" or 1 didnt really confirm. and pop, because the tool
+        # itself doesnt know about confirm.
         confirmed = args.pop("confirm", False) is True
         if spec.confirm and not confirmed:
             pending = True
@@ -263,6 +272,7 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
         status = 500
         db.rollback()
         logger.exception("tool failed name=%s", name)
+        # the agent only sees "Tool failed". whatever really broke is in our log and not in some chat.
         raise ToolError("Tool failed", 500) from None
     finally:
         audit.record(
@@ -276,6 +286,8 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
         )
 
 
+# one bad call doesnt take down the others, you get a result for each. and because it uses call() again, a batch
+# cant do anything that a single call couldnt.
 def _batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> dict:
     """Run each call of a batch with call() and collect the results. A failed call stops the rest only with stop_on_error."""
     args = dict(arguments or {})

@@ -23,6 +23,8 @@ def error(message: str, status: int, key: str = "error"):
     return jsonify({key: message}), status
 
 
+# the user gets an id, the log gets the traceback with the same id. so they can say "error a1b2c3" and i can find
+# it, and we dont show our insides to the whole internet.
 def internal_error(where: str, key: str = "error", **fields: str):
     """A 500 with an error id and fields, and no exception text. Call it in an except block: it logs the traceback."""
     error_id = uuid.uuid4().hex[:12]

@@ -10,6 +10,13 @@ with NOTIFY on CHANNEL. start_listener() runs a thread that LISTENs and drops th
 in the worker, the MCP server or another API process shows at the next read.
 """
 
+# why our own cache and not redis? because this is one small server and its one more thing to run and break. a dict
+# in memory is enough, and way faster too.
+#
+# the catch: every process has its own dict. the worker changes some points, and the api still shows the old ones.
+# so after a write we shout "drop everything for soda" through postgres (NOTIFY), and all the others are listening
+# (LISTEN). we have postgres anyway, so its a free message bus.
+
 import json
 import threading
 import time
@@ -56,6 +63,9 @@ class TTLCache:
             while len(self._entries) > self.max_entries:
                 self._entries.popitem(last=False)
 
+    # the stampede problem: a popular entry expires, 50 requests come at the same moment, all 50 miss, all 50 run
+    # the same slow query. so each key has its own lock. the first one computes, the other 49 wait and read the
+    # result.
     def get_or_compute(self, key: tuple[Hashable, ...], ttl: float, compute: Callable[[], T]) -> T:
         """The live value for key, else compute() stored for ttl seconds. One compute runs per key at a time."""
         found, value = self.get(key)
@@ -67,6 +77,8 @@ class TTLCache:
             found, value = self.get(key)
             if found:
                 return value
+            # we looked again after getting the lock (line above), because while we waited someone else probably
+            # filled it.
             value = compute()
             self.set(key, value, ttl)
         with self._lock:
@@ -74,6 +86,8 @@ class TTLCache:
                 del self._key_locks[key]
         return value
 
+    # keys are tuples, so dropping is by prefix. ("org",) drops everyone, ("org", "soda") only soda. nice and
+    # simple.
     def invalidate(self, *prefix: Hashable) -> int:
         """Drop every entry whose key starts with prefix. No prefix drops every entry. Returns the count."""
         size = len(prefix)
@@ -135,6 +149,8 @@ def _listen_once() -> None:
     from core.db import db_connect
 
     raw = db_connect.engine.raw_connection()
+    # take this connection out of the pool for good. it will sit here listening forever, and the pool shouldnt wait
+    # to get it back.
     raw.detach()
     conn: Any = raw.dbapi_connection
     try:

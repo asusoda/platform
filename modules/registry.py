@@ -70,6 +70,8 @@ MOUNTS = [
 ]
 
 
+# so "is this module on for this org" is checked before the route even runs, and a new route in a gated blueprint
+# gets it for free.
 def _gate(mount: Mount):
     def check_module_enabled():
         org_prefix = (request.view_args or {}).get("org_prefix")

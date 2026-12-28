@@ -117,6 +117,8 @@ class Chromium:
             with _chromium() as browser:
                 context = _context(browser, storage_state=state)
                 loaded = _load(context, url)
+                # there are two sessions here: one with ASU and one with sun devil central. if the second one is gone, the
+                # first one can still be good. so before we bother a human, try to get in again with that.
                 if not sso.is_login_url(loaded.url):
                     return loaded
                 page = context.new_page()

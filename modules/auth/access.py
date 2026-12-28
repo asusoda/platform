@@ -36,6 +36,8 @@ class Principal:
         self.discord_id = discord_id
 
 
+# why report mode? if you turn on a new check for everybody and its wrong, you lock out all officers at once. so
+# first only write down who WOULD be refused, look at the log, and turn it on when nothing surprising shows up.
 def enforcing() -> bool:
     return bool(getattr(config, "ACCESS_ENFORCE", False))
 
@@ -106,6 +108,8 @@ def officer_guilds(directory, discord_id) -> list:
     return directory.officer_guilds(discord_id, org_roles)
 
 
+# None and an empty set are not the same here. empty = discord says you are no officer anywhere. None = we couldnt
+# ask discord. so nobody gets told "you are not an officer" just because discord is down.
 def officer_guild_ids(discord_id: str) -> frozenset[str] | None:
     """Guild ids where the user holds the officer role, or None if Discord cannot tell.
 

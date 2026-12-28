@@ -89,6 +89,8 @@ def default_branch(token: str, repo: str) -> str:
     return str(_get(token, f"/repos/{repo}").get("default_branch") or "main")
 
 
+# "is it safe to merge?" sounds like yes or no, but the useful answer is WHY not. so we return the reason, and None
+# means go ahead.
 def unmet_checks(token: str, repo: str, number: int) -> str | None:
     """Why the pull request is not ready to merge, or None when it is open and every check passed."""
     pull = _get(token, f"/repos/{repo}/pulls/{number}")
@@ -100,6 +102,8 @@ def unmet_checks(token: str, repo: str, number: int) -> str | None:
     runs = _get(token, f"/repos/{repo}/commits/{sha}/check-runs", {"per_page": 100}).get("check_runs") or []
     status = _get(token, f"/repos/{repo}/commits/{sha}/status")
     statuses = status.get("statuses") or []
+    # zero checks is not the same as all checks passed! easy to get wrong, because "nothing failed" is true for
+    # both.
     if not runs and not statuses:
         return "no checks ran on it"
     pending = [r.get("name") for r in runs if r.get("status") != "completed"]

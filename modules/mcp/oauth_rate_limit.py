@@ -1,5 +1,8 @@
 """The limit of requests of each client IP on the OAuth routes of the MCP server, as ASGI middleware."""
 
+# why here and not in core/limits like everything else? those count per org. here nobody has signed in yet, so all
+# we know is an ip.
+
 import json
 import threading
 import time
@@ -37,6 +40,8 @@ class RateLimit:
         rest = path[len(self.prefix) :]
         return next((r for r in RATE_LIMITS if rest == r or rest.startswith(r + "/")), None)
 
+    # time is cut into windows. now // 60 gives the same number for a whole minute, so "same number" = "same
+    # window". no timers, no reset job, an old number just doesnt match anymore.
     def allow(self, rule: str, ip: str, now: float | None = None) -> int:
         """0 when the request may go on, else the seconds until the window ends."""
         count, seconds = RATE_LIMITS[rule]
@@ -44,6 +49,7 @@ class RateLimit:
         window = int(moment // seconds)
         with self.lock:
             table = self.counts.setdefault(rule, {})
+            # somebody with a lot of ips could make this table grow forever. so it has a max.
             if ip not in table and len(table) >= self.MAX_KEYS:
                 # Prune at most once a second; while the table stays full, a new IP waits for the next window
                 if moment - self.pruned.get(rule, 0.0) >= 1:

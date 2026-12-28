@@ -6,6 +6,7 @@ from modules.knowledge.content.params import choices, code, text, url
 from modules.knowledge.content.types import QueryParam, QuerySource
 from modules.knowledge.submodules.asu.params import topic
 
+# the numbers are what the dropdown on their page sends. so "fourth-year" for us is 61 for them.
 # Option values of the exposed filters on onsa.asu.edu/scholarships.
 _CITIZENSHIP = {
     "us citizen": "75",

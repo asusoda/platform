@@ -6,6 +6,9 @@ logged in deliveries (modules/alerts/delivery.py): each sent post, and the first
 sends leetcode.post_failed.
 """
 
+# no "did i post today?" variable anywhere. the job runs every few minutes, and the db row for (today, this org) is
+# the answer. restart, two workers, doesnt matter, the row is there or its not.
+
 import asyncio
 import datetime
 from collections.abc import Callable
@@ -156,6 +159,8 @@ def post_daily(
     return results
 
 
+# put the row in first -> then post. if two workers do it at the same moment, only one insert works, and the other
+# one gets the IntegrityError and leaves.
 def _post(db, target: Target, today: datetime.date, question: dict, send, react) -> dict:
     db.add(
         LeetCodeDaily(
@@ -199,6 +204,8 @@ def _org_id(target: Target) -> int | None:
     return int(target.scope.removeprefix("org:")) if target.scope.startswith("org:") else None
 
 
+# it tries again every 5 minutes. if every try wrote a message, thats 12 an hour for the same problem. so only the
+# first one of the day.
 def _log_failure(db, target: Target, today: datetime.date, title: str, error: str) -> None:
     """Log the first failed post of the day for an org and send leetcode.post_failed. Later retries log nothing."""
     org_id = _org_id(target)
@@ -229,6 +236,7 @@ def _log_failure(db, target: Target, today: datetime.date, title: str, error: st
     events.emit(org_id, "leetcode.post_failed", message)
 
 
+# leetcode gives a timestamp, and "today" depends on where you are. so turn it into our timezone first.
 def _solved_on(submissions: list[dict], slugs: set[str], day: datetime.date, zone: ZoneInfo) -> str | None:
     for sub in submissions:
         if sub.get("titleSlug") not in slugs:

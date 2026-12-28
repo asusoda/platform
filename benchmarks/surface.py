@@ -9,6 +9,10 @@ read with ast from the source of the view and of the tool). This is a static mat
 reaches the same code through a helper with another name.
 """
 
+# the question here: out of everything an officer can change by clicking in the dashboard, how much can an agent do
+# too? nobody wants to count that by hand, so we read the code itself. if a route and a tool call the same service
+# function, they do the same thing.
+
 import ast
 import inspect
 import json
@@ -54,6 +58,8 @@ def called(func, known: set[str]) -> set[str]:
     return out
 
 
+# decorators wrap the view like an onion. inspect would show us the wrapper, not the view, so keep peeling until
+# there is nothing left to peel.
 def view_function(endpoint):
     """The undecorated view: officer_route and friends keep the original as the closure's `view` cell."""
     fn = main.app.view_functions[endpoint]

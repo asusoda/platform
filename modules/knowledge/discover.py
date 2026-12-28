@@ -4,6 +4,9 @@ A page has the key read/<host>/<hash of the URL>. It takes the category of the o
 or asu or web. No Flask here.
 """
 
+# an agent found a good page while answering someone. it would be a waste to forget it. so save it, and next time
+# its already in our own search.
+
 import hashlib
 import os
 from collections import Counter
@@ -25,6 +28,7 @@ def _every_hours() -> int:
     return value if 1 <= value <= 24 * 30 else 168
 
 
+# HTTPS://Asu.edu/x#top and https://asu.edu/x are the same page. without this we would save it twice.
 def normalize(url: object) -> tuple[str, str]:
     """The URL with no fragment and a lowercase host, and that host. Raises KnowledgeError for any other URL."""
     if not isinstance(url, str) or not url.strip() or len(url) > 2000:
@@ -39,6 +43,7 @@ def normalize(url: object) -> tuple[str, str]:
     return urlunsplit((parts.scheme, netloc, parts.path or "/", parts.query, "")), host
 
 
+# the agent doesnt tell us the category, so look what we already have from the same website and use that.
 def _category(db, org_id: int, host: str) -> str:
     """The most common category of the org's sources on host, or asu or web."""
     found = Counter(

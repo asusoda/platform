@@ -41,6 +41,8 @@ function blocks(file: string, source: string): Block[] {
   return found;
 }
 
+// a broken diagram doesnt break the build, the page just shows the raw text instead and nobody notices. so check them
+// all here.
 const all: Block[] = [];
 for (const file of files) all.push(...blocks(file, await readFile(path.join(root, file), 'utf8')));
 

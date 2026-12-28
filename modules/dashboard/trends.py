@@ -24,6 +24,8 @@ def _series(
     key: str, title: str, unit: str, dates: list[str], rows: Iterable[tuple[datetime.datetime | None, float, bool]]
 ) -> dict:
     """Sums values per day. A row is (time, value, failed); failed rows also count in the day's failed total."""
+    # start with a zero for every day. otherwise a day where nothing happened is missing, and the chart draws a line
+    # right over the gap.
     values = dict.fromkeys(dates, 0.0)
     failed = dict.fromkeys(dates, 0.0)
     for when, value, bad in rows:

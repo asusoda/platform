@@ -138,6 +138,8 @@ def jobs_run(name, args):
     click.echo(f"{name} finished")
 
 
+# run this before a deploy. it doesnt stop at the first problem, it goes through everything and shows the whole
+# list, so you dont fix one thing, deploy, and find the next one.
 @config_cli.command("check")
 def config_check():
     """Check settings, the database and migrations. Exits non-zero on a failure."""

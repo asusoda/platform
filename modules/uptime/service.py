@@ -6,6 +6,10 @@ saves a notification and sends monitor.down or monitor.up to the org's alert des
 sends nothing. probe.fetch reads only public addresses. No Flask here.
 """
 
+# the idea is small: every minute, look which monitors are due -> knock on the address -> write down if it was up.
+# what makes it useful is WHEN we tell you: only when it changes. nobody wants a message every minute that the site
+# is still down.
+
 import datetime
 import json
 import os
@@ -143,6 +147,7 @@ def _check_dict(check: UptimeCheck) -> dict:
     }
 
 
+# no counters that we keep up to date somewhere. just count the rows: 1438 up of 1440 checks -> 99.86%.
 def _uptime(db, ids: list[int], since: datetime.datetime) -> dict[int, float]:
     """The percent of checks that were up since a time, for each monitor that has checks in that time."""
     if not ids:
@@ -160,6 +165,7 @@ def _uptime(db, ids: list[int], since: datetime.datetime) -> dict[int, float]:
     return {int(monitor_id): round(100 * int(up or 0) / int(total), 2) for monitor_id, total, up in rows if total}
 
 
+# we need the newest N, but in the order they happened. so sort newest first, take N, and flip it.
 def _recent(db, monitor_id: int, limit: int) -> list[UptimeCheck]:
     """The last checks of a monitor, oldest first."""
     rows = (
@@ -230,6 +236,8 @@ def create_monitor(db, org_id: int, body: dict) -> dict:
     return _describe_all(db, [monitor], RECENT)[0]
 
 
+# you deploy an app and its watched without doing anything. if the limit is full we just skip it, a deploy shouldnt
+# fail because of a monitor.
 def watch_app(db, org_id: int, name: str) -> None:
     """Add a monitor of a new Hosting app when the org has uptime on and no monitor checks the app. Commits."""
     org = db.get(Organization, org_id)
@@ -262,6 +270,7 @@ def update_monitor(db, org_id: int, monitor_id: int, body: dict) -> dict:
     fields = _fields(db, org_id, body, monitor)
     if _name_taken(db, org_id, fields["name"], monitor_id):
         raise UptimeError("A monitor with this name exists", 409)
+    # if you change the address, the old "down since 3 days" means nothing for the new one. so start fresh.
     reset = (
         fields["target_kind"] != monitor.target_kind
         or fields["target"] != monitor.target
@@ -378,6 +387,8 @@ def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = Non
     jobs = []
     for monitor in monitors:
         jobs.append((_target(db, monitor), monitor.timeout_seconds))
+    # the checks are only waiting for other servers, so do 8 at a time. one dead site that takes 30 seconds shouldnt
+    # hold up the rest. the db session is not made for threads, so everything with db happens before or after this.
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         results = list(pool.map(_run, jobs))
     changed = []
@@ -400,6 +411,7 @@ def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = Non
         db.add(row)
         state = "up" if up else "down"
         if state != monitor.state:
+            # a brand new monitor thats up is not news. a brand new monitor thats down is.
             if monitor.state is not None or state == "down":
                 changed.append((monitor, row))
             monitor.state = state
@@ -407,6 +419,7 @@ def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = Non
         monitor.last_checked_at = now
         out.append({"id": monitor.id, "name": monitor.name, **_check_dict(row)})
     db.commit()
+    # tell people after the commit, so we never announce something that then isnt saved.
     for monitor, row in changed:
         _announce(monitor, row)
     return out

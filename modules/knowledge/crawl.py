@@ -5,6 +5,10 @@ the fetch when the page hash is unchanged, and refused when the extracted text s
 of the last indexed version, so a broken page cannot wipe a good index. No Flask here.
 """
 
+# fetch the page -> did it change? -> pull the text out -> cut it into chunks -> embed -> save. boring when it
+# works. the interesting part is what to do when the page is broken today, because yesterdays good text is still
+# better than todays error page.
+
 import datetime
 import hashlib
 import os
@@ -135,6 +139,8 @@ def _record(db, source: KnowledgeSource, started: runs.Timer, **outcome: Any) ->
 def crawl(db, source: KnowledgeSource, embedder: Embedder | None, *, force: bool = False, pacer: Any = None) -> dict:
     """Fetch, extract, chunk, embed and index one crawled source. Commits; records any error on the source."""
     started = runs.Timer()
+    # save this BEFORE trying. if the crawl kills the whole process, the source still counts as tried, so we dont
+    # run into the same wall every ten minutes.
     source.last_attempt_at = utcnow()
     db.commit()
     try:
@@ -163,6 +169,7 @@ def _crawl(db, source: KnowledgeSource, embedder: Embedder | None, *, force: boo
         page = fetch.fetch(url)
     content_hash = hashlib.sha256(page.body).hexdigest()
     previous = db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first()
+    # most pages dont change most days, so this is where most runs end.
     if previous is not None and previous.content_hash == content_hash and not force:
         return {"key": source.key, "changed": False, "chunks": int(previous.chunk_count or 0)}
 
@@ -196,6 +203,8 @@ def index_text(
         raise KnowledgeError("No text was extracted; the index is kept")
     if len(pieces) > MAX_CHUNKS:
         raise KnowledgeError(f"The text makes {len(pieces)} passages, more than {MAX_CHUNKS}; the index is kept")
+    # the page had 10000 characters last time and now its 300? probably not an edit, probably a login wall or an
+    # error page that says 200 ok. so below half of the last time we keep what we have and tell someone.
     floor = previous.text_chars if previous is not None else None
     if not force and floor is not None and floor >= QUALITY_FLOOR_MIN_CHARS:
         if len(text) < int(floor * QUALITY_FLOOR_RATIO):
@@ -203,6 +212,8 @@ def index_text(
                 f"Extracted {len(text)} characters against {floor} last time; the index is kept. Run with force to accept"
             )
 
+    # why the title in every chunk? a chunk like "open from 8 to 5" means nothing alone. "hayden library hours: open
+    # from 8 to 5" does.
     # Each chunk carries the page title
     rows: list[dict] = [
         {"ordinal": i, "level": 0, "parent_ordinal": None, "content": f"{label}\n{piece}", "embedding": None}
@@ -220,6 +231,8 @@ def index_text(
 Owner = int | None | Literal["all"]
 
 
+# who is next? the never tried ones first, then the oldest. but take one from each org in turn, otherwise the org
+# with 500 sources makes everybody else wait.
 def due(
     db,
     now: datetime.datetime | None = None,
@@ -264,6 +277,7 @@ def due(
             by_org.setdefault(cast(tuple[str, int], owner), []).append(s)
     batch: list[KnowledgeSource] = []
     queues = list(by_org.values())
+    # like dealing cards: one for you, one for you, one for you, next round
     while queues and len(batch) < limit:
         for queue in queues:
             if len(batch) < limit:

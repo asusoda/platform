@@ -8,6 +8,9 @@ not share its code: it reads every column of every row on both sides, turns each
 and exits 1 when any table differs.
 """
 
+# the copy script already checks itself, so why this? because a script that has a bug can have the same bug in its
+# own check. this one shares no code with it and looks at every single value.
+
 import datetime as dt
 import decimal
 import hashlib
@@ -22,6 +25,8 @@ from sqlalchemy.exc import SAWarning
 SKIP = ("alembic_version", "knowledge_chunks_fts", "sqlite_")
 
 
+# the same value looks different in the two databases. true is 1 in sqlite and t in postgres, a date is text in one
+# and a date in the other. so write both in one common form first, and only then compare.
 def canon(column, v) -> str:
     if v is None:
         return "\\N"
@@ -51,6 +56,7 @@ def table_digest(engine, name, columns) -> tuple[int, str]:
     names = ", ".join(f'"{c.name}"' for c in columns)
     with engine.connect() as conn:
         rows = conn.exec_driver_sql(f'SELECT {names} FROM "{name}"').all()  # nosec B608 - names from the schema
+    # the two databases dont promise the same row order, so sort before hashing.
     lines = sorted("\x1f".join(canon(c, v) for c, v in zip(columns, row, strict=True)) for row in rows)
     h = hashlib.sha256()
     for line in lines:

@@ -9,6 +9,12 @@ submodules table (SharedContent), and each org that has its switch on has a Subm
 and feed presets join on the subscription rows. set_subscription() keeps them in step with the switch.
 """
 
+# some modules are big, and an org wants the points but not the store. so a module can have parts with their own
+# switch.
+#
+# shared ones are special: asu pages are the same for every asu club. so we crawl and embed them ONCE, and an org
+# just subscribes, like a library card. it doesnt get its own copy of the library.
+
 import importlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -70,6 +76,8 @@ def load(packages: list[str]) -> None:
         parts = package.split(".")
         if not isinstance(found, Submodule):
             raise SubmoduleError(f"{package} sets no SUBMODULE")
+        # the folder name and the declared name have to agree. a mismatch would be confusing much later, so complain
+        # at startup.
         if found.name != parts[-1] or found.module != parts[-3]:
             raise SubmoduleError(f"{package} declares {found.key}; the folder gives {parts[-3]}.{parts[-1]}")
         SUBMODULES[found.key] = found

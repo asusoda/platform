@@ -30,6 +30,8 @@ LOGIN_CODE_SECONDS = 60
 _login_codes: dict[str, tuple[float, str, str]] = {}
 
 
+# why not just put the tokens in the url? because urls end up in the browser history and in logs. a code that works
+# once and dies after 60 seconds can end up there, nobody can do anything with it.
 def _issue_login_code(access_token: str, refresh_token: str) -> str:
     now = time.monotonic()
     for code in [c for c, entry in _login_codes.items() if entry[0] <= now]:
@@ -45,6 +47,9 @@ def _client_url(client: str | None) -> str:
     return dashboard if client == "dashboard" and dashboard else config.CLIENT_URL
 
 
+# the whole trip: /login -> discord asks "is this ok?" -> /callback with a code from discord -> we trade that for
+# who you are -> are you an officer somewhere? -> back to the dashboard with our own one time code -> /exchange
+# gives the tokens.
 @auth_blueprint.route("/login", methods=["GET"])
 def login():
     logger.info("Redirecting to Discord OAuth login for client_id: %s and REDIRECT_URI: %s", CLIENT_ID, REDIRECT_URI)
@@ -73,6 +78,8 @@ def store_login():
     return _discord_redirect("identify")
 
 
+# the state is a random note to ourselves. we put it in your session and send it along, and when you come back they
+# have to match. so nobody can send you a link that signs you in as somebody else.
 def _discord_redirect(scope: str):
     """Redirect to Discord's consent page with a new state that /callback checks."""
     state = secrets.token_urlsafe(24)

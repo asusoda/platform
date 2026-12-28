@@ -44,6 +44,8 @@ def respond(db, view, *args, **kwargs):
         return error(e.message, e.status)
 
 
+# all the *_route helpers below do the same dance: open a session -> find the org -> check the module is on -> run
+# the view -> close the session. so a view is only the interesting part, and nobody can forget the close.
 def machine_route(blueprint: Blueprint, rule: str, scope: str, methods: list[str], *, module: str | None = None):
     """Register a route for machine tokens holding scope. The view gets (db, org, **path args).
 

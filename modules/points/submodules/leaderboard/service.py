@@ -8,6 +8,8 @@ from modules.members.models import User, UserOrganizationMembership
 from modules.points.models import Points
 
 
+# one query with switches, because there are several leaderboards that are almost the same. each one is just a
+# different mix of these flags.
 def ranked_members(
     db,
     org,
@@ -24,6 +26,7 @@ def ranked_members(
     member with no entries sorts as the database sorts NULL, not as 0.
     """
     points_value = case((Points.points > 0, Points.points), else_=0) if positive_only else Points.points
+    # the sum of no rows is NULL and not 0. coalesce makes it a 0.
     total = func.coalesce(func.sum(points_value), 0)
     query = db.query(
         User.id.label("user_id"),

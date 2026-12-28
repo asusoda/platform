@@ -34,6 +34,7 @@ export const pointsEntriesQuery = (prefix: string) =>
 // True while an import run is queued or running.
 export const importRunning = (run: PointsImport | undefined) => run?.status === 'queued' || run?.status === 'running';
 
+// the interval is a function here, so it can turn itself off: still running -> 2 seconds, done -> false.
 // One CSV import run. It asks again every IMPORT_POLL_MS until the run is done or failed.
 export const pointsImportQuery = (prefix: string, id: number | null) =>
   queryOptions({
@@ -57,6 +58,8 @@ export function refreshPoints(client: QueryClient, prefix: string) {
   for (const area of ['points', 'overview', 'store', 'member-store']) void client.invalidateQueries({ queryKey: [area, prefix] });
 }
 
+// so you click "award" and the number moves right away. the real answer comes a moment later and replaces our
+// guess.
 // Adds points to the members in the cached list at once, so a total moves before the refetch answers.
 export function addToTotals(client: QueryClient, prefix: string, keys: string[], points: number) {
   const wanted = new Set(keys.map((k) => k.toLowerCase()));
@@ -86,6 +89,7 @@ export function usePoints(prefix: string) {
 
 export type MemberDraft = { name: string; asu_id: string; academic_standing: string; major: string };
 
+// only send what you changed. if two officers edit the same member, one the major and one the name, both survive.
 // The fields of the draft that differ from the member. An empty field is null, so no member gets an empty student id.
 export function memberChanges(member: Partial<Record<keyof MemberDraft, string | null>>, draft: MemberDraft) {
   const changes: Partial<Record<keyof MemberDraft, string | null>> = {};
@@ -102,6 +106,8 @@ export type EntryGroup = { key: string; label: string; order: number | null; ent
 
 const ORDER_EVENT = /^(?:Storefront Purchase|Refund) - Order #(\d+)$/;
 
+// you buy a shirt for 50 and return it -> two rows, -50 and +50. next to each other in one group that makes sense,
+// spread over the list it looks like a mistake.
 // A member's entries grouped by event, newest group first. A store order and its refund make one group.
 export function groupEntries(entries: HistoryEntry[]): EntryGroup[] {
   const groups = new Map<string, EntryGroup>();

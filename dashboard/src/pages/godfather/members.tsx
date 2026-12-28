@@ -13,6 +13,8 @@ const PAGE = 100;
 // The most ids a pod lists; the same limit as MAX_ALLOWED_USERS in modules/godfather/pod_spec.py.
 const MAX_USERS = 500;
 
+// if you type "sam" we dont want to search "s", "sa" and "sam". so wait until the typing stops for a moment and
+// then ask once.
 function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
@@ -75,6 +77,8 @@ export function UsersEditor({
     retry: false,
     placeholderData: keepPreviousData,
   });
+  // the pod only saves ids, and nobody can read 18 digits. so for everyone we dont have a name for yet, ask for the
+  // names in one go.
   const unnamed = users.filter((user) => !picked[user]);
   const names = useQuery({
     queryKey: ['godfather', prefix, 'member-names', unnamed.join(',')],

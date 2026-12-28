@@ -11,6 +11,8 @@ const { rewrite: rewriteSuffix } = rewritePath(
   `${docsContentRoute}{/*path}/content.md`,
 );
 
+// same url, two readers. a person wants the page, an agent wants plain markdown. so either you put .md at the end,
+// or you say in the Accept header that you like markdown, and you get the text without all the html.
 export default function proxy(request: NextRequest) {
   const result = rewriteSuffix(request.nextUrl.pathname);
   if (result) {

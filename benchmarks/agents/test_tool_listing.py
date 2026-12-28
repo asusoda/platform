@@ -8,6 +8,9 @@ token can reach, as the list was before the gateway. The size is the JSON of nam
 which is what a tools/list answer carries per tool. Tokens are an estimate: bytes / 4.
 """
 
+# every tool we show to an agent costs tokens before it even starts working. so instead of all of them, we show a
+# few plus a way to ask for more. this measures how much that saves.
+
 import json
 import os
 from pathlib import Path

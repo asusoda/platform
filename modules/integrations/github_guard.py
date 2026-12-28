@@ -5,6 +5,9 @@ that is not the repo's default branch. A merge runs only when the pull request i
 on its head commit passed. Reads are not checked here.
 """
 
+# an agent can write code, fine. but it goes through a branch and a pull request like everybody else, and it cant
+# merge something that is red. we ask github about that and dont take the agents word for it.
+
 from core.integrations import github
 from core.integrations.registry import IntegrationError
 from core.tools import ToolError

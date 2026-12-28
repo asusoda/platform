@@ -24,6 +24,7 @@ class ToolGroupError(ServiceError):
     pass
 
 
+# None is "never touched, so everything". an empty list is "nothing". dont mix them up.
 def allowed(org: Organization) -> set[str] | None:
     """The groups the org allows, or None when it allows every group."""
     config = org.config if isinstance(org.config, dict) else {}

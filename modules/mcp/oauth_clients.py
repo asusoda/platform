@@ -59,6 +59,8 @@ def check_redirect_uri(uri: str) -> None:
         raise OAuthError(f"Redirect URI {uri} must not have a fragment")
 
 
+# a program on your computer takes whatever port is free, so it cant know the port when it registers. everything
+# else has to be the same.
 def same_loopback_uri(registered: str, requested: str) -> bool:
     """True when both URIs are http on the same loopback host and differ at most in the port (RFC 8252 7.3)."""
     a, b = urlsplit(registered), urlsplit(requested)
@@ -100,6 +102,9 @@ def register_client(db, info: dict) -> None:
 # Client ID Metadata Documents
 
 
+# there are two kinds of clients. the first one calls /register and gets an id from us. the second one just says "my
+# id is this url, go read about me there". nice thing about the second: whoever controls the url controls the
+# client, so we know a bit more about who it is.
 def is_metadata_url(client_id: str) -> bool:
     """Whether a client_id is the URL of a Client ID Metadata Document, not an id from /register."""
     return client_id.startswith("https://")
@@ -139,6 +144,7 @@ def client_from_document(url: str, fetched: Fetched) -> dict:
         raise OAuthError("The client metadata document is not JSON") from e
     if not isinstance(document, dict):
         raise OAuthError("The client metadata document must be a JSON object")
+    # otherwise i could copy your document to my own site and say that im you.
     if document.get("client_id") != url:
         raise OAuthError("The client_id in the document must be the URL of the document")
     for name in ("client_name", "redirect_uris"):

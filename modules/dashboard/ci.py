@@ -19,6 +19,7 @@ from modules.organizations.models import Organization
 REPO_PATTERN = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$")
 MAX_REPOS = 20
 RUNS_PER_REPO = 5
+# everybody who opens the page would ask github for every repo again. 2 minutes old is fine for ci runs.
 CACHE_SECONDS = 120
 GITHUB_SECRET = github.SECRET_NAME
 registry.use("github", "dashboard")

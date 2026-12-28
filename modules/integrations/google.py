@@ -66,6 +66,8 @@ def connected(db, org_id: int) -> bool:
     return registry.org_values(db, org_id, "google") is not None
 
 
+# a service account is like a robot user, it has no inbox. so for gmail it has to act AS a real person of the
+# workspace, and thats what "delegation" means.
 def delegated(db, org_id: int) -> bool:
     """The org saved a key and a Workspace user to act as."""
     saved = registry.org_values(db, org_id, "google")
@@ -98,6 +100,8 @@ def _reason(response: requests.Response) -> str:
     return str(error or "")[:300]
 
 
+# all google calls go through here, so errors look the same everywhere. and 404 says two things, because google
+# doesnt tell you if a file is missing or just not shared with you.
 def call(db, org, scope: str, method: str, url: str, **kwargs: Any) -> requests.Response:
     """One Google API request. Raises ToolError with Google's reason when it fails."""
     signed = session(db, int(org.id), scope)
@@ -251,6 +255,7 @@ def calendar_create_event(
     return _event(call(db, org, CALENDAR, "POST", url, json=body).json())
 
 
+# someone searches for: it's. that quote would end our query string early, so escape it first.
 def _drive_query(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace("'", "\\'")
     return f"(name contains '{escaped}' or fullText contains '{escaped}') and trashed = false"
@@ -405,6 +410,8 @@ def _headers(payload: dict) -> dict[str, str]:
     }
 
 
+# a mail is a tree: a part can hold more parts (text, html, attachments). so walk through it with a stack and take
+# the first readable text.
 def _plain(payload: dict) -> str:
     """The first text/plain part of a Gmail message, else its first text/html part with the tags kept."""
     found: dict[str, str] = {}

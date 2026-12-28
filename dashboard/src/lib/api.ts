@@ -14,6 +14,9 @@ export class ApiError extends Error {
   }
 }
 
+// picture it: you open the page after lunch, six requests go out, the token is old, and all six get a 401. without
+// this, six refreshes would run at the same time for the same thing. so the first one starts the refresh and the
+// other five just wait for that same promise.
 // One refresh at a time: requests that fail together wait for the same new access token.
 let refreshing: Promise<boolean> | null = null;
 
@@ -60,6 +63,7 @@ async function expiredAccess(response: Response): Promise<boolean> {
 }
 
 // Sends a request with the access token, refreshing it once when the API says the token is expired.
+// retried is there so we dont go in circles. new token and still a 401? then its really a no.
 async function request(path: string, init: RequestInit, retried = false): Promise<Response> {
   const headers = new Headers(init.headers);
   const access = tokens.access();

@@ -9,6 +9,8 @@ def _page(key: str, url: str, category: str, every: int = 168) -> Source:
     return Source(key=key, url=url, category=category, fetch_every_hours=every)
 
 
+# the reading list. one line per page: a name, the url, the category, and how many hours until we read it again (168
+# = a week). pages that change more often get 72. to add a page you add a line here, nothing else.
 PAGES: tuple[Source, ...] = (
     # calendar
     _page(

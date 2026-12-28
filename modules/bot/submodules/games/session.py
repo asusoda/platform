@@ -3,6 +3,9 @@
 Each change writes the org's active_game row. GameSession.restore builds the session again from that row.
 """
 
+# the bot can restart any time, also in the middle of a game. so everything that matters goes to the db after every
+# step, and after a restart we build the same game again: channels, teams, scores, even the buttons.
+
 import random
 from dataclasses import dataclass, field
 from typing import Any
@@ -66,6 +69,7 @@ class GameSession:
     def is_setup(self) -> bool:
         return self.game.is_announced
 
+    # a discord object cant go into a db, but its id can. later we ask discord for the object with that id.
     def helper_data(self) -> dict:
         """The Discord ids of the session, as stored in active_game.helper_data."""
         return {
@@ -105,6 +109,8 @@ class GameSession:
         finally:
             db.close()
 
+    # theres a save() after each thing we create, on purpose. if discord fails in the middle, we still know what we
+    # already made, and clear() can take it away again.
     async def setup(self) -> discord.Message:
         """Make the category, stage, team roles and voice channels and the announcement. Returns the sign-up post."""
         guild = self.guild
@@ -176,6 +182,8 @@ class GameSession:
         await self.update_gameboard()
         return True
 
+    # shuffle, then deal like cards: 1, 2, 3, 1, 2, 3... so the teams are random and the sizes are at most one
+    # apart.
     def balance_teams(self) -> None:
         """Put each player in one team. Team sizes differ by one at most."""
         members = list(self.game.get_members())
@@ -308,6 +316,8 @@ class GameSession:
         """The session that an active_game row holds. A channel, role, message or member that is gone is dropped."""
         session = cls(org_id=org_id, guild=guild, game=JeopardyGame.from_json(game_data))
         session.date, session.time = helper.get("date"), helper.get("time")
+        # somebody could have deleted a channel while we were away. dont give up because of that, keep what is still
+        # there and write down what is missing.
         dropped: list[str] = []
 
         def channel(key: str):
@@ -374,6 +384,7 @@ class GameSession:
             )
         return session
 
+    # the button is still visible in discord, but after a restart nobody is behind it anymore. so give it a new one.
     async def reattach_views(self) -> None:
         """Put a new buzz-in view on each question post that is not answered, so its button works again."""
         for uuid, post in self.question_post.items():

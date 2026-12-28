@@ -1,5 +1,9 @@
 """Platform JWTs: access, refresh and app tokens, signed with an RSA key pair kept in ./data."""
 
+# two kinds of tokens and they work very differently. the access token is a jwt: everything is written inside it and
+# signed, so we can check it without the db. short life, 30 minutes. the refresh token is just random, only the db
+# knows what it means, lives 7 days, and its only job is to get you a new access token.
+
 import datetime
 import hashlib
 import os
@@ -23,6 +27,8 @@ class TokenManager:
         self.keys_path = keys_path
         self.private_key_file = os.path.join(keys_path, "jwt_private.pem")
         self.public_key_file = os.path.join(keys_path, "jwt_public.pem")
+        # if ./data is gone, we make new keys, and that means everybody is signed out, because the old signatures
+        # dont match anymore. annoying but safe.
         self.private_key, self.public_key = self.load_or_generate_keys()
         # Revoked tokens this process has seen. The revoked_tokens table is the source of truth.
         self.blacklist = set()
@@ -190,6 +196,9 @@ class TokenManager:
     def decode_token(self, token):
         return jwt.decode(token, self.public_key, algorithms=[self.algorithm])
 
+    # "we can check it without the db", then why do we ask the db here? because of logout. a signed token stays good
+    # until it expires, you cant take it back. so we keep a list of the ones we dont want anymore. thats the price
+    # for being able to revoke.
     def is_token_valid(self, token):
         if token in self.blacklist:
             return False
@@ -254,6 +263,7 @@ class TokenManager:
             db.close()
         return jwt.encode(payload, self.private_key, algorithm=self.algorithm)
 
+    # we only need to remember it until it would have expired anyway. after that cleanup throws the row away.
     def delete_token(self, token):
         """Revoke a token until it expires, for every process and across restarts."""
         self.blacklist.add(token)

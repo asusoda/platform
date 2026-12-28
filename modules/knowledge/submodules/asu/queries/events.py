@@ -25,6 +25,8 @@ def _clean(node: Tag | None) -> str:
     return _SPACE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
 
 
+# the html path knows the exact shape of the page, so its cleaner. but if they redesign the site and we find zero
+# cards, fall back to reading it as plain text. ugly but still an answer.
 def public_cards(fetched: Fetched) -> str:
     """One line per event card on the public calendar: name, date, time, place, and its page."""
     if fetched.text is not None:

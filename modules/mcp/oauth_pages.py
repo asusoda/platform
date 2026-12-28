@@ -10,6 +10,10 @@ The pages are under the public URL of /mcp, such as https://api.example.org/mcp/
    browser to the client's redirect URI with a code; on deny, with error=access_denied.
 """
 
+# two cookies would be easier to read, but its one cookie with two lives: first it holds the sign-in key, and after
+# discord told us who you are, it gets a new value, the consent key. why change it? because the first key was in a
+# url (discord gets it as the state), so by then its not a secret anymore.
+
 import base64
 import hashlib
 import html
@@ -78,6 +82,8 @@ SCRIPT = """(() => {
   for (const e of document.querySelectorAll('[data-js]')) e.hidden = false;
   update();
 })();"""
+# the page allows exactly one script, the one with this hash. so even if somebody gets html into the page, the
+# browser doesnt run it.
 SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
 
 STYLE = """
@@ -227,6 +233,8 @@ def _limit_inputs(texts: dict[str, str]) -> str:
 WARNING = 'style="padding: 0.75rem; border: 1px solid #b26a00; background: #fff4e5"'
 
 
+# anybody can register a client and call it "Claude". so we have to be honest on this page about what we really
+# know. for a client with a url we know the host, for the others we know nothing but a name they picked themselves.
 def _identity(client_id: str, name: str) -> str:
     """Who the client is. A metadata document client is the host of its client_id URL; a registered one is not known."""
     host = oauth_clients.client_host(client_id)
@@ -391,6 +399,8 @@ async def callback(request: Request) -> Response:
     key = request.cookies.get(COOKIE)
     state = request.query_params.get("state")
     code = request.query_params.get("code")
+    # the cookie is in YOUR browser, the state came back through discord. if they match, its the same person who
+    # started this.
     if not key or key != state or not code:
         return _with_cookie(
             _message(f"This sign-in did not start in this browser, or you cancelled it. {AGAIN}", 400), None
@@ -405,6 +415,7 @@ async def callback(request: Request) -> Response:
     return _with_cookie(response, consent_key)
 
 
+# deny is also an answer. the client gets access_denied and can stop waiting, instead of just hanging there.
 def _decide(db, key: str, action: str, org: str, scopes: list[str], limits: dict, texts: dict[str, str]):
     """The response to the consent form, and whether to keep the cookie."""
     row = oauth_requests.find_request(db, key, signed_in=True)

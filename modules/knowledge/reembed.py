@@ -4,6 +4,9 @@ A passage keeps the text it was embedded from, so a new model or a first embeddi
 Search compares only vectors of the org's current model; until a passage is embedded again, only text search finds it.
 """
 
+# you switch to a better embedding model, and suddenly vector search finds nothing. why? the old numbers came from
+# the old model and we only compare within one model. the text is still here though, so just embed it again.
+
 from typing import cast
 
 from sqlalchemy import func
@@ -64,6 +67,7 @@ def run(db, org_id: int, embedder: Embedder | None) -> dict:
             vectors = embedder.embed([cast(str, c.content) for c in chunks]) if chunks else []
             for chunk, vector in zip(chunks, vectors, strict=True):
                 chunk.embedding = _vector(vector, "embedding from the embedding service")
+            # commit after every source. so if it dies at 80%, the 80% stay, and the next run only sees whats left.
             version.embedding_model = embedder.model
             db.commit()
             done += 1

@@ -82,6 +82,8 @@ export function costLabel(cost: number | string | null): string | null {
 
 export const isDiscordId = (value: string) => /^\d{5,25}$/.test(value);
 
+// the menu lives inside a table that scrolls, and a scrolling box cuts off everything that sticks out. a popover is
+// drawn above the whole page, so nothing can cut it. the price: we have to calculate the position ourselves.
 // A dropdown of row actions on the popover API, so table and card overflow do not clip it.
 export function RowMenu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const id = useId();

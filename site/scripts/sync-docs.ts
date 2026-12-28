@@ -83,6 +83,9 @@ function escapeText(text: string): string {
     .replace(/\}/g, '&#125;');
 }
 
+// in MDX a { or a < means code. in our docs its just text, and the build would break. so escape them, but not
+// inside `backticks` and not inside links. thats why the links are taken out first, replaced by a number, and put
+// back at the end.
 function convertLine(line: string, from: string): string {
   const parts = line.split(/(`+[^`]*`+)/);
   return parts
@@ -110,6 +113,7 @@ function siteImage(line: string, from: string): string | null {
   return `<ThemeImage alt={${JSON.stringify(match[1])}} light={${JSON.stringify(light)}} dark={${JSON.stringify(dark)}} />`;
 }
 
+// goes line by line and only has to remember one thing: am i inside a code block right now? inside, touch nothing.
 function toMdx(markdown: string, from: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   let title = '';

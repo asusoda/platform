@@ -7,6 +7,9 @@ only in .env, and the dashboard shows its state. Modules call register() for the
 services they own and use() for the services they read.
 """
 
+# every outside service has the same boring needs: which keys, is it connected, test it, who uses it. so a service
+# only describes itself here, and the connections page draws itself from that. a new integration needs no new page.
+
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -124,6 +127,8 @@ def status(db, org_id: int) -> list[dict]:
     return result
 
 
+# half filled in = not set. using the orgs url with our key would send our key to someone elses server. so its all
+# theirs or all ours.
 def _org_set(integration: Integration, set_names: set[str]) -> bool:
     required = {f.name for f in integration.fields if not f.optional}
     return bool(set_names) and required <= set_names
@@ -180,6 +185,7 @@ def save(db, org_id: int, key: str, values: object, actor: str | None) -> None:
             if name in https_only and urlsplit(str(value)).scheme != "https":
                 raise IntegrationError("Use an https URL: the key would be sent in clear text")
     saved = {s["name"] for s in secrets.list_secrets(db, org_id) if s["set"]} & names
+    # work out how it would look AFTER saving and check that, before we write anything.
     after = (saved | {n for n, v in changes.items() if v is not None}) - {n for n, v in changes.items() if v is None}
     if after and not _org_set(integration, after):
         missing = [f.label for f in integration.fields if not f.optional and f.name not in after]

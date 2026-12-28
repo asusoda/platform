@@ -7,6 +7,10 @@ orgs listed in KNOWLEDGE_PUBLISHERS. search.py
 searches the chunks.
 """
 
+# think of a source as one book on the shelf. the version is the edition, the chunks are its pages cut into small
+# pieces that search can find. when a new edition comes, we never fix single pages in the old one, we swap the whole
+# book. much easier to be sure its right.
+
 import hashlib
 import math
 import os
@@ -70,6 +74,7 @@ limits.declare(
 )
 
 
+# count only the difference. a source that had 100 passages and now has 120 takes 20 more, not 120.
 def check_passages(db, source: KnowledgeSource, count: int) -> None:
     """Raise LimitError when count passages in place of the source's current ones take the org over its limit."""
     if source.organization_id is None:
@@ -96,6 +101,8 @@ def env_publishers() -> set[str]:
     return {p.strip() for p in os.environ.get("KNOWLEDGE_PUBLISHERS", "").split(",") if p.strip()}
 
 
+# a public source shows up in the search of EVERY org, so one bad writer would be everyones problem. thats why its a
+# right someone has to give you.
 def can_publish(db, org_prefix: str) -> bool:
     """Whether the org may write sources that every org can search."""
     if org_prefix in env_publishers():
@@ -211,12 +218,16 @@ def _validate_chunks(chunks: Any) -> list[dict]:
     for i, row in enumerate(rows):
         if row["parent_ordinal"] is not None and row["parent_ordinal"] not in ordinals:
             raise KnowledgeError(f"chunks[{i}].parent_ordinal names no chunk")
+    # half with vectors, half without? then vector search would only ever find half of the text and nobody would
+    # notice. so all or nothing.
     with_vectors = sum(row["embedding"] is not None for row in rows)
     if with_vectors not in (0, len(rows)):
         raise KnowledgeError("Either every chunk has an embedding or none does")
     return rows
 
 
+# a fingerprint of the content. same fingerprint = nothing changed = we can skip the embedding, which is the slow
+# part (and often costs money).
 def _content_hash(rows: list[dict]) -> str:
     digest = hashlib.sha256()
     for row in sorted(rows, key=lambda r: r["ordinal"]):
@@ -260,6 +271,8 @@ def put_source(db, org_id: int, org_prefix: str, key: str, data: dict, embedder:
     source.title, source.url, source.category, source.public = title, url, category, public
     source.updated_at = utcnow()
 
+    # same text, but maybe somebody renamed it or changed the category. so update the labels and leave the chunks
+    # alone.
     if current is not None and current.content_hash == content_hash:
         db.query(KnowledgeChunk).filter_by(version_id=current.id).update(
             {"category": category, "public": public}, synchronize_session=False
@@ -321,6 +334,8 @@ def _write_version(
         )
         for row in rows
     )
+    # write the new version next to the old one, point the source at it, and only then delete the old one. all in
+    # one transaction, so a search never sees an empty source.
     source.current_version_id = version.id
     db.flush()
     _drop_versions(db, source.id, keep=version.id)
@@ -403,6 +418,8 @@ def _readable(db, org_id: int, key: str, chunk_id: str | None) -> KnowledgeSourc
     return public
 
 
+# search can hit a summary too, and a summary has no text of its own on the page. so walk down from it, level by
+# level, until we reach the real text under it.
 def _focus(db, version_id: Any, chunk_id: str | None) -> list[str]:
     """The ids of the page text rows that chunk_id covers: itself, or the rows below a summary."""
     if not chunk_id:
@@ -427,6 +444,9 @@ def _focus(db, version_id: Any, chunk_id: str | None) -> list[str]:
     return found
 
 
+# chunks overlap on purpose, so a sentence that got cut at the border is still whole in one of them. great for
+# search, but if a human reads the page top to bottom, the same lines come twice. so take the repeated part out
+# again.
 def strip_overlap(previous: str, current: str) -> str:
     """current without the lines it repeats from the end of previous. The chunker repeats them as overlap."""
     probe = current[:MIN_OVERLAP]
@@ -472,6 +492,8 @@ def read_source(db, org_id: int, key: str, *, chunk_id: Any = None, offset: Any 
     sizes = [int(row[1] or 0) for row in rows]
     focus = _focus(db, version.id, chunk_id)
 
+    # how far can we go from here? until we hit 500 passages or 200k characters, but always at least one, otherwise
+    # a single giant chunk would keep us stuck forever.
     def page(start: int) -> int:
         end, chars = start, 0
         while end < len(ids) and end - start < PAGE_PASSAGES and (end == start or chars + sizes[end] <= PAGE_CHARS):
@@ -482,6 +504,8 @@ def read_source(db, org_id: int, key: str, *, chunk_id: Any = None, offset: Any 
     if offset is None:
         offset = 0
         first = min((ids.index(i) for i in focus if i in ids), default=0)
+        # the hit is not on the first page, so start there instead. two chunks earlier, so you still see what came
+        # before it.
         if first >= page(0):
             offset = max(0, first - 2)
     offset = min(offset, len(ids))

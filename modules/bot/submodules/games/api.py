@@ -100,6 +100,8 @@ def _ready_bot() -> BotFork | None:
     return None
 
 
+# the bot and the website run on two different event loops. discord objects only work on the bots loop, so we hand
+# the work over there and wait for the answer.
 async def _on_bot(bot: BotFork, coro: Coroutine[Any, Any, Any]) -> Any:
     """Run coro on the bot's event loop and wait for its result. Discord objects work only on that loop."""
     try:

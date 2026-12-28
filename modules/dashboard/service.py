@@ -120,6 +120,8 @@ def _need(db, org_id: int, need: Need) -> dict:
     return {"key": need.key, "label": need.label, "kind": need.kind, "optional": need.optional, "connected": connected}
 
 
+# the same list read the other way around. a module says "i need github", and here we ask "who needs github?", so
+# the page can say what you get when you connect it.
 def unlocks() -> dict[str, list[str]]:
     """The titles of the modules, sub-modules and layers that each integration key unlocks, from their needs."""
     names = [name for category, found in CATEGORIES.items() if category != CORE for name in found]

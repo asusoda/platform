@@ -8,6 +8,10 @@ An app's pod id is its container name, app-<org>--<app>, or app-<org>-<app> unti
 current runner. A shared app has no org (org_id None): the deployment owns it, and its container is shared-<app>. Godfather does not use this provider: its pods need SSH.
 """
 
+# to start containers you need root on the host. the api should NOT have root, its the part that talks to the
+# internet. so a small separate program (the runner) has it, and we can only ask it through a socket file. it has
+# its own rules and says no to anything not on its list.
+
 import http.client
 import json
 import socket
@@ -36,6 +40,7 @@ class RunnerError(hosting.HostingError):
     pass
 
 
+# normal http, but over a file instead of a port. so nobody from outside can even reach it.
 class _UnixConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float):
         super().__init__("runner", timeout=timeout)
@@ -74,6 +79,8 @@ def _base(org: str | None) -> str:
     return "/shared" if org is None else f"/apps/{quote(org, safe='')}"
 
 
+# app-soda-hack-api: is that org "soda" with app "hack-api", or org "soda-hack" with app "api"? cant tell. thats why
+# new names have two dashes, and why the runner also checks the label on the container.
 def _app_path(pod_id: str, org: str | None) -> str:
     """The runner path of an app from its container name. The runner checks the container's labels against the org
     of the path, so a legacy name that another org's container also has reaches only this org's container."""

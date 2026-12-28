@@ -3,6 +3,10 @@
 Flask-free, so alembic, the worker and MCP can load it.
 """
 
+# one place with the names of everything. why not search the folders by ourselves? because then its magic, and when
+# something doesnt load you dont know why. here you can read what gets loaded, and a test checks that nothing is
+# missing.
+
 import importlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,6 +148,8 @@ def info(name: str) -> ModuleInfo | None:
 NEW_ORG_MODULES: tuple[str, ...] = ()
 
 
+# sounds weird that an import does something. but every model registers itself when python reads the class, so a
+# file nobody imports is a table nobody knows about. same thing for jobs and tools below.
 # Importing these puts every table in Base.metadata (alembic/env.py, tests/conftest.py)
 MODEL_MODULES = [
     "core.audit",

@@ -18,6 +18,8 @@ function defaultWindow(): [string, string] {
   return [toLocalInput(start), toLocalInput(stop)];
 }
 
+// returns the problem as a sentence, or null when its fine. so one function decides if the button works and what
+// the text under it says.
 function windowProblem(start: string, stop: string): string | null {
   if (!start || !stop) return 'Pick a start and a stop time.';
   const a = new Date(start).getTime();

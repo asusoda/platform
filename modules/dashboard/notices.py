@@ -8,6 +8,10 @@ a new member, a failed calendar sync or LeetCode post. Its id is event-<row id>.
 problem goes away or an event is dropped or deleted, its id is removed at the next resolve or reopen.
 """
 
+# two very different things in one list. a problem is something that is broken RIGHT NOW, nobody saves it, we look
+# every time. an event happened once and is a row. thats why you can delete an event but not a problem: a problem
+# only goes away when you fix it.
+
 import hashlib
 from typing import cast
 
@@ -59,6 +63,8 @@ class NoticeError(ServiceError):
     """A refused change to notifications."""
 
 
+# why a hash with the message in it? you resolve "timeout" on a feed. tomorrow the same feed says "404". thats a new
+# problem, so it should show up again, and with another message the id is another one.
 def notice_id(module: str, subject: str, message: str) -> str:
     """The id of a notification: the same problem with the same message keeps its id."""
     return hashlib.sha256(f"{module}\0{subject}\0{message}".encode()).hexdigest()[:20]
@@ -173,6 +179,7 @@ def _ids(value: object) -> list[str]:
     return cast(list[str], value)
 
 
+# keep only the ids that still exist, otherwise the list of resolved ones grows forever.
 def _save(db, org: Organization, kept: dict[str, dict], ids: set[str]) -> None:
     config = dict(cast(dict, org.config) or {})
     entries = [e for i, e in kept.items() if i in ids]

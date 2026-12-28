@@ -22,6 +22,10 @@ run; a request names a command and sends no arguments. The policy's shell, off u
 command line as its unprivileged user, never root. Standard library only. See docs/operations.md, "This server runner".
 """
 
+# this is the only piece with root, so its the one that has to be paranoid. the api talks to the whole internet. if
+# someone ever breaks into it, all they get is this socket, and behind it a program that checks every request
+# against a file the api cant write.
+
 import argparse
 import fnmatch
 import json
@@ -162,6 +166,8 @@ def _section(policy: dict, org: str | None) -> dict:
     return (policy.get("shared") if org is None else policy["orgs"].get(org)) or {}
 
 
+# realpath first, then compare. /data/../etc looks like its inside /data, and a symlink can point anywhere. so
+# follow it to where it really ends and check that.
 def _allowed_host_path(policy: dict, org: str | None, path: str) -> bool:
     real = os.path.realpath(path)
     for allowed in _section(policy, org).get("host_paths") or []:
@@ -210,6 +216,7 @@ def _owner(labels: dict) -> str | None:
     return labels.get("platform.org") or None
 
 
+# never trust the name alone, "app-soda-hack-api" can be read two ways. the labels say who it belongs to.
 def owns(info: dict, org: str | None, app: str) -> bool:
     """Whether the container's labels name this org (or the shared apps, org None) and this app."""
     labels = _labels(info)
@@ -375,6 +382,7 @@ def _within_memory(policy: dict, org: str | None, app: str, memory: int) -> None
         )
 
 
+# a stopped container counts too. it wants its port back the moment it starts again.
 def _ports_free(org: str | None, ports: list[dict]) -> None:
     """Raise Refused when a container of another org, running or stopped, publishes one of the host ports."""
     wanted = {p["host"] for p in ports if p["host"] is not None}
@@ -424,6 +432,9 @@ def _ensure_network(network: str, org: str | None, group: str | None) -> None:
     podman("network", "create", *labels, network)
 
 
+# the network got a new name in a later version of the runner. if we just switched, the api part would be on the new
+# network and its database still on the old one, and they cant see each other. so stay on both until every part has
+# moved, then drop the old one.
 def _join_legacy_network(org: str | None, group: str | None, network: str, name: str, alias: str | None) -> None:
     """Move the group from the network of an earlier runner to network. The runner changes the legacy network only
     when every container on it has the labels of this org and group. While a part is not on network yet, the new
@@ -451,6 +462,8 @@ def run(policy: dict, org: str | None, app: str, body: dict) -> dict:
     ensure_bridge(policy)
     # The apps of one group (the parts of one app) share a network, where each part answers to its alias
     network = network_name(org, request["group"])
+    # check, then create. if two deploys do that at the same time, both see enough free memory and both start. so
+    # one at a time from here.
     with _lock:
         # check() does not hold _lock, so count the cap again before the container is created
         _within_memory(policy, org, app, request["memory_mb"])
@@ -539,6 +552,8 @@ def _controlled(policy: dict, kind: str, name: str) -> bool:
     return bool(HOST_NAME.match(name)) and any(fnmatch.fnmatchcase(name, p) for p in patterns)
 
 
+# small trick: we never put the text from the request on the command line, not even after checking it. we find the
+# same name in the policy and use THAT string.
 def _policy_unit(policy: dict, name: str) -> str | None:
     """The unit as the policy writes it. Units are exact names, so the command line takes the policy's text."""
     return next((u for u in (policy.get("host_control") or {}).get("units") or [] if u == name), None)
@@ -596,6 +611,7 @@ def list_commands(policy: dict) -> dict:
     }
 
 
+# the caller sends a name and thats all. what really runs is written in the policy file on the server.
 def run_command(policy: dict, name: str) -> dict:
     """Run one command of the policy with its fixed argv. Nothing from the request reaches the command line."""
     entry = _command(policy, name)
@@ -625,6 +641,8 @@ def run_command(policy: dict, name: str) -> dict:
     }
 
 
+# if you give people a shell, at least dont give them root. the policy names a normal user, and if somebody writes
+# root in there, we refuse to start it.
 def shell_user(policy: dict) -> pwd.struct_passwd:
     """The account the shell runs as. Refused when the shell is off, the user is missing, or the user is root."""
     shell = policy.get("shell") or {}
@@ -642,6 +660,8 @@ def shell_user(policy: dict) -> pwd.struct_passwd:
     return account
 
 
+# the command can start other programs, and killing only bash would leave those running forever. so it gets its own
+# session, and on a timeout we kill the whole group.
 def run_shell(policy: dict, body: dict) -> dict:
     """Run one command line with bash as the policy's shell user, in a new session that a timeout kills whole."""
     account = shell_user(policy)
@@ -847,6 +867,8 @@ def bind(path: str, gid: int) -> Server:
     The umask makes the socket 0660 when bind creates it, so no chmod runs on the path. lchown changes the
     path itself, not a link target.
     """
+    # why not create the socket and then chmod it? because in between the two, for a tiny moment, anyone could
+    # connect. with the umask its born with the right permissions.
     old = os.umask(0o117)
     try:
         server = Server(path, Handler)

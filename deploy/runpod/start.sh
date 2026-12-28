@@ -15,6 +15,7 @@ ROOT=/workspace/platform
 DATA=/workspace/data
 mkdir -p "$DATA"
 
+# there is no deploy step for this one. restart the pod -> it pulls the newest main -> thats the deploy
 if [ -d "$ROOT/.git" ]; then
   git -C "$ROOT" fetch --depth 1 origin "$BRANCH"
   git -C "$ROOT" checkout -q -B "$BRANCH" FETCH_HEAD
@@ -78,6 +79,8 @@ start_postgres() {
   chown -R postgres:postgres "$PG_ROOT"
   chmod 700 "$PGDATA"
   # The container is new at each start, so a pid file is left from the last run and no server is running
+  # postgres leaves this file to say "im running". the pod died, the file stayed on the volume, and now postgres
+  # refuses to start because of itself
   rm -f "$PGDATA/postmaster.pid"
   as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PG_ROOT/server.log" -w -t 120 \
     -o "-c listen_addresses=127.0.0.1 -p 5432 -k $PG_SOCKET" start
@@ -97,6 +100,7 @@ stop_postgres() {
 }
 
 # One pg_dump -Fc file, then the oldest ones past PG_BACKUP_KEEP (default 14) go
+# write to .tmp first and rename when its done. so a dump that died in the middle never looks like a real backup
 backup_postgres() {
   local file
   mkdir -p "$BACKUPS" && chmod 700 "$BACKUPS"

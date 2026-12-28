@@ -198,6 +198,8 @@ function PresetBar({
   onPick: (names: string[]) => void;
 }) {
   const all = [...presets, { key: 'none', label: 'None', scopes: [] }];
+  // we dont save which preset you clicked. we compare what is chosen now with each preset. so if you click one and
+  // then uncheck a box, the button is not pressed anymore, without any extra code.
   const same = (names: string[]) => names.length === chosen.length && names.every((scope) => chosen.includes(scope));
   return (
     <div className="mb-2 flex flex-wrap items-center gap-3">

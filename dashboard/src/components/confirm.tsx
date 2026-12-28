@@ -5,6 +5,8 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { cx } from './ui/cx';
 import { Button } from './ui/controls';
 
+// the nice part: asking is a promise. so in the page you write "if yes, delete" in one line, and dont need a state
+// "is the dialog open" for every delete button.
 type Ask = (question: string, action?: string) => Promise<boolean>;
 
 type Pending = { id: number; question: string; action: string; resolve: (yes: boolean) => void };
@@ -39,6 +41,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   settleRef.current = settle;
 
   const ask = useCallback<ConfirmApi['ask']>((question, action = 'Confirm') => {
+    // only one question at a time. if a new one comes, the old one counts as "no", so nobody waits forever.
     const previous = pendingRef.current;
     if (previous) {
       pendingRef.current = null;
@@ -92,6 +95,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 export function useConfirm(): Ask {
   const api = useContext(ConfirmContext);
   if (!api) throw new Error('ConfirmProvider is missing.');
+  // if you leave the page while the question is open, answer it with no. otherwise a page that isnt there anymore
+  // still gets a "yes".
   const owned = useRef<number | null>(null);
   useEffect(
     () => () => {

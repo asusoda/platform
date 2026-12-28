@@ -123,11 +123,14 @@ class RunPodClient:
         return (self._request("GET", "/catalog/cpus?product=POD") or {}).get("cpus") or []
 
 
+# runpod sells cpus as 2, 4, 8, 16... so round up. 5 -> 8. bit_length of (5-1=4=0b100) is 3, and 1 << 3 = 8.
 def _power_of_two(value: float) -> int:
     """The smallest power of two at or above value, and at least MIN_VCPUS."""
     return max(MIN_VCPUS, 1 << max(0, math.ceil(value) - 1).bit_length())
 
 
+# "i need 6 gb" -> which machine? each flavor gives a fixed amount of ram per cpu, so if you need more ram you have
+# to buy more cpus. work out the count for every flavor, drop the ones that dont fit, take the cheapest.
 def smallest_cpu(flavors: list[dict], memory_mb: int, cpus: float) -> dict:
     """The cheapest CPU pod of the catalog with at least memory_mb of memory and cpus vCPUs, as {id, vcpuCount}.
 

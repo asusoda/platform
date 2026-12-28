@@ -114,6 +114,8 @@ export function NewPodDialog({ prefix, onClose }: { prefix: string; onClose: () 
   const defaults = useGodfatherSettings(prefix);
   const providers = useProviders(prefix);
   const [chosen, setChosen] = useState<string | null>(null);
+  // a pod costs money, so a double click must not make two. the id is made when the form opens, and the api makes
+  // one pod per id.
   // Sent with each submit of this form: the API makes one pod for it, however many times it arrives
   const [requestId] = useState(() => crypto.randomUUID());
   const provider = chosen ?? firstConfigured(providers.data);

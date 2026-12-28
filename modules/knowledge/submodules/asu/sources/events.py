@@ -1,5 +1,9 @@
 """Events: each listing kept as one line carrying its name, date and location."""
 
+# no two event pages look the same, so there is no clean way to do this. we go line by line and guess: looks like a
+# date -> when. the line right after a date, or something with "hall" or "room" in it -> where. the rest is
+# description.
+
 from __future__ import annotations
 
 import re

@@ -17,6 +17,10 @@ embedder. Shared content, such as a submodule's pages, is "shared" and has no li
 No Flask here.
 """
 
+# think of a shared kitchen. two kinds of rules:
+# count limit -> "at most 3 shelves in the fridge each" (how much you HAVE)
+# rate limit  -> "at most 2 hours on the stove a day"   (how much you USE, starts over every day)
+
 import datetime
 import os
 from collections.abc import Callable
@@ -70,6 +74,7 @@ class Limit:
     integrations: tuple[str, ...] = ()
 
 
+# filled when the modules get imported. so a new module brings its own limits and nobody edits a big central list.
 LIMITS: dict[str, Limit] = {}
 
 
@@ -158,6 +163,7 @@ def _overrides(db, org_id: int) -> dict[str, int | None]:
     return {cast(str, row.key): cast(int | None, row.value) for row in rows}
 
 
+# three places to look, most specific first: this org -> this server (.env) -> the default in the code.
 def value(db, org_id: int, key: str) -> int | None:
     """The limit for the org: its override, else .env, else the default. None means no limit."""
     spec = _spec(key)
@@ -165,6 +171,8 @@ def value(db, org_id: int, key: str) -> int | None:
     return cast(int | None, row.value) if row is not None else _env_value(spec)
 
 
+# all the counting is about "which bucket are we in". 14:37:22 with an hour window -> the 14:00 bucket. a new hour
+# is a new row starting at 0, so nobody has to reset anything.
 def window_start(window: str, now: datetime.datetime | None = None) -> datetime.datetime:
     now = now or utcnow()
     if window == "minute":
@@ -216,6 +224,9 @@ def _count(db, org_id: int, stored: str, start: datetime.datetime) -> int:
     return int(row[0]) if row is not None else 0
 
 
+# the tricky part is two calls at the same time. limit is 10, used is 9. both read 9, both think "one left!", both
+# write -> 11. so the check and the +1 happen in ONE sql statement, and postgres makes the second one wait. the
+# WHERE inside the upsert says "only if it still fits", and no row back means it didnt.
 def take(
     db, org_id: int, key: str, amount: int = 1, sub: str | None = None, now: datetime.datetime | None = None
 ) -> bool:
@@ -246,6 +257,8 @@ def take(
     return taken
 
 
+# no commit here on purpose. if whatever the caller does next fails and rolls back, the count goes away with it. you
+# dont pay for something that didnt happen.
 def consume(db, org_id: int, key: str, amount: int = 1, now: datetime.datetime | None = None) -> None:
     """Add amount to the org's counter of a rate limit. Raises LimitError (429), and counts nothing, when it is over.
 
@@ -293,6 +306,7 @@ def report(db, org_id: int, now: datetime.datetime | None = None) -> list[dict]:
 
 def set_values(db, org_id: int, changes: object, actor: str | None = None) -> list[dict]:
     """Set the org's overrides. changes maps a key to a whole number, null (no limit) or "default". Commits."""
+    # check everything first, write after. otherwise a typo in the third limit would leave the first two changed.
     if not isinstance(changes, dict) or not changes:
         raise LimitError('Send "limits": an object of limit key to a number, null or "default"')
     for key, new in changes.items():

@@ -12,6 +12,10 @@
   form gets the client_id of the header in the form, because the SDK reads it from the form (RFC 6749 2.3.1).
 """
 
+# what is this file? we dont write the mcp protocol ourselves, the sdk does. but there are some things we want
+# different at the edge, and we dont want to patch the sdk. so each class here is one thin layer around it: look at
+# the request, maybe answer it yourself, otherwise pass it on.
+
 import json
 import re
 import urllib.parse
@@ -75,6 +79,9 @@ def origin_allowed(origin: str) -> bool:
     return (parts.scheme, (parts.netloc or "").lower()) == (ours.scheme, ours.netloc.lower())
 
 
+# dns rebinding: you open a bad website, and its javascript tries to talk to a server through your browser. the
+# browser always says where the script came from (Origin), so we can say no. a normal mcp client sends no Origin at
+# all, and thats fine.
 class OriginCheck:
     def __init__(self, app, path: str):
         self.app = app
@@ -126,6 +133,8 @@ def _missing_scopes(token: str, names: list[str]) -> tuple[list[str], str | None
         db.close()
 
 
+# the annoying part: a body can only be read once. we want to look into it, but the sdk needs it too. so we keep
+# what we read and play it back.
 def _replay(messages: list[dict], receive):
     """A receive that gives the messages already read, then the rest of the request."""
     pending = list(messages)
@@ -136,6 +145,8 @@ def _replay(messages: list[dict], receive):
     return replayed
 
 
+# step-up: an oauth token starts small, and when it needs more, we dont just say no. we say WHICH scope is missing,
+# so the client can go and ask the officer for exactly that one.
 class ScopeChallenge:
     def __init__(self, app, path: str):
         self.app = app
@@ -339,6 +350,8 @@ def form_summary(body: bytes, authorization: str | None) -> str:
     )
 
 
+# this is for the moment when somebody says "it doesnt connect" and the client only shows "error". then the reason
+# is in our log. but only field names and safe values, because the same requests carry secrets.
 class RefusalLog:
     """Log each answer of 400 or more from POST <path><route>, with the answer and a safe summary of the request."""
 
@@ -392,6 +405,7 @@ class RefusalLog:
             )
 
 
+# two ways to say who you are, in the header or in the form. the sdk only reads the form, so copy it over.
 class ClientIdFromBasic:
     """Put the client_id of an HTTP Basic header into the form of a /token or /revoke request that has none."""
 

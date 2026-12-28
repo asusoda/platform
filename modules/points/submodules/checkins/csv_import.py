@@ -1,5 +1,9 @@
 """Event attendance CSV imports: the run row, the parse and the award in batches. No Flask here."""
 
+# why a job and not just do it in the request? 300 people at an event = 300 lookups and maybe 300 new members. the
+# browser would sit there and at some point give up. so: save a run, answer right away, and the page asks "how far
+# are you?".
+
 import csv
 from datetime import UTC, datetime
 from io import StringIO
@@ -29,6 +33,7 @@ def changed(org_prefix: str) -> None:
     publish("org", org_prefix)
 
 
+# start=2 because line 1 is the header. so when we say "row 17 is broken" its also line 17 when you open the file.
 def checked_in_rows(file_content: str) -> list[tuple[int, dict]]:
     """The (CSV line number, row) of each row with a check-in date. The header is line 1."""
     reader = csv.DictReader(StringIO(file_content))
@@ -187,6 +192,8 @@ class _Progress:
         self.db.commit()
         self._committed = (self.rows_done, self.awarded, self.skipped, len(self.errors))
 
+    # the db can undo a batch, but our counters are just python numbers, the db doesnt know about them. so remember
+    # where they were at the last commit and go back there.
     def rollback(self) -> None:
         """Undo the batch that did not commit, in the database and in the counts."""
         self.db.rollback()
@@ -213,6 +220,7 @@ def process_csv_in_background(file_content, event_name, event_points, org_prefix
             progress.run.rows_total = len(rows)
         progress.save("running")
 
+        # somebody can be in the file twice. they were still only at one event.
         seen: set[str] = set()
         for index, (number, row) in enumerate(rows, start=1):
             progress.line = number
@@ -239,6 +247,8 @@ def process_csv_in_background(file_content, event_name, event_points, org_prefix
                     seen.add(email.lower())
                     progress.awarded += 1
             progress.rows_done = index
+            # why every 25 rows? commit every row -> slow. commit only at the end -> one crash and everything is
+            # gone. so somewhere in the middle, and the progress bar moves too.
             if index % BATCH_ROWS == 0:
                 progress.save()
                 changed(org_prefix)

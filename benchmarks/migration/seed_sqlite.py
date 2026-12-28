@@ -42,6 +42,8 @@ SKIP = {"alembic_version"}
 BATCH = 1000
 
 
+# fake data, but it has to be the kind postgres would accept. so we look at the type of the column and make
+# something up that fits.
 def value(column, rnd: random.Random, pools: dict[tuple[str, str], list]):
     """A random value for column that Postgres accepts, or a foreign key to an existing row."""
     for fk in column.foreign_keys:
@@ -146,6 +148,8 @@ def main() -> None:
                         conn.execute(insert(target), chunk)
                     ok += len(chunk)
                 except IntegrityError:
+                    # one bad row makes the whole batch fail. so go over that batch again one by one and leave out
+                    # only the bad ones.
                     for row in chunk:
                         try:
                             with conn.begin_nested():

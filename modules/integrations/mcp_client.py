@@ -4,6 +4,9 @@ It sends JSON-RPC requests with requests and reads an answer sent as JSON or as 
 Each call starts a session (initialize), so the client keeps no state between calls.
 """
 
+# mcp over http is not magic: its a POST with {"method": "tools/call", "params": {...}} and a json answer back. one
+# initialize first, thats the handshake.
+
 import json
 from typing import Any
 
@@ -79,6 +82,8 @@ class Session:
 def _answer(response: requests.Response, request_id: int) -> dict:
     """The JSON-RPC message that answers request_id, from a JSON body or an event stream."""
     kind = response.headers.get("Content-Type", "")
+    # some servers answer as a stream, even for one message. so go through the lines and pick the one that has our
+    # id.
     if "text/event-stream" in kind:
         for line in response.text.splitlines():
             if not line.startswith("data:"):

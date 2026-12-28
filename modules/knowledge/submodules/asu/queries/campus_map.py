@@ -12,6 +12,8 @@ from modules.knowledge.submodules.asu.params import place as place_in
 MAP = "https://www.asu.edu/about/map"
 _FIND = "https://gisprodportal.asu.edu/server/rest/services/CampusLayers/Campus_Map_Web_Layers/MapServer/find"
 # Dining, library, museum, the building layers, services and parking.
+# the map is a stack of layers (food, buildings, parking...) and each one has a number. these are the ones where a
+# person would look for a place.
 _LAYERS = "80,98,99,101,102,103,104,105,106,107,108,109,112"
 _MAX_PLACES = 8
 _DESCRIPTION_CHARS = 240

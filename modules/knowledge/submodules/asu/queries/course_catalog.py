@@ -17,6 +17,7 @@ _HEADERS = {"Authorization": "Bearer null"}
 MAX_COURSES = 15
 
 
+# same trick as in courses.py: a course code goes into its own fields, everything else is a keyword.
 def filters(params: dict[str, str]) -> list[tuple[str, str]]:
     """A course code as subject and number, other words as keywords, and the term code.
 

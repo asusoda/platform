@@ -7,6 +7,11 @@ secret has been saved again. Without SECRETS_KEY, secrets cannot be saved and re
 so callers fall back to the instance-wide setting. The API never returns a secret's value.
 """
 
+# orgs give us their api keys, so if someone gets a copy of the database they should see garbage. encrypted with a
+# key that lives in .env and not in the database. one is useless without the other.
+#
+# fernet = aes + a signature. so you cant read it and you also cant change it without us noticing.
+
 import os
 from datetime import UTC, datetime
 
@@ -68,6 +73,8 @@ def _allowed(name: str) -> bool:
     return any(name.startswith(p) and len(name) > len(p) and len(name) <= 100 for p in PREFIXES)
 
 
+# a list of keys, thats how you change the key without downtime. MultiFernet encrypts with the first one and tries
+# all of them to decrypt. put the new one in front, save everything again, remove the old one.
 def _fernet() -> MultiFernet | None:
     keys = [k.strip() for k in os.environ.get("SECRETS_KEY", "").split(",") if k.strip()]
     if not keys:
@@ -132,6 +139,7 @@ def get_secret(db, org_id: int, name: str) -> str | None:
         return None
 
 
+# all the secrets of an org, only used to search for them in text that goes out (like logs) and mask them.
 def org_values(db, org_id: int) -> list[str]:
     """The decrypted value of every secret the org set, for masking in text that leaves the server."""
     fernet = _fernet()
@@ -155,6 +163,7 @@ def delete_secret(db, org_id: int, name: str) -> bool:
     return True
 
 
+# says IF its set, never what it is. not even to the person who saved it.
 def list_secrets(db, org_id: int) -> list[dict]:
     """Every declared secret, and every prefixed one the org set, and whether it is set. Never includes values."""
     rows = {row.name: row for row in db.query(OrgSecret).filter_by(organization_id=org_id).all()}

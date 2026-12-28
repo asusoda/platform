@@ -8,6 +8,9 @@ the org that takes it, when the event's module is on and the org is under alerts
 No error text or log line holds a URL. No Flask here.
 """
 
+# one door out. if every module posted to discord by itself, each one would have to do the size limits, the "slow
+# down" answer, the log and the safety check again, and one of them would forget something.
+
 import os
 import re
 import threading
@@ -73,6 +76,8 @@ def _embed_size(embed: dict) -> int:
     )
 
 
+# discord refuses the whole message if one part is too long. a message thats cut is better than no message, so cut
+# the text first, and if its still too much drop fields from the end.
 def _discord(message: events.Message) -> dict:
     """The Discord body. Empty keys are left out and each part fits Discord's embed limits."""
     embed: dict = {"title": message.title[:EMBED_TITLE] or "-", "color": message.color}
@@ -97,6 +102,7 @@ def _discord(message: events.Message) -> dict:
             del embed["description"]
     while _embed_size(embed) > EMBED_TOTAL and embed.get("fields"):
         embed["fields"].pop()
+    # no mentions, ever. the text can come from outside, and nobody wants an @everyone because of a job title.
     return {"embeds": [embed], "allowed_mentions": {"parse": []}}
 
 
@@ -150,6 +156,7 @@ def post(kind: str, url: str, message: events.Message) -> str | None:
         return f"Unknown destination kind {kind}"
     body = destination.format(message)
     try:
+        # 429 = slow down. discord even says how long. so wait that long and try once more, not forever.
         for attempt in range(2):
             response = net.post(url, json=body, timeout=TIMEOUT_SECONDS, allow_redirects=False)
             if response.status_code == 429 and attempt == 0:
@@ -237,6 +244,8 @@ _server_sent: list[float] = []
 _server_lock = threading.Lock()
 
 
+# if the server is really broken, it makes thousands of errors. nobody reads thousands of messages. 30 an hour is
+# enough to know something is wrong.
 def _server_allowed() -> bool:
     """At most SERVER_PER_HOUR messages an hour to ERROR_WEBHOOK_URL. Kept in memory: only the worker sends them."""
     now = time.monotonic()
@@ -259,6 +268,8 @@ def _send_server(event: str, message: events.Message) -> None:
     _log(None, None, "server", event, error)
 
 
+# the module that sends an event doesnt know who listens. it only says "this happened", and here we look up who
+# wants to know.
 def send_event(org_id: int | None, event: str, message: events.Message, server: bool = False) -> None:
     """Send the event to the org's enabled destinations that take it, and to ERROR_WEBHOOK_URL when server is set."""
     if server:

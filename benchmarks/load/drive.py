@@ -11,6 +11,9 @@ clients are spread over --procs processes (aiohttp, keep-alive). Latency is meas
 Requests during the warm-up are not counted. Prints one JSON line: requests, rps, errors by status, p50/p95/p99/max ms.
 """
 
+# closed loop = a client waits for its answer before it asks again. so if the server gets slow, we also send less.
+# thats how a real browser acts, but it also means this will not show you what happens when requests pile up.
+
 import argparse
 import asyncio
 import json
@@ -34,6 +37,7 @@ async def client(session, mix, weights, until_warm, until_end, out, rnd, think):
         except Exception as e:  # noqa: BLE001 - a failed request is counted, not raised
             status = type(e).__name__
         t1 = time.perf_counter()
+        # the first seconds are cold (empty caches, new connections), so they dont count.
         if t0 >= until_warm and t1 <= until_end:
             out.append((t1 - t0, status))
         if think:
@@ -63,6 +67,8 @@ def worker(args):
     return asyncio.run(run(mix, n, warmup, duration, seed, think))
 
 
+# p95 = sort all the times, take the one at 95% of the way. so 95 of 100 requests were at least that fast. the
+# average would hide the slow ones.
 def pct(sorted_ms, q):
     return sorted_ms[min(len(sorted_ms) - 1, int(q * len(sorted_ms)))] if sorted_ms else None
 

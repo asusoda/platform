@@ -6,6 +6,11 @@ Each response has Cache-Control: private, no-cache: the browser keeps it, asks a
 304 with no body when the ETag still matches.
 """
 
+# two layers and they save different things:
+# our cache -> we dont run the query again
+# etag      -> we dont send the body again. the browser says "i have version abc", we say 304 "still abc", empty
+# answer
+
 import hashlib
 from collections.abc import Callable, Hashable
 from typing import Any
@@ -48,6 +53,8 @@ def cached_json(key: tuple[Hashable, ...], ttl: float, build: Callable[[], Any])
     return conditional_json(body, etag)
 
 
+# the safe default is: any write drops the cache of every org. a bit wasteful but never wrong. a route that knows it
+# only touches one org can say so here.
 def write_touches_only_org(org_prefix: str) -> None:
     """Mark this request's write as one that changes only org-scoped rows of org_prefix, such as its point entries.
 

@@ -10,6 +10,9 @@ metadata URL, so a client can find the sign-in. The OAuth routes are under the p
 /mcp/authorize, so a reverse proxy that sends /mcp to this server reaches them all.
 """
 
+# this file is mostly wiring. the tools live in runtime.py, the sign-in in the oauth files, the http rules in
+# edges.py, and here we stack them.
+
 import functools
 import json
 
@@ -76,6 +79,7 @@ def _list(token: str | None) -> list[types.Tool]:
         db.close()
 
 
+# a failed tool is a normal answer with is_error, not a crash. the agent should read it and try something else.
 def _call(token: str | None, name: str, arguments: dict | None) -> types.CallToolResult:
     db = db_connect.SessionLocal()
     try:
@@ -193,6 +197,8 @@ def build_app(host: str = "0.0.0.0"):  # nosec B104 - the container binds all in
     )
     # After the /mcp route, so that a request to /mcp itself never reaches the mount
     app.router.routes.append(Mount(path, routes=[*oauth_routes, *oauth_pages.routes()]))
+    # read this from the inside out: the last one we wrap is the first one a request meets. so it goes rate limit ->
+    # origin -> the rest, and each layer can stop it before the next one does any work.
     edged = edges.IssuerOnErrors(edges.ScopeChallenge(app, path), path)
     for route, label in (
         ("/register", "client registration"),

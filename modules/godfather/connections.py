@@ -86,6 +86,9 @@ def announce_root(org_id: int, name: str, pod_id: str, user: str) -> None:
     events.emit(org_id, "pod.root_access", message)
 
 
+# nobody gets a password and we never see anyones private key. you send us your PUBLIC key, we check if you may be
+# here, and sign it. the pod trusts our signature. its like a visitor badge: your own face, our stamp, and it runs
+# out by itself.
 def connect(
     db,
     org_id: int,
@@ -109,6 +112,7 @@ def connect(
         raise base.GodfatherError("Only officers can ask for root", 403)
     if want_admin and not row.admin_enabled:
         raise base.GodfatherError("The pod owner has not turned on pod admin", 403)
+    # being an officer isnt enough to be root, you have to ask for it. so nobody is root by accident.
     is_admin = want_admin
     if not is_officer and not base.may_connect(row, discord_id):
         raise base.GodfatherError("Pod not accessible", 403)
@@ -119,6 +123,7 @@ def connect(
     if base.pod_status(live, str(row.provider)) != "RUNNING":
         raise base.GodfatherError("Pod is not running", 409)
     address = base.ssh_address(row, live)
+    # do it now and not when the officer saves it, because back then the pod might have been off.
     _send_member_setup(db, org_id, row, address)
     _, ca_private = base.keypair(db, org_id, base.USER_CA_KEY)
     user = ssh.safe_username(username or discord_id)

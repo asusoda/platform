@@ -9,6 +9,14 @@ Proxies from the environment are not used (a proxy would resolve the host again)
 CURL_CA_BUNDLE are.
 """
 
+# ssrf, and its a sneaky one. someone gives us a url to crawl, and the url is http://169.254.169.254/ or
+# http://localhost:8000/. WE fetch it, from inside our own network, where all the doors are open. so before
+# connecting: is this address really on the public internet?
+#
+# but there is a trick on top (dns rebinding). we check the name -> public, ok. then requests looks up the name
+# AGAIN -> now it says 127.0.0.1. so checking the name is not enough, we have to connect to exactly the address we
+# checked. thats why there is so much urllib3 plumbing below, just to get into that one step.
+
 import ipaddress
 import os
 import socket
@@ -44,6 +52,8 @@ def _is_public(address: str) -> bool:
     if not ip.is_global:
         return False
     if isinstance(ip, ipaddress.IPv6Address):
+        # an ipv6 address can carry an ipv4 one inside, ::ffff:127.0.0.1 is just localhost in a costume. so look
+        # inside and check that one too.
         embedded = ip.ipv4_mapped or ip.sixtofour
         if embedded is None and ip in NAT64:
             embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
@@ -78,6 +88,7 @@ def check_public(url: str) -> None:
     public_addresses(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
 
 
+# the lookup and the connect happen here together, so there is no gap in between.
 def _connect_public(connection: HTTPConnection) -> socket.socket:
     """A socket to the first public address of the connection's host that accepts. TLS still uses the host name."""
     host, port = connection.host, connection.port
@@ -151,6 +162,7 @@ _HTTPS = _PublicAdapter()
 def _session() -> requests.Session:
     """A new session with no cookies that reaches public addresses only, through the shared pools."""
     session = requests.Session()
+    # with a proxy from the environment, the PROXY would look up the name, and our check would mean nothing.
     session.trust_env = False
     session.verify = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or True
     session.mount("http://", _HTTP)

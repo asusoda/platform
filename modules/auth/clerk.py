@@ -33,6 +33,8 @@ def verify_clerk_token(token):
         )
 
         if authorized_parties_env:
+            # which websites may this token come from? a token that clerk made for some other site shouldnt work
+            # with us.
             authorized_parties = [party.strip() for party in authorized_parties_env.split(",") if party.strip()]
         else:
             authorized_parties = ["http://localhost:3000", "http://localhost:5173"]

@@ -50,6 +50,7 @@ async def fetch_daily_question() -> dict:
         raise RuntimeError(f"Unexpected LeetCode API response: {data}") from exc
 
 
+# theres no "give me a random one". so ask how many there are, roll a number, and ask for the one at that place.
 async def fetch_random_question(difficulty: str | None = None) -> dict:
     query = """
     query problemsetQuestionList($categorySlug: String, $limit: Int, $skip: Int, $filters: QuestionListFilterInput) {

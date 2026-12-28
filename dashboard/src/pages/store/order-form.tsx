@@ -66,6 +66,8 @@ function OrderForm({ prefix, order, products, onDone }: { prefix: string; order:
       onDone();
     },
   });
+  // the status of this order may be one we cant set ourselves, like "completed". but the dropdown still has to show
+  // it, so put it in front of the list.
   const options = STATUSES.includes(order.status) ? STATUSES : [order.status, ...STATUSES];
   return (
     <form

@@ -10,6 +10,8 @@ from modules.godfather import image
 from modules.godfather.base import GodfatherError
 
 # Env name prefix the pod image reads its SSH keys and setup flag from; part of the pod image contract.
+# if a person could set these, they could put their own ssh key in and be root on the pod. so nobody gets to use
+# this prefix.
 POD_ENV_PREFIX = "GODFATHER_"
 DEFAULT_GPU = "NVIDIA RTX A4000"
 DEFAULT_CPU_FLAVOR = "cpu3c"
@@ -123,6 +125,8 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
     if cpu:
         settings["cpu_flavor"] = _text(data, "cpu_flavor", DEFAULT_CPU_FLAVOR, 50)
         vcpus = _int(data, "vcpu_count", 2, 2, 64)
+        # the bit trick for "is it a power of two": 8 is 1000, 7 is 0111, and them together is 0. for 6 its 110 &
+        # 101 = 100, not 0.
         if vcpus & (vcpus - 1):
             raise GodfatherError("vcpu_count must be a power of two")
         settings["vcpu_count"] = vcpus

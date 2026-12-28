@@ -11,6 +11,9 @@ after the superadmin raises its limit. Pages of a shared submodule count against
 BROWSER_MAX_PAGES browsers are open at one time in a process; the others wait.
 """
 
+# some pages are empty until javascript runs. a normal GET gets you a loading spinner. so for those we open a real
+# browser, wait, and take what a human would see. its slow and heavy, so only when the cheap way didnt work.
+
 import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
@@ -49,6 +52,7 @@ def browser_url() -> str:
     return browsers.server_url()
 
 
+# how do we know we got the empty version? almost no text, or the page says it itself: "please enable javascript".
 def is_thin(page: Fetched) -> bool:
     """Whether an HTML page has too little text to keep without rendering it."""
     if page.text is not None or (page.content_type and "html" not in page.content_type.lower()):
@@ -80,6 +84,8 @@ def render(url: str, server: str) -> Fetched:
                     status = response.status if response else 0
                     if status >= 400:
                         raise FetchError(f"{url} returned {status} in the browser")
+                    # wait until its quiet, but not forever. some pages never stop talking (chat widgets,
+                    # analytics), and thats fine, we take what is there after 5 seconds.
                     with suppress(api.TimeoutError):
                         page.wait_for_load_state("networkidle", timeout=IDLE_MS)
                     html = page.content().encode()
@@ -93,6 +99,7 @@ def render(url: str, server: str) -> Fetched:
     return Fetched(url=final, body=html, content_type="text/html")
 
 
+# if anything goes wrong in the browser, we still have the page from the plain GET. thin is better than nothing.
 def hook(server: str, meter: Callable[[], bool] | None) -> fetch.Renderer:
     """The function fetch() calls after a GET: it renders a thin page, or one asked for, while meter allows it."""
 

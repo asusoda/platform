@@ -26,6 +26,7 @@ const CONTEXT: [keyof ErrorContext, string][] = [
   ['python', 'Python'],
 ];
 
+// 40 lines of traceback and maybe 3 of them are our code. thats the part you want to see, so dim the rest.
 // A line of a Python traceback that names a file. Platform frames are outside site-packages and the standard library.
 const FRAME = /^\s*File "([^"]+)", line (\d+), in (.+)$/;
 

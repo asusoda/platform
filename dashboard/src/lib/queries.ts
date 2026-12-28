@@ -76,6 +76,8 @@ export function useBranding(prefix: string) {
   });
 }
 
+// here a 403 is not an error, its the answer. so turn it into a false, otherwise every normal officer would see
+// "something went wrong".
 // Whether the signed-in officer is the superadmin. A 403 means no.
 export function useSuperadmin() {
   return useQuery({

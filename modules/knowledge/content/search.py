@@ -52,6 +52,8 @@ def search_for(db, org_id: int) -> SimpleNamespace:
 _SEARCH: ContextVar[SimpleNamespace | None] = ContextVar("searxng", default=None)
 
 
+# everything inside this block uses THIS orgs servers. when the block ends its back to normal, so one orgs search
+# can never run through another orgs server.
 @contextmanager
 def query_scope(db, org_id: int) -> Generator[None]:
     """Live queries inside the block use the org's SearXNG and Firecrawl, and the browser within its render limit."""

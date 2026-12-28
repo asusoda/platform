@@ -4,6 +4,9 @@ The functions take a Playwright page. Playwright is imported only when a functio
 the NetID or the password.
 """
 
+# this is basically a robot doing what you do: type the netid, type the password, wait for duo, click "yes this is
+# my device". every page can look a bit different, so it always checks where it is before it does something.
+
 from __future__ import annotations
 
 import importlib
@@ -69,6 +72,8 @@ def on_host(url: str, hosts: tuple[str, ...]) -> bool:
     return any(host == h or host.endswith("." + h) for h in hosts)
 
 
+# an expired session doesnt give you an error. you ask for the events page, get a 200, and its the sign-in page. so
+# look at where we ended up, not at the status code.
 def is_login_url(url: str) -> bool:
     """Whether url is a sign-in page. A load that ends on one has no session."""
     if on_host(url, LOGIN_HOSTS):
@@ -95,6 +100,7 @@ def sign_in(page: Any, netid: str, password: str, report: Report, duo_seconds: f
     page.click(_SUBMIT)
     settle(page)
     if on_form(page):
+        # we pressed submit and we are still looking at the form -> wrong password.
         raise BadPassword(_text(page, _FORM_ERROR) or "ASU did not accept the NetID or the password")
     report("Password accepted. Approve the Duo push on your phone.", None)
     _await_duo(page, report, duo_seconds)
@@ -105,11 +111,14 @@ def _await_duo(page: Any, report: Report, duo_seconds: float) -> None:
     deadline = time.monotonic() + duo_seconds
     said: set[str] = set()
     trusted = False
+    # we cant know when the person approves it. but we know the browser leaves duo when its done, so just wait for
+    # that.
     while on_host(page.url, SSO_HOSTS):
         if time.monotonic() > deadline:
             raise SignInFailed(f"Duo was not approved within {int(duo_seconds)} seconds")
         if on_host(page.url, (_DUO_HOST,)):
             code = _duo_code(page)
+            # we look twice a second, but tell the person only when there is something new.
             if code and code not in said:
                 said.add(code)
                 report(f"Enter the code {code} in the Duo app.", code)

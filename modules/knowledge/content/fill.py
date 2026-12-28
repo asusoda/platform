@@ -1,5 +1,8 @@
 """The parameters of a live query, filled from one plain query. No Flask here."""
 
+# the website wants fields: date=, building=, term=. the person says "is noble open tomorrow". this file gets from
+# the second to the first, without asking a model to do it.
+
 import datetime
 import re
 
@@ -8,12 +11,15 @@ from modules.knowledge.content.types import QueryError, QueryParam, QuerySource
 _DATE = re.compile(r"(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])")
 
 
+# is it a word on its own? "art" is inside "start", and that doesnt count.
 def _standalone(text: str, at: int, end: int) -> bool:
     before = text[at - 1] if at > 0 else ""
     after = text[end] if end < len(text) else ""
     return not before.isalnum() and not after.isalnum()
 
 
+# longest first. otherwise with "west" and "west valley" the short one would match inside the long one and we get
+# both.
 def named(query: str, choices: tuple[str, ...]) -> list[str]:
     """The choices query names as whole words, in declared order. A longer choice wins the words it covers.
 
@@ -63,6 +69,8 @@ def dated(query: str, today: datetime.date | None = None) -> str | None:
         return today.isoformat()
     for index, names in enumerate(_WEEKDAYS):
         if words.intersection(names):
+            # % 7 is doing the work: today is thursday (3) and someone says monday (0) -> (0 - 3) % 7 = 4 days from
+            # now. and if its the same day we get 0 = today.
             return (today + datetime.timedelta(days=(index - today.weekday()) % 7)).isoformat()
     return None
 

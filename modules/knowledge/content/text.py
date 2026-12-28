@@ -1,5 +1,8 @@
 """ASU page text: wrappers around knowledge.extract.extract_text and markdown line helpers."""
 
+# websites come to us as markdown full of links, images and tables. an agent pays for every one of those characters.
+# so this file boils it down to the text that says something.
+
 from __future__ import annotations
 
 import re
@@ -71,6 +74,8 @@ def labeled(line: str) -> tuple[str, str] | None:
     return match["label"].strip(), match["value"].strip()
 
 
+# a listing page is always the same thing: a name, some lines about it, next name, some lines about it. so cut at
+# the names.
 def blocks(text: str) -> list[tuple[str | None, list[str]]]:
     """Lines grouped under the line that names each listing; the leading group is named None."""
     groups: list[tuple[str | None, list[str]]] = [(None, [])]
@@ -84,6 +89,8 @@ def blocks(text: str) -> list[tuple[str | None, list[str]]]:
     return [(name, lines) for name, lines in groups if name or lines]
 
 
+# a table row alone is useless: "| Noble | 8am | 5pm |", what is 8am? so write the header next to every value:
+# "Noble | Opens 8am | Closes 5pm". now every line makes sense by itself, also after we cut it into chunks.
 def flatten_tables(lines: Iterable[str]) -> list[str]:
     """The same lines with every markdown table row rewritten as first cell plus Header value."""
     out: list[str] = []

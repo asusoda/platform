@@ -4,6 +4,9 @@ DiscordDirectory reads guilds, roles, members, channels and messages, cached for
 send_message and add_reaction post to channels.
 """
 
+# the bot is a long running websocket, but the api only wants to know "is this person an officer?". so it asks
+# discord over plain http, and the api works even when the bot is down.
+
 import os
 import threading
 import time
@@ -65,6 +68,8 @@ class DiscordDirectory:
         headers = {"Authorization": f"Bot {self.token}"}
         try:
             response = self.http.get(f"{API}{path}", headers=headers, timeout=10)
+            # discord says exactly how long to wait. if its short, wait and try once more. if its long, give up,
+            # because a user is sitting there watching a spinner.
             if response.status_code == 429:
                 # One retry after the wait Discord asks for, if it is short
                 retry_after = float(response.json().get("retry_after", 1))
@@ -150,6 +155,8 @@ class DiscordDirectory:
             members += [_member_summary(member) for member in page]
             if len(page) < 1000:
                 break
+            # discord gives max 1000 at a time. so "give me the ones after this id", until a page comes back that
+            # isnt full.
             after = members[-1]["id"]
         return members[:max_members]
 
@@ -188,6 +195,8 @@ class DiscordDirectory:
         member = self.get_member(guild_id, user_id)
         return bool(member) and str(role_id) in {str(r) for r in member.get("roles", [])}
 
+    # if one server doesnt answer, skip it, the person can still get into their other orgs. but if NONE answered we
+    # dont know anything, and "you are not an officer" would be a lie, so raise.
     def officer_guilds(self, user_id, org_roles: list[tuple[str, str | None]]) -> list[str]:
         """Guild ids from org_roles, (guild id, officer role id) pairs, where the user holds the role.
 

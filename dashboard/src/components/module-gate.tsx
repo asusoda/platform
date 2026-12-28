@@ -4,6 +4,8 @@ import { useCurrentOrg } from '../lib/org';
 import { useModules } from '../lib/queries';
 import { Card, EmptyState, LinkButton, PageHeader, PageSkeleton } from './ui';
 
+// when we dont know, we say its on. worst case the page shows the error of the api. the other way around, a small
+// hiccup would tell people their module is off.
 // Whether an optional module is on for the current org. True until the states load or when they cannot be read.
 export function useModuleOn(name: string): { on: boolean; loading: boolean } {
   const { org } = useCurrentOrg();

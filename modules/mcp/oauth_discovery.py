@@ -1,5 +1,9 @@
 """The OAuth discovery documents of the MCP server (RFC 9728, RFC 8414) and the SDK's registration options."""
 
+# how does a client know where to sign in, when all it has is the /mcp url? it asks /mcp -> gets a 401 that says
+# "read this document" -> the document says who gives out tokens -> that ones document has all the urls. nobody has
+# to configure anything.
+
 from mcp.server.auth.routes import build_metadata
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import ProtectedResourceMetadata

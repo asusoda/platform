@@ -6,6 +6,8 @@ export { Checkbox };
 
 type Id = string | number;
 
+// you pick 5 rows, somebody else deletes 2 of them, the list reloads. now "5 selected" would be wrong. so we never
+// trust the saved set alone, we always check it against whats on the screen.
 // The ids selected in a list. Ids that leave the list leave the selection.
 export function useSelection<T extends Id>(ids: T[]) {
   const [picked, setPicked] = useState<Set<T>>(new Set());

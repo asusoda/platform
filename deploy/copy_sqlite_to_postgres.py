@@ -20,6 +20,10 @@ every table and the points total of every organization; it exits 1 on any differ
 modified. This is the only Platform file that opens SQLite, and it imports nothing from core/ or modules/.
 """
 
+# moving the whole database sounds scary, so the idea is to refuse early. check everything that could go wrong
+# first, copy in one transaction, and then count both sides. if a single org has different points at the end, it
+# didnt work.
+
 import argparse
 import json
 import sys
@@ -46,6 +50,8 @@ def revision(engine) -> str | None:
         return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
 
+# sqlite lets you delete an org and keep its points around, pointing at nothing. postgres doesnt. so list those rows
+# before copying and let a person decide.
 def orphans(source, left: set[str]) -> list[tuple[str, int, str]]:
     """The SQLite rows whose foreign key names a missing row, as (table, rowid, parent table)."""
     with source.connect() as conn:
@@ -75,6 +81,8 @@ def points_by_org(engine, metadata) -> dict:
         return {org_id: round(float(total), 6) for org_id, total in rows}
 
 
+# sqlite has no real booleans and no json, its just 0/1 and text. postgres does care, so turn them into the real
+# thing on the way.
 def converter(column):
     """How a raw SQLite value becomes the value of a Postgres column.
 
@@ -123,6 +131,8 @@ def copy(source, target, source_meta, target_meta) -> None:
                 copied += len(batch)
             print(f"copied {name}: {copied}")
 
+        # we copied the ids ourselves, so postgres never counted them. its counter still says 1, and the next insert
+        # would crash into a row that already exists.
         # Move each serial id sequence past the copied ids
         for table in target_meta.sorted_tables:
             if "id" not in table.c or skipped(table.name):

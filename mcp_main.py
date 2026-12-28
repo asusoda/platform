@@ -3,6 +3,9 @@
 Clients authenticate with a machine token: Authorization: Bearer plat_..., or get one with OAuth.
 """
 
+# mcp = the way ai agents call our tools. its the same code and the same database as the api, just another door with
+# another protocol, so it gets its own process.
+
 import os
 import socket
 import struct
@@ -19,6 +22,8 @@ from modules.mcp.server import build_app
 logger = get_logger(__name__)
 
 
+# linux writes its routing table in /proc/net/route, in hex and backwards (little endian). so "0110A8C0"-like
+# numbers turn into an ip with struct + inet_ntoa.
 def default_gateway(route_file: str = "/proc/net/route") -> str | None:
     """The IPv4 address of the default gateway, or None. In a container, the gateway is the host."""
     try:
@@ -33,6 +38,9 @@ def default_gateway(route_file: str = "/proc/net/route") -> str | None:
     return None
 
 
+# we sit behind a proxy, so every request looks like it comes from the proxy. the real ip is in the X-Forwarded-For
+# header. but anyone can write that header! so only believe it when the request really came from our proxy. rate
+# limits per ip depend on this.
 def forwarded_allow_ips(route_file: str = "/proc/net/route") -> str:
     """The addresses whose X-Forwarded-For uvicorn uses for the client IP.
 

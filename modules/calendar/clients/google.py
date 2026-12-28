@@ -123,6 +123,7 @@ class GoogleCalendarClient:
         self.logger.info("google events read calendar=%s count=%s", calendar_id, len(events))
         return events
 
+    # one request with up to 900 deletes in it, instead of 900 requests.
     def batch_delete_events(
         self, calendar_id: str, event_ids: list[str], description: str = "delete"
     ) -> tuple[int, int]:

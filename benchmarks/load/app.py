@@ -11,6 +11,9 @@ BENCH_INVALIDATE=none is a diagnostic only: writes then drop no cached reads, so
 throughput the cache would allow if writes cost it nothing.
 """
 
+# we want to measure our code, not discords servers. so everything is real except discord, which gets replaced by a
+# tiny fake that answers right away.
+
 import os
 import threading
 

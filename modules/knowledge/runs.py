@@ -12,6 +12,8 @@ MAX_LIST = 200
 events.declare("knowledge.crawl_failed", "Knowledge crawl failures", "A crawl of a knowledge source fails.")
 
 
+# two clocks? the wall clock is for "when did it run". but it can jump (time sync), so "how long did it take" uses
+# the monotonic one, that only goes forward.
 class Timer:
     """The start of a run, as wall time and as a monotonic clock."""
 
@@ -53,6 +55,7 @@ def record(
             title=f"Crawl of {source_key} failed", text=error[:1000], color=events.RED, footer="Knowledge"
         )
         events.emit(org_id, "knowledge.crawl_failed", message)
+    # 500 rows are enough, nobody scrolls further than that. so on every new one the oldest falls off.
     oldest_kept = (
         db.query(KnowledgeRun.id)
         .filter_by(organization_id=org_id)

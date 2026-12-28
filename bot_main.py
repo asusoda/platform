@@ -34,6 +34,8 @@ def main() -> int:
     bot = create_bot(loop)
     # As PID 1 in its container, the process ignores SIGTERM with no handler, and `podman stop` waits 10s to kill it.
     # Windows has no add_signal_handler.
+    # so if we dont hold the task ourselves, python can garbage collect it in the middle of closing. annoying to
+    # debug, so we keep it in a set.
     # The loop keeps only a weak reference to a task, so close_tasks holds it. A second SIGTERM does nothing.
     close_tasks: set[asyncio.Task] = set()
 

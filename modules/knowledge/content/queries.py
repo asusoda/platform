@@ -7,6 +7,8 @@ from modules.knowledge.content.text import page_text
 from modules.knowledge.content.types import Fetched, QueryError, QuerySource
 
 
+# the one who reads these errors is usually an agent, and it will try again. so dont just say "wrong", say what is
+# allowed.
 def check(source: QuerySource, params: dict[str, str]) -> None:
     """Raises QueryError when a required parameter is missing, unknown, or not among its choices."""
     missing = [p.name for p in source.params if p.required and not params.get(p.name, "").strip()]

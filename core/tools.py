@@ -22,6 +22,12 @@ A tool made with available is shown only to orgs for which available(db, org_id)
 saved their own keys for the service.
 """
 
+# a tool = one function an ai agent can call. but an agent can be wrong, or get tricked by some text it read. so
+# every tool has a row in GUARDRAILS that says how dangerous it is, and you cant even register one without it.
+#
+# but why one big table and not a flag next to each function? because this way i can read down one list and see
+# everything that can delete or send something. scattered over 20 files nobody would notice one that is missing.
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -35,6 +41,8 @@ class ToolError(ServiceError):
 
 
 # The calls a minute of each rate class for each org; normal has no limit of its own
+# an agent stuck in a loop can call a tool 100 times a minute. reading is cheap, let it. but sending messages or
+# starting pods costs money or annoys people, so those are much tighter.
 RATES: dict[str, int | None] = {"normal": None, "live": 30, "costly": 10, "send": 5}
 RATE_LABELS = {
     "live": "Tool calls a minute that query an outside source",
@@ -69,6 +77,8 @@ class Guardrail:
 
 READ = Guardrail(writes=False)
 WRITE = Guardrail(writes=True)
+# confirm means the first call never does it. it answers "this would delete source X", and the agent has to call
+# again with confirm=true. so there is always one step where a person can say no.
 CONFIRM = Guardrail(writes=True, confirm=True)
 # A pass-through tool of a connected service: a write needs confirm and counts as costly
 REMOTE_READ = READ
@@ -279,6 +289,8 @@ def with_confirm(schema: dict, description: str) -> tuple[dict, str]:
     return {**schema, "properties": properties}, description + CONFIRM_NOTE
 
 
+# a decorator that takes arguments: tool(...) returns register, and register gets the function. the function itself
+# comes back untouched, we only write it down in TOOLS.
 def tool(
     name: str,
     *,

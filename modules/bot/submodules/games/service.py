@@ -134,6 +134,8 @@ def states(session: Session) -> list[models.ActiveGame]:
     return session.query(models.ActiveGame).order_by(models.ActiveGame.organization_id).all()
 
 
+# the name comes from outside and becomes a path. so check it twice: only simple characters, and after that, is the
+# result really still inside ./data?
 def read_game_file(file_name: object) -> dict:
     """The JSON of ./data/<file_name>.json. The name holds only letters, digits, - and _."""
     if not file_name or not isinstance(file_name, str):

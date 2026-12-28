@@ -9,6 +9,10 @@ the deployment default. Every URL, and every redirect, must resolve to a public 
 goes to an address that passed the check, so a source cannot make the platform read its own network.
 """
 
+# we fetch urls that people typed in. so somebody WILL type http://localhost or some address inside our own network
+# and look what comes back. thats why every url gets checked, and every redirect too, because a nice public page can
+# redirect you to a bad place.
+
 import io
 import os
 import threading
@@ -36,6 +40,7 @@ MAX_REDIRECTS = 5
 ROBOTS_CACHE_SECONDS = 3600
 
 
+# two kinds of "no". this one means try again later, the other one (FetchRejected) means dont bother.
 class FetchError(RuntimeError):
     """The page could not be fetched now; a later run may succeed."""
 
@@ -73,6 +78,8 @@ def check_url(url: str) -> None:
 
 def _get(url: str, *, limit: int = MAX_BYTES, headers: dict[str, str] | None = None) -> _Response:
     """GET with redirects followed by hand, so each hop is checked. The body is read up to limit."""
+    # why not let requests follow redirects? because it would go to the new address without asking us. so take one
+    # step, check, take the next.
     for _ in range(MAX_REDIRECTS + 1):
         check_url(url)
         try:
@@ -92,6 +99,8 @@ def _get(url: str, *, limit: int = MAX_BYTES, headers: dict[str, str] | None = N
             response.close()
             continue
         body = bytearray()
+        # read it piece by piece and stop at the limit. the content-length header is just what the server claims, it
+        # can lie or be missing.
         for piece in response.iter_content(65536):
             body.extend(piece)
             if len(body) > limit:
@@ -107,12 +116,15 @@ def robots_allowed(url: str) -> bool:
     return _robots(f"{parts.scheme}://{parts.netloc}", window).can_fetch(USER_AGENT, url)
 
 
+# the "window" is a small trick for a cache that expires. lru_cache never forgets by itself, so we pass in the
+# current hour. new hour -> new argument -> it looks like a new call.
 @lru_cache(maxsize=256)
 def _robots(origin: str, window: int) -> RobotFileParser:
     response = _get(f"{origin}/robots.txt", limit=500_000)
     return robots_rules(response.status, response.body.decode("utf-8", "replace"))
 
 
+# no robots.txt (404) = nobody told us not to. but a 500 = we dont know, so better wait than guess.
 def robots_rules(status: int, body: str) -> RobotFileParser:
     """Rules from one robots.txt response. 4xx allows everything; 5xx means try again later."""
     if status >= 500:
@@ -199,6 +211,8 @@ def firecrawl_for(db, org_id: int) -> Firecrawl | None:
     return Firecrawl(saved[FIRECRAWL_URL_SECRET], saved.get(FIRECRAWL_KEY_SECRET), public_only=True)
 
 
+# why a context var and not a normal argument? fetch() gets called from deep inside the extractors and queries, and
+# all of them would have to pass it along just to pass it along.
 _FIRECRAWL: ContextVar[Firecrawl | None] = ContextVar("firecrawl", default=None)
 
 # Takes the page of a plain GET and whether the caller asked for a render; returns the page to keep
@@ -325,6 +339,8 @@ class HostPacer:
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
 
+    # book your time slot while holding the lock, sleep after letting it go. if we sleep inside, everybody waits,
+    # also the ones who want a completely different host.
     def wait(self, url: str) -> None:
         host = urlsplit(url).hostname or ""
         with self._lock:

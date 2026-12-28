@@ -54,6 +54,8 @@ def discord_consent_url(client_id: str, state: str, redirect_uri: str) -> str:
     return f"{DISCORD_AUTHORIZE}?{urlencode(params)}"
 
 
+# the oauth dance, second half. discord sent the browser back with a code. the code alone is worth nothing, we swap
+# it (plus our secret) for a token, ask "who is this?", keep the id and throw the token away.
 def discord_user_id(client_id: str, client_secret: str, code: str, redirect_uri: str) -> str:
     """The Discord user id behind an authorization code."""
     form = {

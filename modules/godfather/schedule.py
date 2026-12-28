@@ -6,6 +6,9 @@ when its session begins is also stopped when the session ends. Pods without sess
 started or stopped by the job.
 """
 
+# a gpu that runs overnight because someone forgot it is expensive. so instead of remembering, you say "workshop on
+# friday 5 to 7", and the job turns it on a bit before and off after.
+
 import datetime
 from collections.abc import Callable
 from typing import Any, cast
@@ -135,6 +138,8 @@ def delete_session(db, org_id: int, pod_id: str, session_id: int) -> None:
     row = db.query(ComputeSession).filter_by(organization_id=org_id, pod_id=pod_id, id=session_id).first()
     if row is None:
         raise base.GodfatherError("Session not found", 404)
+    # cant just delete it, the pod is running right now because of this row. so say "it ends now" and the next run
+    # stops the pod like normal.
     if row.started and not row.finished:
         # Ending it now lets the next run stop the pod
         row.stop_at = utcnow()
@@ -165,6 +170,8 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
         pods.setdefault((int(row.organization_id), str(row.pod_id)), []).append(row)
     clients: dict[tuple[int, str], hosting.HostingClient] = {}
     result = {"started": [], "stopped": [], "failed": []}
+    # look at all sessions of one pod together. two workshops can overlap, and the end of the first one shouldnt
+    # kill the second.
     for (org_id, pod_id), rows in pods.items():
         active = [r for r in rows if r.stop_at > now]
         ended = [r for r in rows if r.stop_at <= now]
@@ -191,6 +198,7 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
                 base.announce(org_id, str(pod.name), pod_id, "stop", "the session schedule")
             for r in ended:
                 r.finished = True
+        # nothing gets marked as done here, so the next run just tries again.
         except base.GodfatherError as e:
             logger.warning("godfather schedule failed org=%s pod=%s: %s", org_id, pod_id, e.message)
             result["failed"].append(pod_id)

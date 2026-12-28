@@ -10,6 +10,10 @@ The manifest's "access" field says what a subscription does in the app:
   makes the org's Vaultwarden organization, and the org's items stay inside it.
 """
 
+# some apps make sense once for everyone, like one password vault for the whole server instead of one per org. thats
+# a shared app: a normal app row, just with no org on it. so deploy, rollback and health all work the same and we
+# didnt need a second system.
+
 import re
 from typing import Any, cast
 
@@ -81,6 +85,8 @@ def get_shared(db, name: str) -> dict:
     }
 
 
+# why the double underscore? say we have an app "vault" and another one "vault-db". with a single underscore, vault
+# + DB_PASS and vault-db + PASS both become shared_vault_db_pass, and one app reads the others secret.
 def _secret_prefix(name: str) -> str:
     """shared_<app>_ with each dash in the app name written as two underscores."""
     return f"{SECRET_PREFIX}{name.replace('-', '__')}_"
@@ -156,6 +162,8 @@ def _emails(value: Any) -> list[str]:
     return sorted(set(found))
 
 
+# we only send the invite. each person picks their own master password on the vault itself, so we never hold a key
+# that opens anything.
 def _vaultwarden_invite(db, app: App, emails: list[str]) -> dict[str, str]:
     """Invite each email to Vaultwarden through its admin page. Returns email to result."""
     manifest = base.manifest_of(app)
@@ -188,6 +196,8 @@ def _vaultwarden_invite(db, app: App, emails: list[str]) -> dict[str, str]:
     return results
 
 
+# what "subscribe" means is different for every app, so its a dict: kind -> function. a new kind of shared app = one
+# more line here.
 ACCESS = {"vaultwarden": _vaultwarden_invite}
 
 
@@ -205,6 +215,7 @@ def subscribe(db, org_id: int, name: str, emails: Any, actor: str | None) -> dic
     if sub is None:
         sub = SharedAppSubscription(app_id=app.id, organization_id=org_id, invited=[], created_by=actor)
         db.add(sub)
+    # only remember the ones that worked. the person can try the failed ones again.
     done = [email for email, result in results.items() if not result.startswith("not ")]
     sub.invited = sorted({*(sub.invited or []), *done})
     db.commit()

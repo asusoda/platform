@@ -106,6 +106,8 @@ def _name(value: object) -> str:
     return value.strip()
 
 
+# careful with the hidden ones: if a module is off, the officer doesnt see its events in the form, so the form
+# doesnt send them. that doesnt mean they want them gone.
 def _events(org: Organization, value: object, saved: object = ()) -> list[str]:
     """The chosen event keys, which may be none. Saved keys of a module that is off stay, as the officer cannot see
     them."""
@@ -270,6 +272,7 @@ def deliveries(
         query = query.filter(Delivery.destination_id == number)
     if (number := _number("before", before)) is not None:
         query = query.filter(Delivery.id < number)
+    # ask for one more than we show. if we get it, there is a next page. cheaper than counting everything.
     rows = query.order_by(Delivery.id.desc()).limit(size + 1).all()
     guild_id = str(org.guild_id) if org.guild_id else None
     page = rows[:size]

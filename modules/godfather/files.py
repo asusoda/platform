@@ -3,6 +3,9 @@
 Every path is absolute and normalized before use. Shell commands quote every argument.
 """
 
+# a file browser for the pod, but there is no special server on the pod for it. its just ssh, the same thing you use
+# in the terminal, driven from python.
+
 import io
 import posixpath
 import shlex
@@ -29,6 +32,7 @@ class FilesError(ServiceError):
     """A file operation on a pod failed or was refused."""
 
 
+# make it absolute and flatten all the ".." first. then the checks later look at the real path.
 def clean_path(path: object) -> str:
     """An absolute, normalized POSIX path, or FilesError."""
     if not isinstance(path, str) or not path.startswith("/") or "\x00" in path or len(path) > 4096:
@@ -175,6 +179,7 @@ class PodFiles:
         self._sftp_call(self._sftp.getfo, target, buffer)
         return buffer.getvalue()
 
+    # the name comes from someones browser. "../../etc/passwd" is also a name, so no slashes.
     def upload(self, directory: object, filename: object, stream: Any) -> str:
         """Store an uploaded file in a directory. Returns its path."""
         if not isinstance(filename, str) or not filename or "/" in filename or filename in (".", ".."):
@@ -192,6 +197,7 @@ class PodFiles:
     def delete(self, path: object) -> None:
         """Delete a file, or a directory with everything in it."""
         target = clean_path(path)
+        # we are root and this ends in rm -rf. so a few folders are simply off limits.
         if target in ("/", "/workspace", "/root", "/home"):
             raise FilesError("That directory cannot be deleted")
         self._remove(target)

@@ -1,5 +1,9 @@
 """Member lookup, upsert and the member field helpers. No Flask here."""
 
+# one person, many clubs. so a user row is the person (name, email, student id) and a membership row is "this person
+# is in this org". the user row is shared by all the clubs, and thats why half of this file is careful about who may
+# change what.
+
 import functools
 import uuid
 from collections.abc import Mapping
@@ -37,6 +41,8 @@ LEGACY_MEMBER_KEYS = {"asu_id": "student_id", "academic_standing": "class_standi
 UNIQUE_USER_FIELDS = ("username", "email", "discord_id", "student_id")
 
 
+# old clients still say asu_id and academic_standing, but the columns have other names now. rename them right at the
+# door, so the rest of the code only knows one name.
 def member_input(data: Mapping[str, Any]) -> dict[str, Any]:
     """Request fields with each legacy key renamed to its column. A column name sent as well wins."""
     fields = {key: value for key, value in data.items() if key not in LEGACY_MEMBER_KEYS}
@@ -60,6 +66,8 @@ def member_fields(user: User, membership: UserOrganizationMembership | None = No
     return fields
 
 
+# merge, dont replace. if the form sends only the shirt size, the dietary field from last month has to stay. and to
+# really remove one you send null.
 def merge_profile_fields(membership: UserOrganizationMembership, changes: Any) -> str | None:
     """Merges changes into the membership's profile fields; a null value removes the key. Returns an error or None."""
     if not isinstance(changes, Mapping):
@@ -108,6 +116,8 @@ def active_membership(db, user_id, organization_id) -> UserOrganizationMembershi
     )
 
 
+# say ana is in two clubs. an officer of club A fixes her name -> it changes in club B as well, because its the same
+# row. so officers may only edit people who are in their club and nowhere else.
 def officer_may_edit(db, user_id, organization_id) -> bool:
     """Whether an officer of the org may change the user's own fields: the user is a member of this org only."""
     memberships = db.query(UserOrganizationMembership.organization_id).filter_by(user_id=user_id, is_active=True).all()
@@ -189,6 +199,8 @@ def update_member(db, organization_id, user_identifier, data: Mapping[str, Any])
     return {"user": user, "membership": membership, "updated_fields": updated_fields, "errors": errors}
 
 
+# is this person new or do we know them already? people sign up with an email today and with discord tomorrow. so
+# try one thing after the other, and only when nothing matches its really someone new.
 def _find_for_upsert(db, user_data, discord_id, user_identifier):
     """The existing user by identifier, then email, student id and Discord id, or None."""
     user = None
@@ -203,6 +215,8 @@ def _find_for_upsert(db, user_data, discord_id, user_identifier):
     return user
 
 
+# we looked, nobody had this email, so we insert. but between the look and the insert somebody else was faster. so
+# the insert fails, and that actually tells us the person exists now -> just use them.
 def _recover_duplicate_email(db, organization_id, email):
     """After a duplicate email error: the user with that email, made an active member of the org, or None."""
     try:
@@ -232,6 +246,7 @@ def _recover_duplicate_email(db, organization_id, email):
         return None
 
 
+# goes into a discord channel, so no email in here.
 def _announce_join(organization_id, user: User) -> None:
     """Send the member.joined event. The message has the name and username, not the email."""
     fields = (("Username", str(user.username or "-")),)
@@ -254,7 +269,11 @@ def manage_user_in_organization(
 
         if user:
             updated_fields = []
+            # and it can get worse than a wrong name: an officer could add a member of another club with their own
+            # discord id, and from then on they ARE that person, with all the points.
             if by_officer and not officer_may_edit(db, user.id, organization_id):
+                # this person is also in another club. so we still add them to this one, but what the officer typed
+                # about them is dropped.
                 user_data, discord_id = {}, None
             for field, value in user_data.items():
                 if value is not None and hasattr(user, field):
@@ -402,6 +421,7 @@ NO_MEMBERS_INTENT = (
 )
 
 
+# one for the whole process, so everybody shares the same discord cache.
 @functools.cache
 def bot_directory() -> DiscordDirectory:
     """A DiscordDirectory with the bot token, for callers that have no Flask app, such as tools."""
@@ -450,6 +470,8 @@ def _chunks(values: list, size: int = SYNC_CHUNK):
         yield values[start : start + size]
 
 
+# a server can have thousands of people, and one query per person would take forever. so load everything first
+# (users, memberships, taken usernames) in chunks of 500, and then the loop only has to look things up in memory.
 def sync_discord_members(db, organization_id: int, members: list[dict], dry_run: bool = False) -> dict:
     """Make each Discord member a member of the org. Commits unless dry_run.
 
@@ -459,9 +481,11 @@ def sync_discord_members(db, organization_id: int, members: list[dict], dry_run:
     """
     wanted = {str(m["id"]): m for m in members if str(m.get("id", "")).isdigit() and not m.get("bot")}
     ids = list(wanted)
+    # round 1: who of them do we know already
     users: dict[str, User] = {}
     for chunk in _chunks(ids):
         users |= {str(u.discord_id): u for u in db.query(User).filter(User.discord_id.in_(chunk)).all()}
+    # round 2: of those we know, who is in this org (or was once)
     memberships: dict[int, UserOrganizationMembership] = {}
     user_ids = [int(u.id) for u in users.values()]
     for chunk in _chunks(user_ids):
@@ -475,6 +499,8 @@ def sync_discord_members(db, organization_id: int, members: list[dict], dry_run:
         )
         memberships |= {int(cast(int, m.user_id)): m for m in rows}
     usernames = [str(wanted[i].get("username")) for i in ids if i not in users and wanted[i].get("username")]
+    # round 3: which usernames are gone already. usernames are unique for us, but someone could have picked theirs
+    # here before we ever saw their discord.
     taken: set[str] = set()
     for chunk in _chunks(usernames):
         taken |= {str(name) for (name,) in db.query(User.username).filter(User.username.in_(chunk)).all()}
@@ -499,6 +525,7 @@ def sync_discord_members(db, organization_id: int, members: list[dict], dry_run:
             db.add(UserOrganizationMembership(user_id=user.id, organization_id=organization_id))
             continue
         membership = memberships.get(int(user.id))
+        # already in, nothing to do. so you can run this sync ten times and nobody is added twice.
         if membership is not None and membership.is_active:
             counts["already"] += 1
             continue

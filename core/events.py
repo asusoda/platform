@@ -9,6 +9,9 @@ KEEP_COUNT. An emit() from inside events.deliver does nothing, so an error logge
 another delivery. No Flask here.
 """
 
+# the module that something happened to shouldnt know who wants to hear about it. so it just says emit("job.failed",
+# ...) and its done. who gets a discord message, a slack message or nothing is decided somewhere else.
+
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
@@ -42,6 +45,8 @@ class Event:
     module: str | None = None
 
 
+# one shape for all of them. discord wants embeds, slack wants blocks, a webhook wants plain json, and each sender
+# translates from this one.
 @dataclass(frozen=True)
 class Message:
     """One event or post as text. Each kind of destination turns it into the body its service reads."""
@@ -105,6 +110,7 @@ declare("job.failed", "Failed job runs", "A background job for the org fails, su
 _organizations = sql_table("organizations", column("id"), column("prefix"), column("config", JSON))
 
 
+# never raises. an alert that cant be sent must not break the thing it was reporting about.
 def emit(org: int | str | None, event: str, message: Message, server: bool = False) -> None:
     """Queue the event for the org (an id or a prefix). server also sends it to ERROR_WEBHOOK_URL. Never raises."""
     if (org is None or org == "") and not server:
@@ -112,6 +118,8 @@ def emit(org: int | str | None, event: str, message: Message, server: bool = Fal
     if event not in EVENTS:
         logger.warning("event not declared event=%s", event)
         return
+    # same loop danger as in jobs.py: delivering fails -> logs an error -> the error sends an event -> deliver ->
+    # fails...
     if jobs.current_job.get() == DELIVER_JOB:
         logger.info("event skipped inside %s event=%s org=%s", DELIVER_JOB, event, org)
         return

@@ -14,6 +14,9 @@ GODFATHER_POD_IMAGE in .env gives it. The other files of the service:
 - schedule.py: sessions that start and stop a pod
 """
 
+# godfather = gpu pods for members. most of this is talking to a cloud that costs real money per hour, so the
+# question behind nearly every odd looking line is: can we end up paying for a pod that nobody knows about?
+
 import uuid
 from typing import cast
 
@@ -127,6 +130,8 @@ def create_pod(
     if not isinstance(data, dict):
         raise GodfatherError("Send a JSON object")
     data = cast(dict, data)
+    # making a pod is slow. so the browser gives up, or someone clicks again, and now there are two pods. so the
+    # browser sends an id with the request: same id twice = same pod.
     request_id = _request_id(data.get("request_id"))
     if request_id is not None:
         earlier = db.query(ComputePod).filter_by(organization_id=org_id, request_id=request_id).first()
@@ -140,6 +145,8 @@ def create_pod(
     row = _row(org_id, provider, settings, info)
     row.created_by = creator
     if request_id is not None:
+        # the database does the hard part here: the id is unique, so if two requests come at the same time, only one
+        # insert works and the other one gets the 409.
         # Saved with no sharing, so members never see the row before the pod exists
         row.pod_id, row.request_id = f"{base.PENDING_PREFIX}{request_id}", request_id
         db.add(row)
@@ -178,6 +185,8 @@ def _prepare(db, org_id: int, data: dict, default_image: str) -> tuple[dict, dic
     return body, settings, info
 
 
+# when a create times out we look for a pod with our name and take it. but not one that already belongs to something
+# else.
 def _held(db, org_id: int, provider: str) -> set[str]:
     """The pod ids that a Godfather pod or an app of the org already has."""
     pods = db.query(ComputePod.pod_id).filter_by(organization_id=org_id, provider=provider)
@@ -231,6 +240,8 @@ RECREATE_KEYS = (
 )
 
 
+# order matters: make the new one first, and only delete the old one when the new one is there and saved. if it
+# breaks in the middle, you have one pod too many, and not zero.
 def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.HostingClient | None = None) -> dict:
     """Replace a pod with a new one from the default image. The old pod and its disk are deleted. Commits.
 
@@ -249,6 +260,7 @@ def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.H
     row.allowed_users = list(cast(list, old.allowed_users) or [])
     row.created_by = old.created_by
     db.add(row)
+    # the pod id is new, so move the scheduled sessions over to it.
     db.query(ComputeSession).filter_by(organization_id=org_id, pod_id=pod_id).update(
         {"pod_id": row.pod_id}, synchronize_session=False
     )
@@ -328,6 +340,7 @@ def act(
         base.call(client.start_pod, pod_id)
     elif action == "stop":
         base.call(client.stop_pod, pod_id)
+    # there is no restart in the api. so stop and start.
     elif action == "restart":
         base.call(client.stop_pod, pod_id)
         base.call(client.start_pod, pod_id)
@@ -335,6 +348,7 @@ def act(
         try:
             client.delete_pod(pod_id)
         except hosting.HostingError as e:
+            # we wanted it gone, and its gone. so thats a success.
             # A pod already deleted on the provider is forgotten here too
             if e.status != 404:
                 raise base.hosting_error(e) from e

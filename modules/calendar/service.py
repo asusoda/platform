@@ -39,6 +39,9 @@ events.declare(
     "calendar",
 )
 
+# the officers write their events in notion, because thats where they plan. but people want them in their own
+# calendar and on the website. so notion is the truth, and google is only a copy that we keep up to date. it goes
+# one way, never back.
 DEFAULT_SYNC_CRON = "0 6 * * *"
 MAX_CRON = 100
 
@@ -69,6 +72,8 @@ def _finish(db, org: Organization, result: dict[str, Any], missing: list[Propert
         logger.info("calendar sync done org=%s events=%s", org.id, len(result.get("events_processed", [])))
 
 
+# we only want links for events that are on the website. without this google would send us every event since the
+# club exists.
 def _lookup_start(frontend_events: list[dict[str, Any]]) -> str | None:
     """One day before the earliest event start, as an RFC 3339 time, or None without events.
 
@@ -98,6 +103,7 @@ class MultiOrgCalendarService:
         self.gcal_client = GoogleCalendarClient(self.logger)
         self.notion_client = NotionCalendarClient(self.logger)
 
+    # own key first, then the shared one of the server. so a small club can start without setting up anything.
     def notion_for(self, db, org) -> NotionCalendarClient:
         """The org's own Notion integration if it has saved a token, else the instance-wide one."""
         token = secrets.get_secret(db, org.id, NOTION_SECRET)
@@ -161,6 +167,8 @@ class MultiOrgCalendarService:
         finally:
             db.close()
 
+    # in order: is there a database -> does it have the columns we need -> is there a google calendar (make one if
+    # not) -> read notion -> make google look the same.
     def _sync(self, db, org: Organization, missing: list[Property]) -> dict[str, Any]:
         """One sync of the org. Adds each Notion property it finds missing to missing."""
         if not org.notion_database_id:
@@ -345,6 +353,8 @@ def sync_cron(org: Organization) -> str:
     return org.calendar_sync_cron or default_sync_cron()
 
 
+# we dont keep a timer per org. we ask "when should it have run the last time?" and "did we try after that?". so if
+# the server was off for a night, it just catches up at the next look.
 def is_due(org: Organization, now: datetime) -> bool:
     """Whether the org's schedule fired after its last sync attempt. now is naive UTC, as the columns are."""
     local = now.replace(tzinfo=UTC).astimezone(ZoneInfo(config.TIMEZONE))
@@ -376,6 +386,8 @@ def sync_due() -> dict[str, int]:
     """Sync each org whose schedule fired since its last attempt."""
     db = db_connect.SessionLocal()
     try:
+        # only keep the ids and close the session. the syncs talk to notion and google and take a while, no reason
+        # to hold a db connection for all that time.
         due = [int(org.id) for org in due_organizations(db)]
     finally:
         db.close()

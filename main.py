@@ -1,3 +1,13 @@
+# this is the door of the api. everything that comes in over http passes here, and the order below is the order it
+# happens:
+#
+# 1. build the flask app, cors, secret key, max body size
+# 2. hooks that run around EVERY request (log it, audit it, drop stale cache)
+# 3. load the modules, each one brings its own routes
+# 4. tools and jobs get registered too
+#
+# so no feature lives here. if you look for "how do points work", its in modules/points.
+
 import asyncio
 import os
 import secrets
@@ -40,6 +50,8 @@ class App(Flask):
 
 
 app = App("SoDA internal API", static_folder=None)
+# cors = the browser asking us "is this site allowed to call you?". only a list, never "*", because we also send
+# cookies (supports_credentials) and browsers refuse the two together anyway.
 CORS(
     app,
     resources={
@@ -111,6 +123,8 @@ def health():
     ), 200
 
 
+# flask runs after_request hooks backwards, last registered runs first. keep that in mind if you ever need one of
+# these to see what another one did.
 register_request_logging(app, token_manager)
 
 register_error_responses(app)
@@ -126,6 +140,7 @@ def start_cache_listener():
     cache.start_listener()
 
 
+# 404 and not 403. 403 says "its here but not for you", 404 says nothing.
 @app.before_request
 def refuse_disabled_routes():
     """A path that starts with a DISABLED_ROUTES prefix gets the 404 of an unknown route."""
@@ -174,6 +189,9 @@ def initialize_app():
     # With the reloader, Werkzeug runs this file in a parent and a child process. Only the child
     # (WERKZEUG_RUN_MAIN) starts the bot, so each scheduled post goes out once.
     # In production RUN_BOT_IN_API is false and bot_main.py runs the bot.
+    # on my laptop its nice that one command starts the api and the bot together. in production they are two
+    # processes, because with more than one api worker we would get more than one bot, and every scheduled post
+    # would go out twice.
     run_bot = os.environ.get("RUN_BOT_IN_API", "true").lower() == "true"
     if not run_bot:
         logger.info("RUN_BOT_IN_API is false; the bot runs in its own process")

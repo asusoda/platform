@@ -88,6 +88,8 @@ class GameCog(commands.Cog):
     async def on_ready(self):
         await self.restore()
 
+    # on_ready can fire more than once, discord reconnects sometimes. so skip the servers that already have a
+    # session.
     async def restore(self) -> None:
         """Build a session from each active_game row whose server has none. A server the bot is not in is skipped."""
         db = db_connect.SessionLocal()

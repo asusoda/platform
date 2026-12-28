@@ -4,6 +4,7 @@ from core.db import db_connect
 from core.jobs import JobBusy, defer, job
 
 
+# runs every minute, but only looks at orgs that are deploying right now. most minutes thats nobody.
 @job("hosting.check_deployments", cron="* * * * *", audit=False)
 def check_deployments() -> None:
     """Queue one deployment check for each org with a deploying app, and one for the shared apps."""

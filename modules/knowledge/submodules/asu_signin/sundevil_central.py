@@ -25,6 +25,8 @@ _FILLER = frozenset(
 )
 
 
+# their search takes all the words as one phrase. so "clubs for chess" finds nothing and "chess" finds the chess
+# club.
 def keywords(raw: str) -> str:
     """The search words Sun Devil Central can match as one phrase. Only filler words give no search."""
     return " ".join(w for w in raw.split() if w.lower().strip(".,?!") not in _FILLER)
@@ -97,6 +99,8 @@ def _search_term(page_url: str, param: str) -> str:
     return values[0].strip() if values else ""
 
 
+# their search also matches inside words, so "art" gives you every "startup" club. keep the ones with the whole
+# word, and names before descriptions.
 def _rank(entries: list[tuple[str, str]], search: str) -> tuple[list[tuple[str, str]], str]:
     """The entries with every search word whole, name matches first, and a note on what was left out."""
     words = [re.compile(rf"\b{re.escape(w)}\b", re.IGNORECASE) for w in search.split()]

@@ -4,6 +4,9 @@ the spread (min to max) of throughput and latency percentiles, as a Markdown tab
     python3 benchmarks/load/summarize.py results.jsonl
 """
 
+# one run can be lucky. so every setup runs a few times, we show the middle one, and next to it the min and the max
+# so you can see how much it jumps around.
+
 import json
 import statistics
 import sys

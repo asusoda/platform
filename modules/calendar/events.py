@@ -85,6 +85,8 @@ def extract_property(properties: dict, name: str, prop_type: str) -> Any | None:
         return None
 
 
+# notion has its format, google has another one, the website a third. so there is one shape in the middle: notion ->
+# this -> google, notion -> this -> website. without it every side would have to know every other side.
 @dataclass
 class CalendarEventDTO:
     """An event from a Notion page, on its way to Google Calendar or the website."""

@@ -32,6 +32,8 @@ def extract_hours(fetched: Fetched) -> str:
         parent = names.get(loc.get("parent_lid"))
         label = f"{parent} > {name}" if parent else name
         if pairs:
+            # every line carries its own library name and dates. so if search finds only this one line, it still
+            # makes sense.
             out.append(f"{label}: {'; '.join(pairs)}")
     return "\n".join(out)
 

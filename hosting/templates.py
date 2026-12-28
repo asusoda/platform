@@ -5,6 +5,9 @@ officer fills in. Creating an app from a template fills the inputs, saves secret
 and registers the manifest inline through service.put_app.
 """
 
+# writing a manifest from zero is a pain. a template is a manifest with holes in it: we ask for the values, fill the
+# holes, and from there its a normal app.
+
 import copy
 import functools
 import re
@@ -108,6 +111,8 @@ def _check(name: str, data: Any) -> dict:
     keys = [_input_key(item) for item in inputs]
     if len(keys) != len(set(keys)):
         raise ValueError(f"{name}: two inputs have the same key")
+    # fill it with dummy values and check it when we load. so a broken template shows up right away, and not when an
+    # officer clicks create.
     sample = _fill(name, manifest, inputs, {_input_key(i): _SAMPLES.get(i["kind"], "x") for i in inputs})
     try:
         manifests.validated(sample)

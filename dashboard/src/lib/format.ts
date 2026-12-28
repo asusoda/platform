@@ -1,5 +1,6 @@
 // Display helpers for times, numbers and run states.
 
+// if we dont say its UTC, the browser thinks its your local time, and in arizona everything would be 7 hours off.
 // Reads an API timestamp; one with no offset is UTC.
 function parse(iso: string): Date {
   return new Date(iso.endsWith('Z') || /[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);

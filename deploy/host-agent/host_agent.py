@@ -10,6 +10,10 @@ A service is a container, or a host process that listens on a port that a proxy 
 names. Each service has the domains whose proxy host forwards to one of its ports. Standard library only.
 """
 
+# the api lives in a container, so it cant see what else runs on the machine. this small thing runs outside, looks
+# around, and writes what it sees into a json file the api can read. one direction only: nothing the api does can
+# reach back into this program.
+
 import argparse
 import json
 import logging
@@ -131,6 +135,9 @@ def _cgroup_number(cgroup: str, name: str) -> int | None:
     return int(raw) if raw.isdigit() else None
 
 
+# the containers were easy, podman lists them. but some services run straight on the host with no container. how do
+# we find those? go from the port: who listens on it -> pid -> cgroup -> systemd unit. and the unit name is the
+# service name.
 def processes(ports: set[int], found: list[dict], domains: dict[int, list[str]]) -> list[dict]:
     """Host processes that listen on one of the ports, grouped by systemd unit. A port of a container on the host
     network goes on that container."""
@@ -192,6 +199,8 @@ logger = logging.getLogger("host_agent")
 STALE_SECONDS = 600
 
 
+# write to a temp file and then rename. a rename is all or nothing, so the api sees the old file or the new one,
+# never half of it.
 def write(path: Path, data: dict) -> None:
     """Write the file in one step, so the API never reads half a file.
 

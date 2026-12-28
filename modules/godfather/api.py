@@ -32,6 +32,8 @@ def _body():
 _officer_route = functools.partial(officer_route, godfather_blueprint)
 
 
+# two ways in: the website (a discord session) and the cli (a plat_ token). same rules for both, a token doesnt get
+# you more than a login.
 def _member_route(rule: str, methods: list[str]):
     """A member route under /<org_prefix>/me. The view gets (db, org, discord_id, **path args).
 

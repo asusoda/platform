@@ -14,6 +14,7 @@ ARIZONA = ZoneInfo("America/Phoenix")
 _TERM_DIGIT = {"spring": "1", "summer": "4", "fall": "7"}
 
 
+# Fall 2026 -> "2" + "26" + "7" = 2267
 def term_code(term: str) -> str:
     """Fall 2026 to 2267. Raises QueryError on anything else."""
     parts = term.strip().split()
@@ -42,6 +43,8 @@ def clock(moment: datetime.datetime) -> str:
 _SEASONS = ("spring", "summer", "fall")
 
 # Words a student writes around a course, which the catalog keyword box cannot match.
+# "when does cse 340 meet and who teaches it" -> the search box of the catalog would look for the word "teaches" and
+# find nothing. so throw those out and only "cse 340" is left.
 _INTENT = frozenset(
     "about any are availability available class classes course courses credit credits description do does enrol "
     "enroll enrollment full get have hours instructor is left many me meet meeting offered open prereq prereqs "
@@ -69,6 +72,8 @@ def term_in(query: str) -> str | None:
     return None
 
 
+# "in 340 seats" also looks like letters + number, thats why the filler words get checked too when the two are
+# separate words.
 def _subject(word: str) -> bool:
     return 2 <= len(word) <= 4 and word.isascii() and word.isalpha()
 
@@ -78,6 +83,7 @@ def _number(word: str) -> bool:
     return len(digits) == 3 and digits.isdigit() and len(word) - len(digits) <= 1
 
 
+# two ways people write it: CSE340 and CSE 340. first look for the glued one, then for two words next to each other.
 def code_in(query: str) -> str | None:
     """The course code query names, like CSE 310, written as the catalog spells it."""
     words = [w for w in "".join(c if c.isascii() and c.isalnum() else " " for c in query).split() if w]

@@ -1,5 +1,7 @@
 """search: the org's stored pages first, then the live query a source names, then the web. No Flask here."""
 
+# one search box, three places to look, cheapest first: what we already have -> the live page -> the whole web.
+
 import datetime
 import os
 from zoneinfo import ZoneInfo
@@ -16,6 +18,8 @@ NOTHING = (
     "Nothing came back for that query. Search again with the subject named differently or with no source, or "
     "read the page when you know its url."
 )
+# we dont refuse old pages, we just say it. the agent can decide if the dining hours from three weeks ago are good
+# enough.
 OLD = "Some pages are old. When the answer rests on a detail that changes, read the url again for the current page."
 
 
@@ -100,6 +104,8 @@ def find(db, org_id: int, org_prefix: str, query: object, source: object = None)
     if not isinstance(source, str) or source not in SOURCES:
         raise KnowledgeError(f"source {source!r} is not one of: {', '.join(SOURCES)}")
     _, live = SOURCES[source]
+    # some sources are never saved because they change all the time (like open seats). for those a stored answer
+    # would be wrong, so always go live.
     if live.index:
         stored = _stored(db, org_id, query, live.category)
         if stored is not None:

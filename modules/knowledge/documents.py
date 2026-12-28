@@ -4,6 +4,9 @@ Each file becomes one source under the key <folder>/<file name>. Uploading a fil
 again replaces its passages. Uploaded sources are not crawled; delete them like any other source.
 """
 
+# same road as a crawled page: text -> chunks -> embed -> save. just that the text comes out of a file someone
+# dropped in.
+
 import hashlib
 import io
 import re
@@ -40,6 +43,7 @@ class Upload:
     data: bytes
 
 
+# file names are wild: spaces, emojis, C:\Users\... so keep the last part and turn everything strange into a dash.
 def _key_name(filename: str) -> str:
     """The file name as the last part of a source key: lower case, unsafe characters as -."""
     base = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
@@ -63,6 +67,8 @@ def _docx_text(data: bytes) -> str:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             info = archive.getinfo("word/document.xml")
+            # a docx is really a zip with xml inside. and a small zip can unpack into gigabytes, so ask for the size
+            # before unpacking it.
             if info.file_size > MAX_DOCX_XML_BYTES:
                 raise KnowledgeError("The Word file is too large")
             root = ElementTree.fromstring(archive.read(info))
@@ -174,6 +180,8 @@ def _index(db, org_id: int, key: str, item: Upload, category: str, public: bool,
     """Index the file as the source key. The content hash covers the bytes and the chunk settings."""
     tuning = settings.for_org(db, org_id)
     digest = hashlib.sha256(item.data)
+    # why are the chunk settings in the hash? because same file + new chunk size = different chunks. so it has to
+    # count as changed.
     digest.update(f"\0{tuning['chunk_chars']}:{tuning['chunk_overlap']}".encode())
     content_hash = digest.hexdigest()
 
@@ -189,5 +197,7 @@ def _index(db, org_id: int, key: str, item: Upload, category: str, public: bool,
         return {"changed": False, "chunks": int(current.chunk_count or 0)}
     text, title = text_of(item)
     if not text.strip() and item.name.lower().endswith(".pdf"):
+        # a scanned pdf is just photos of paper. it opens fine, it just has zero text. better say that than index
+        # nothing.
         raise KnowledgeError("The PDF has no text layer. A scanned PDF needs text recognition first")
     return index_text(db, source, text, title or item.name, content_hash, embedder, force=True)

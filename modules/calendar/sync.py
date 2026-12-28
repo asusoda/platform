@@ -1,5 +1,9 @@
 """Make a Google Calendar match the events read from Notion."""
 
+# how do we know which google event belongs to which notion page? we write the notion page id into the google event,
+# in a hidden field. so the next time we can find it again, even if the title and the date changed. and an event
+# without that field was made by a person, we dont touch it.
+
 from .clients import GoogleCalendarClient
 from .events import CalendarEventDTO
 
@@ -33,6 +37,8 @@ def update_google_calendar(
     Google events cannot be read.
     """
     existing = gcal.get_all_events(calendar_id, time_min=None)
+    # None is "google didnt answer" and [] is "the calendar is empty". if we mixed them up, we would create every
+    # event a second time.
     if existing is None:
         logger.error("calendar sync stopped calendar=%s: Google events not read", calendar_id)
         return []
@@ -49,6 +55,7 @@ def update_google_calendar(
     results = [r for r in (_write_event(gcal, dto, by_page, calendar_id) for dto in parsed_events) if r]
 
     synced_pages = {dto.notion_page_id for dto in parsed_events}
+    # in google but not in notion anymore -> somebody deleted or unpublished it. so it goes away here too.
     orphans = {e["id"] for e in managed if e.get("id") and _notion_page_id(e) not in synced_pages} - duplicates
     if duplicates:
         gcal.batch_delete_events(calendar_id, sorted(duplicates), "delete_duplicates")

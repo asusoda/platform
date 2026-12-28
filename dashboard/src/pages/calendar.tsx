@@ -153,6 +153,8 @@ export function SyncProblem({ saved }: { saved: CalendarSettings }) {
   );
 }
 
+// a day with no time is the classic trap. new Date("2026-10-08") is midnight in UTC, and in arizona thats still
+// october 7. so split it by hand and build a local date.
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 // An event start as a short local date, with the time when the event has one.

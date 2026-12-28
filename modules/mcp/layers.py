@@ -8,6 +8,10 @@ also runs by its own name.
 The guide tool serves the skills in skills/ at the repo root: how to use Platform MCP for a task.
 """
 
+# why layers? if an agent saw every tool of every module at once, it would read thousands of words before doing
+# anything. so: the base is always there, a connected service is there once you connected it, and modules only open
+# when the agent asks.
+
 from collections import Counter
 from pathlib import Path
 
@@ -51,6 +55,8 @@ def grouped(specs: list[ToolSpec], kind: str) -> dict[str, list[ToolSpec]]:
     return found
 
 
+# sounds complicated for "which module is this". its because the tool is called store.something, but the module
+# behind it is points.store. so try the exact name -> then the parent -> then whatever most of the tools belong to.
 def owner(name: str, specs: list[ToolSpec]) -> str:
     """The module of a module domain, such as points or points.store for store.
 
@@ -99,6 +105,7 @@ def guides() -> list[dict]:
     return found
 
 
+# name comes from outside and we use it in a path. so only names that we listed ourselves.
 def guide(name: str) -> str | None:
     """The text of one skill in skills/, or None."""
     if name not in {item["name"] for item in guides()}:

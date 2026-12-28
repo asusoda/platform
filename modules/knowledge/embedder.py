@@ -12,6 +12,9 @@ An org's embedder counts each text it embeds against the org's knowledge.embeddi
 agent memory, whichever service it uses.
 """
 
+# embedding = turn a text into a list of numbers, so that texts that mean something similar get numbers that are
+# close. we dont run the model here, we just ask a service for it.
+
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -58,6 +61,7 @@ class Embedder:
     query_prefix: str = ""
     # An org's own service must stay on a public address; the deployment's may be on the private network
     public_only: bool = False
+    # count first, embed second. if we did it the other way around, the money is already gone when we say no.
     # Called with the number of texts before each embed; raises when the org is over its limit
     meter: Callable[[int], None] | None = field(default=None, compare=False, repr=False)
 
@@ -69,6 +73,8 @@ class Embedder:
             vectors.extend(self._post(texts[start : start + BATCH]))
         return vectors
 
+    # some models want to know if this is a question or a document, so the question gets a small text in front.
+    # documents dont.
     def embed_query(self, text: str) -> list[float]:
         return self.embed([self.query_prefix + text])[0]
 
@@ -92,6 +98,8 @@ class Embedder:
             )
             response.raise_for_status()
             rows = enumerate(response.json()["data"])
+            # the api gives every vector an index and we sort by it. if we just trust the order and its wrong once,
+            # every text has somebody elses vector, and nothing crashes. search just gets weird.
             data = [row for _, row in sorted(rows, key=lambda pair: pair[1].get("index", pair[0]))]
             vectors = [[float(x) for x in row["embedding"]] for row in data]
         except net.NotPublic as e:

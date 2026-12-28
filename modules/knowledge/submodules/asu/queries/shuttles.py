@@ -25,6 +25,8 @@ _ROUTES = {
 }
 
 
+# the tracker page has the api url written in its own javascript. we could copy it once and hardcode it, but when
+# they change it we are broken. so read it fresh every time.
 def answer(params: dict[str, str]) -> tuple[str, str]:
     """Reads the tracker API: its key from the tracker page, then routes, stops and ETAs."""
     found = _API.search(get_text(TRACKER))
@@ -48,6 +50,7 @@ def render(
     now: datetime.datetime,
 ) -> str:
     """One block per route in service: every stop with its next two buses, soonest first."""
+    # the arrival times only have stop ids, the names are in another list. so make a small lookup first.
     names = {s["stopID"]: s.get("longName", "") for s in stops}
     lines = [f"Live shuttle times as of {clock(now)} Arizona time."]
     for route in routes:

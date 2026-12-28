@@ -1,5 +1,9 @@
 """Products, orders and checkout of the store, and the bodies its routes return. No Flask here."""
 
+# the store is where points turn into real things, so its basically a small bank. two rules carry the whole file:
+# the price comes from our catalog and never from the browser, and points are never edited, we only add rows. buying
+# = a minus row, refund = a plus row. the balance is just the sum.
+
 import math
 from collections import Counter
 from collections.abc import Callable
@@ -39,6 +43,8 @@ def normalize_category(value):
     return value
 
 
+# we dont charge what the client sent, but we do look at it. if its different, the person was looking at an old
+# price and we should tell them. why half a cent and not ==? because floats, 0.1 + 0.2 isnt 0.3.
 def prices_mismatch(total_amount, priced) -> bool:
     """True if the client's total or a client unit price differs from the catalog by more than half a cent.
 
@@ -49,6 +55,7 @@ def prices_mismatch(total_amount, priced) -> bool:
     )
 
 
+# nan is a fun one: nan <= 0 is false, so it would walk right past a normal check. thats why isfinite is there.
 def parse_total(value) -> float:
     """The client's total as a positive number. Raises StoreError for a value that is not a positive number."""
     if isinstance(value, bool):
@@ -86,6 +93,8 @@ def price_items(db, organization_id, items) -> tuple[list[OrderItem], list[tuple
         found = product(db, product_id, organization_id, for_update=True)
         if not found:
             raise StoreError(f"Product {product_id} not found", 404)
+        # the same product can be in the cart twice. 3 in stock, two lines with 2 each -> each line alone looks
+        # fine, together its 4. so count per product and not per line.
         wanted[found.id] += quantity
         if found.stock < wanted[found.id]:
             raise StoreError(f"Insufficient stock for product {found.name}")
@@ -110,6 +119,8 @@ def points_number(value: float) -> float | int:
     return int(value) if float(value).is_integer() else value
 
 
+# the name of the entry is how we find it again later. same order id -> same name, so for any order we can always
+# look up what it cost and what was given back.
 def purchase_event(order_id) -> str:
     """The event of the points entry that pays for an order."""
     return f"Storefront Purchase - Order #{order_id}"
@@ -120,6 +131,8 @@ def refund_event(order_id) -> str:
     return f"Refund - Order #{order_id}"
 
 
+# the classic one: you have 100 points and press buy twice, very fast. both requests read 100, both say ok, and you
+# spent 200. so lock the persons row first, and the second one has to wait and then reads the real number.
 def locked_balance(db, user_id, organization_id):
     """The user's points in the org, read after a lock on the user's row that holds until the commit.
 
@@ -153,6 +166,7 @@ def place_order(db, organization_id, user: User, order_items, priced, *, status:
     return create_order(db, order, order_items, organization_id, charge=charge)
 
 
+# what does an order still hold? what it took minus what we gave back.
 def held_points(db, organization_id, order_ids) -> dict[int, float]:
     """The points each order holds: its purchase entry less its refunds. An order with no purchase entry holds 0."""
     ids = list(order_ids)
@@ -194,6 +208,8 @@ def create_order(db, order, order_items, organization_id, charge: float | None =
     try:
         order.organization_id = organization_id
         db.add(order)
+        # flush sends the order to the database so it gets an id, but its not saved yet. we need that id for the
+        # items and for the points entry, and they all get saved together at the end.
         db.flush()
 
         for item in order_items:
@@ -263,6 +279,7 @@ def order(db, order_id, organization_id, for_update: bool = False):
     return (query.with_for_update() if for_update else query).first()
 
 
+# an old order still points at this product. delete it and the order has no idea what was bought.
 def _check_no_orders(db, product_ids) -> None:
     """Raises StoreError 409 if an order item refers to one of the products."""
     if db.query(OrderItem.id).filter(OrderItem.product_id.in_(product_ids)).first():
@@ -357,6 +374,8 @@ def _refund(db, order: Order, organization_id) -> None:
         )
         .all()
     )
+    # add up everything this order did to the points. bought for 50 -> -50 -> we owe 50. already refunded -> 0 ->
+    # nothing. so cancelling twice cant give the points back twice.
     owed = -sum(float(row.points or 0) for row in rows)
     if owed > 0:
         db.add(
@@ -381,6 +400,8 @@ def change_order(db, order: Order, data: dict) -> None:
         status = data["status"]
         if status not in ORDER_STATUSES:
             raise StoreError(f"Invalid status. Must be one of: {', '.join(ORDER_STATUSES)}")
+        # cancelled is the end. the stock and the points are already back, so waking the order up again would mean
+        # taking them a second time.
         if order.status == "cancelled" and status != "cancelled":
             raise StoreError("A cancelled order cannot change status. Place a new order.", 409)
         if status == "cancelled" and order.status != "cancelled":
@@ -396,6 +417,8 @@ def remove_order(db, order: Order, organization_id) -> None:
 
     Unless the order is cancelled or delivered, its items go back in stock and its points are refunded.
     """
+    # cancelled -> we already gave everything back. delivered -> the person has the thing, nothing comes back. every
+    # other status still holds stock and points.
     if order.status not in ["cancelled", "delivered"]:
         _restock(db, order, organization_id)
         _refund(db, order, organization_id)

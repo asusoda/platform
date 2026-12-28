@@ -4,6 +4,8 @@ import datetime
 from typing import Any
 
 
+# everything in the database is utc with no timezone on it. mixing naive and aware datetimes throws an error in
+# python, so everyone uses this one and the problem never shows up.
 def utcnow() -> datetime.datetime:
     """The current time in UTC, without tzinfo."""
     return datetime.datetime.now(datetime.UTC).replace(tzinfo=None)

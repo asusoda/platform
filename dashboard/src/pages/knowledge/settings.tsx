@@ -91,6 +91,8 @@ function SettingsDraft({
     const n = number(k);
     return draft[k] !== '' && Number.isFinite(n) && n >= lo && n <= hi && (k === 'max_distance' || Number.isInteger(n));
   };
+  // overlap = how much of the last chunk is repeated in the next one. more than half and we would mostly store the
+  // same text twice.
   const overlapOk = number('chunk_overlap') <= Math.floor(number('chunk_chars') / 2);
   const allOk = (Object.keys(LIMITS) as (keyof typeof LIMITS)[]).every(valid) && overlapOk;
   const chunking = draft.chunk_chars !== String(data.settings.chunk_chars) || draft.chunk_overlap !== String(data.settings.chunk_overlap);

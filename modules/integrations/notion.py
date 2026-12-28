@@ -72,6 +72,7 @@ def _rich(items: Any) -> str:
     return "".join(str(i.get("plain_text") or "") for i in items or [] if isinstance(i, dict))
 
 
+# notion wraps every little value in three layers of json. an agent only wants "Done", not the object around it.
 def value(prop: dict) -> Any:
     """A Notion property as a plain value."""
     kind = prop.get("type")
@@ -142,6 +143,8 @@ def _line(block: dict) -> str | None:
     return None
 
 
+# a page is a tree of blocks and you have to ask for every level separately. so stop at 2 levels and 500 lines, or
+# one big wiki page turns into hundreds of requests.
 def _blocks(db, org, block_id: str, depth: int, lines: list[str]) -> None:
     cursor = None
     while len(lines) < MAX_BLOCKS:
@@ -296,6 +299,7 @@ def notion_create_page(
     properties: dict | None = None,
 ):
     title_value = [{"text": {"content": title}}]
+    # in a database the title column can have any name ("Task", "Name", "Event"). so look up which one it is first.
     if parent_type == "database":
         schema = call(db, org, "GET", f"/databases/{quote(parent_id, safe='')}")
         title_name = next(

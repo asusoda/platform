@@ -10,6 +10,8 @@ from modules.knowledge.content.types import Fetched, Source
 _TIME_MARKS = ("a.m.", "p.m.", "noon", "midnight")
 
 
+# the pdf has two columns, and as text they come one after the other: first all the days, then all the hours. so
+# collect both lists and zip them back together.
 def extract_dining_hours(fetched: Fetched) -> str:
     """One line per venue. The PDF lists a venue's day labels first and their hours after."""
     out: list[str] = []

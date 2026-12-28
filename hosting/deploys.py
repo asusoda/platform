@@ -6,6 +6,10 @@ with the app's pod name first, and again after such a failure, and adopts it ins
 A job polls the health path and marks the deployment healthy or failed.
 """
 
+# a deploy = "run this image tag now". sounds like one api call, but the annoying part is everything that can go
+# wrong in the middle: the provider times out but made the pod anyway, two people press deploy at once, the new
+# version starts and never answers. most of this file is about those.
+
 import datetime
 import json
 from typing import Any, Literal, NoReturn, cast
@@ -42,6 +46,8 @@ def announce(app: App, deployment: AppDeployment) -> None:
     events.emit(cast(int, app.organization_id), "app.deployed", message)
 
 
+# the manifest never has secret values in it, only the NAME of the secret. the real value goes in right here, at the
+# last moment. and for a dry run we show "(secret)" instead.
 def _env(db, org_id: int | None, manifest: dict, redact: bool) -> dict[str, str]:
     env = dict(manifest.get("env") or {})
     for var, secret_name in (manifest.get("secret_env") or {}).items():
@@ -89,6 +95,8 @@ class _Call:
         return found
 
 
+# two people press deploy on a new app at the same second. without this we would create (and pay for) two pods. so
+# touch the row first, postgres locks it, the second one waits and then sees that someone is already creating it.
 def _claim(db, app: App) -> None:
     """Lock the app row until the next commit and refuse a deploy while the first deploy creates the pod.
 
@@ -105,6 +113,7 @@ def _claim(db, app: App) -> None:
         raise AppError(FIRST_DEPLOY_RUNS, 409)
 
 
+# before we adopt a pod just because the name fits, make sure it isnt someone elses.
 def _held(db, app: App) -> set[str]:
     """The pod ids that another app or a Godfather pod of the org already has, so a deploy never adopts them."""
     apps = db.query(App.pod_id).filter(
@@ -141,6 +150,8 @@ def _create(db, app: App, client: hosting.HostingClient, call: _Call) -> None:
         try:
             created = client.create_pod(dict(body))
         except hosting.HostingError as e:
+            # create failed, but did it really? on a timeout or a 5xx the pod can exist anyway, so look again. on a
+            # 4xx the provider said no, nothing to look for.
             pod_id = _adoptable(db, app, client, name) if hosting.retryable(e) else None
             if pod_id is None:
                 raise
@@ -189,6 +200,7 @@ def deploy(
     if app.provider == base.SERVER and org_id is not None:
         service.check_server(db, org_id, name, manifest, new=False)
     pod_id = str(app.pod_id) if app.pod_id else None
+    # does all the same work and stops right before sending. so what you see is exactly what would go out.
     if dry_run:
         try:
             preview_client = base.client_for(db, org_id, str(app.provider))
@@ -239,6 +251,8 @@ def deploy(
     return {"deployment": service.deployment_dict(deployment), "pod_id": app.pod_id}
 
 
+# there is no "undo" in here. rolling back is just another deploy, with the last tag that was healthy and the
+# manifest it had back then.
 def rollback(
     db, org_id: int | None, org_prefix: str | None, name: str, actor: str | None, dry_run: bool = False
 ) -> dict:
@@ -275,6 +289,8 @@ def deploying_orgs(db) -> list[int | None]:
     return [row[0] for row in rows]
 
 
+# the pod starting is not the same as the app working. so keep asking its health path until it answers, and after 15
+# minutes stop hoping.
 def check_deployments(db, now: datetime.datetime | None = None, org_id: int | None | Literal["all"] = "all") -> dict:
     """Mark running deployments healthy when their health path answers, failed after HEALTH_TIMEOUT. Commits.
 

@@ -24,11 +24,15 @@ function channel(hex: string, offset: number): number {
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
+// why not just the average of red, green and blue? because our eyes dont see them the same. green looks bright,
+// blue looks dark. so green counts for 72% and blue only for 7%.
 // WCAG relative luminance of a #RRGGBB color.
 export function luminance(hex: string): number {
   return 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
 }
 
+// 1 means the same color, 21 is black on white. so an org can pick any color it wants, and we pick the text that
+// you can read on it.
 export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);

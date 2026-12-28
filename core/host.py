@@ -5,6 +5,8 @@ is the host's disk. The cgroup files show the memory and CPU limits of this cont
 cannot be read is None, so the page shows what it can on any host.
 """
 
+# everything here is just reading files. linux shows its own state as text files in /proc, so no library needed.
+
 import json
 import os
 import shutil
@@ -65,6 +67,7 @@ def _number(raw: str | None) -> int | None:
     return int(raw) if raw and raw.isdigit() else None
 
 
+# /proc shows the whole machine, even from inside a container. what WE are allowed to use is in the cgroup files.
 def container() -> dict[str, Any]:
     """Memory use and limits of this process's container (cgroup v2). None where there is no limit or no file."""
     cpu_max = (_read(CGROUP / "cpu.max") or "").split()
@@ -113,6 +116,9 @@ def stats(db, data_dir: str = "data") -> dict[str, Any]:
     }
 
 
+# the api runs in a container and cant see the services on the host, and it shouldnt. so a tiny script on the host
+# writes a json file every 30 seconds, and we only read it. no socket, no root, nothing to attack. old file = the
+# script died.
 def agent_snapshot(data_dir: str | None = None) -> dict[str, Any] | None:
     """The services that the host agent last saw, with the age of the snapshot. None when there is no snapshot.
 

@@ -4,6 +4,9 @@ An app names its server in its manifest: mcp.url, or mcp.port and mcp.path on it
 names the org secret sent as the bearer token. Only public https addresses are reached.
 """
 
+# an app can have its own mcp server (its own tools). instead of giving every agent another url and another token,
+# they come to us and we pass the call on. the token stays here and the agent never sees it.
+
 from __future__ import annotations
 
 import json

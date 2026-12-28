@@ -103,6 +103,8 @@ def connected_now(
     except ServiceError as e:
         logger.info("godfather presence unknown org=%s pod=%s: %s", org_id, pod_id, e.message)
         return {"pod_id": pod_id, "state": "unknown", "reason": e.message, "sessions": []}
+    # the pod only knows linux usernames. to get back to a person, look who got a certificate with that name. we go
+    # from old to new, so the newest one wins.
     # A username maps to the member who last got a certificate with it for this pod
     owners: dict[str, str] = {}
     for c in reversed(_recent(db, org_id, pod_id)):

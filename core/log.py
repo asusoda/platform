@@ -14,6 +14,7 @@ _PAIR = re.compile(r"(\w+)=(\S+)")
 _STRUCTURED_LOGGERS = {"request_log", "access"}
 
 
+# colors for my eyes in a terminal, json for machines that collect logs. same log calls, only the format changes.
 class JsonFormatter(logging.Formatter):
     """One JSON object per line, for log collectors. Selected with LOG_FORMAT=json."""
 
