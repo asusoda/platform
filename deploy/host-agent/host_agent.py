@@ -37,6 +37,24 @@ LIBPOD_ID = re.compile(r"libpod-([0-9a-f]{64})")
 logger = logging.getLogger("host_agent")
 
 
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    parser = argparse.ArgumentParser(description="Write a snapshot of the server's services for the API.")
+    parser.add_argument("--root", default="/var/www/soda-internal-api", help="the Platform checkout")
+    parser.add_argument("--port", type=int, action="append", default=[], help="a host port to list, again for more")
+    parser.add_argument("--npm-database", default=NPM_DATABASE)
+    parser.add_argument("--interval", type=int, default=30, help="seconds between snapshots; 0 writes one and stops")
+    args = parser.parse_args()
+    path = Path(args.root, "data", "host.json")
+    if path.parent.is_dir():
+        remove_stale(path.parent)
+    while True:
+        write(path, snapshot(args.root, args.port, args.npm_database))
+        if args.interval <= 0:
+            return
+        time.sleep(args.interval)
+
+
 def _run(*args: str) -> str:
     """The output of a command, or an empty string when it fails."""
     path = shutil.which(args[0])
@@ -268,24 +286,6 @@ def remove_stale(folder: Path, now: float | None = None) -> None:
                 path.unlink()
         except OSError as error:
             logger.warning("could not remove %s: %s", path, error)
-
-
-def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    parser = argparse.ArgumentParser(description="Write a snapshot of the server's services for the API.")
-    parser.add_argument("--root", default="/var/www/soda-internal-api", help="the Platform checkout")
-    parser.add_argument("--port", type=int, action="append", default=[], help="a host port to list, again for more")
-    parser.add_argument("--npm-database", default=NPM_DATABASE)
-    parser.add_argument("--interval", type=int, default=30, help="seconds between snapshots; 0 writes one and stops")
-    args = parser.parse_args()
-    path = Path(args.root, "data", "host.json")
-    if path.parent.is_dir():
-        remove_stale(path.parent)
-    while True:
-        write(path, snapshot(args.root, args.port, args.npm_database))
-        if args.interval <= 0:
-            return
-        time.sleep(args.interval)
 
 
 if __name__ == "__main__":

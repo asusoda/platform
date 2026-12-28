@@ -171,7 +171,7 @@ Commands: `uv run python benchmarks/surface.py` and `uv run pytest benchmarks/ag
 | Tools registered | 153: 79 read, 74 write, 38 need `confirm` |
 | Tool groups / scopes / admin scopes / tools that need an admin scope | 21 / 42 / 5 / 17 |
 | Officer write actions (org-scoped POST, PUT, PATCH, DELETE) | 93 |
-| Of those, actions that a write tool also does (static match on the service function called) | 29. A lower bound: the matcher saw no service call in 30 more. |
+| Of those, actions that a write tool also does (static match on the service function called) | 29. A lower bound: the matcher read only `service*.py` for this run and saw no service call in 30 more. Now it reads every file of a module that is not an edge such as `api.py`. |
 
 The layered tool list (#546) against a flat one, for one token with every scope, on the test data:
 

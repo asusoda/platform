@@ -21,20 +21,27 @@ import main
 from core.http import cached
 
 OFFICER = os.environ.get("BENCH_OFFICER_ID", "990000000000000001")
+MAX_ORGS = 10
 
 
 class BenchDirectory:
+    """Discord's answers: BENCH_OFFICER_ID is an officer of every bench org, and nobody else is."""
+
     def is_ready(self):
         return True
 
     def officer_guilds(self, user_id, org_roles):
-        return [int(f"7000{i}") for i in range(10)] if str(user_id) == OFFICER else []
+        if str(user_id) != OFFICER:
+            return []
+        return [int(f"7000{org_number}") for org_number in range(MAX_ORGS)]
 
     def check_user_officer_status(self, user_id, guild_id, role_id):
         return str(user_id) == OFFICER
 
 
 class NoCache:
+    """The response cache with nothing in it, ever."""
+
     def get_or_compute(self, key, ttl, compute):
         return compute()
 

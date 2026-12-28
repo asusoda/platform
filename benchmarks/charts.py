@@ -18,6 +18,16 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "benchmarks" / "results"
 OUT = ROOT / "site" / "public" / "benchmarks"
 
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, build in CHARTS.items():
+        draw = build()
+        for mode, theme in THEMES.items():
+            (OUT / f"{name}-{mode}.svg").write_text(draw(theme))
+            print(OUT.relative_to(ROOT) / f"{name}-{mode}.svg")
+
+
 # --- Chart kit --------------------------------------------------------------------------------------------------------
 #
 # The house style: a left-aligned title and one setup line; hairline gridlines on the value axis only; no axis lines
@@ -33,7 +43,7 @@ class Canvas:
     """One SVG: a card in the theme's surface, the title and setup line, and a plot box for the chart to draw into."""
 
     def __init__(self, theme, title, setup, width, plot_height, *, left, right=28, head=72, foot=40):
-        self.t = theme
+        self.theme = theme
         self.title = title
         self.width = width
         px, py = theme["pad"]
@@ -62,7 +72,7 @@ class Canvas:
         style = ' style="font-variant-numeric:tabular-nums"' if nums else ""
         self.add(
             f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" '
-            f'fill="{self.t[color]}"{family}{style}>{esc(body)}</text>'
+            f'fill="{self.theme[color]}"{family}{style}>{esc(body)}</text>'
         )
 
     def line(self, x1, y1, x2, y2, color, *, width=1, dash=None, opacity=None, cap="butt"):
@@ -83,12 +93,12 @@ class Canvas:
         """A marker with a 2 px ring of the surface color, so it stays clear where it crosses a line."""
         if hollow:
             self.add(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{self.t["surface"]}" stroke="{color}" '
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{self.theme["surface"]}" stroke="{color}" '
                 f'stroke-width="2"/>'
             )
         else:
             self.add(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{color}" stroke="{self.t["surface"]}" '
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{color}" stroke="{self.theme["surface"]}" '
                 f'stroke-width="2"/>'
             )
 
@@ -101,12 +111,23 @@ class Canvas:
             f'V{bottom - r:.1f} Q{end:.1f},{bottom:.1f} {end - r:.1f},{bottom:.1f} H{x0:.1f} Z" fill="{color}"/>'
         )
 
+    def outline(self, x0, mid, length, thick, color):
+        """A dashed bar with nothing in it, for the value of an earlier run."""
+        top, bottom, end = mid - thick / 2, mid + thick / 2, x0 + length
+        self.add(
+            f'<path d="M{x0:.1f},{top + 0.75:.1f} H{end - 4:.1f} '
+            f"Q{end - 0.75:.1f},{top + 0.75:.1f} {end - 0.75:.1f},{top + 4:.1f} "
+            f"V{bottom - 4:.1f} Q{end - 0.75:.1f},{bottom - 0.75:.1f} "
+            f'{end - 4:.1f},{bottom - 0.75:.1f} H{x0:.1f}" fill="none" '
+            f'stroke="{color}" stroke-width="1.5" stroke-dasharray="3 3"/>'
+        )
+
     def wash(self, d, color):
         """A fill that fades from the theme's wash opacity at the top to nothing at the baseline."""
         name = f"wash{len(self.defs)}"
         self.defs.append(
             f'<linearGradient id="{name}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{color}" '
-            f'stop-opacity="{self.t["wash"]}"/><stop offset="1" stop-color="{color}" stop-opacity="0"/></linearGradient>'
+            f'stop-opacity="{self.theme["wash"]}"/><stop offset="1" stop-color="{color}" stop-opacity="0"/></linearGradient>'
         )
         self.add(f'<path d="{d}" fill="url(#{name})"/>')
 
@@ -123,50 +144,50 @@ class Canvas:
         above the tick labels, unrotated."""
         for i, value in enumerate(ticks):
             y = y_of(value)
-            self.line(self.left, y, self.right, y, self.t["baseline" if i == 0 else "grid"])
+            self.line(self.left, y, self.right, y, self.theme["baseline" if i == 0 else "grid"])
             self.text(self.left - 10, y + 4, fmt(value), size=11.5, anchor="end", nums=True)
         if label:
-            self.text(self.t["pad"][0], self.top - 18, label, size=11.5)
+            self.text(self.theme["pad"][0], self.top - 18, label, size=11.5)
 
     def x_axis(self, ticks, fmt, x_of, *, grid, label=None):
         """Tick labels under the plot, with vertical hairlines when grid is set. The axis label is right-aligned below."""
         for i, value in enumerate(ticks):
             x = x_of(value)
             if grid:
-                self.line(x, self.top, x, self.bottom, self.t["baseline" if i == 0 and grid == "baseline" else "grid"])
+                self.line(
+                    x, self.top, x, self.bottom, self.theme["baseline" if i == 0 and grid == "baseline" else "grid"]
+                )
             self.text(x, self.bottom + 20, fmt(value), size=11.5, anchor="middle", nums=True)
         if label:
             self.text(self.right, self.bottom + 38, label, size=11.5, anchor="end")
 
     def svg(self):
-        t = self.t
-        card = (
-            f'<rect width="{self.width}" height="{self.height}" rx="{t["radius"]}" fill="{t["card"]}"/>'
-            if t["card"]
-            else ""
-        )
+        theme = self.theme
+        card = f'<rect width="{self.width}" height="{self.height}" rx="{theme["radius"]}" fill="{theme["card"]}"/>'
         defs = f"<defs>{''.join(self.defs)}</defs>" if self.defs else ""
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.width} {self.height}" width="{self.width}" '
-            f'height="{self.height}" font-family="{esc(t["font"])}" role="img" aria-label="{esc(self.title)}">'
+            f'height="{self.height}" font-family="{esc(theme["font"])}" role="img" aria-label="{esc(self.title)}">'
             f"<title>{esc(self.title)}</title>{defs}{card}" + "".join(self.parts) + "</svg>\n"
         )
 
 
+# a scale is a function: give it a value from the data (low to high) and it says where that is in pixels (start to
+# stop).
 def log_scale(low, high, start, stop):
-    return lambda v: start + (stop - start) * math.log(v / low) / math.log(high / low)
+    return lambda value: start + (stop - start) * math.log(value / low) / math.log(high / low)
 
 
 def linear_scale(low, high, start, stop):
-    return lambda v: start + (stop - start) * (v - low) / (high - low)
+    return lambda value: start + (stop - start) * (value - low) / (high - low)
 
 
 def decades(low, high):
-    out, value = [], low
-    while value <= high * 1.0001:
-        out.append(value)
+    ticks, value = [], low
+    while value <= high * 1.0001:  # a bit more than high, because of rounding
+        ticks.append(value)
         value *= 10
-    return out
+    return ticks
 
 
 def linear_ticks(top, most=5):
@@ -188,24 +209,30 @@ def log_line(theme, title, setup, points, *, x_ticks, y_range, y_fmt, y_label, x
 
     points: [(x, median, low, high)]. labels: {x: (anchor, dx, dy)}, the points whose value is written beside them.
     """
-    c = Canvas(theme, title, setup, width, 220, left=50, right=40, head=86)
-    x_of = log_scale(points[0][0], points[-1][0], c.left, c.right)
-    y_of = log_scale(y_range[0], y_range[1], c.bottom, c.top)
-    c.y_axis([v for v in decades(y_range[0], y_range[1]) if v <= y_range[1]], y_fmt, y_of, y_label)
-    c.x_axis(x_ticks, lambda v: f"{v:,}", x_of, grid=False, label=x_label)
+    canvas = Canvas(theme, title, setup, width, 220, left=50, right=40, head=86)
+    x_of = log_scale(points[0][0], points[-1][0], canvas.left, canvas.right)
+    y_of = log_scale(y_range[0], y_range[1], canvas.bottom, canvas.top)
+    canvas.y_axis([tick for tick in decades(y_range[0], y_range[1]) if tick <= y_range[1]], y_fmt, y_of, y_label)
+    canvas.x_axis(x_ticks, lambda tick: f"{tick:,}", x_of, grid=False, label=x_label)
     accent = theme["accent"]
-    d = " ".join(f"{'M' if i == 0 else 'L'}{x_of(x):.1f},{y_of(m):.1f}" for i, (x, m, _, _) in enumerate(points))
-    c.wash(f"{d} L{c.right:.1f},{c.bottom:.1f} L{c.left:.1f},{c.bottom:.1f} Z", accent)
+    curve = "M" + " L".join(f"{x_of(x):.1f},{y_of(median):.1f}" for x, median, _, _ in points)
+    canvas.wash(
+        f"{curve} L{canvas.right:.1f},{canvas.bottom:.1f} L{canvas.left:.1f},{canvas.bottom:.1f} Z",
+        accent,
+    )
     for x, _, low, high in points:
         if high > low:
-            c.line(x_of(x), y_of(low), x_of(x), y_of(high), accent, width=1.5, opacity=0.4, cap="round")
-    c.path(d, accent)
-    for x, m, _, _ in points:
-        c.dot(x_of(x), y_of(m), accent, r=5 if x in labels else 3.5)
+            canvas.line(x_of(x), y_of(low), x_of(x), y_of(high), accent, width=1.5, opacity=0.4, cap="round")
+    canvas.path(curve, accent)
+    medians = {}
+    for x, median, _, _ in points:
+        medians[x] = median
+        canvas.dot(x_of(x), y_of(median), accent, r=5 if x in labels else 3.5)
     for x, (anchor, dx, dy) in labels.items():
-        m = next(p[1] for p in points if p[0] == x)
-        c.text(x_of(x) + dx, y_of(m) + dy, y_fmt(m), size=12.5, color="ink", weight=600, anchor=anchor, nums=True)
-    return c.svg()
+        value = medians[x]
+        label_x, label_y = x_of(x) + dx, y_of(value) + dy
+        canvas.text(label_x, label_y, y_fmt(value), size=12.5, color="ink", weight=600, anchor=anchor, nums=True)
+    return canvas.svg()
 
 
 def hbars(theme, title, setup, rows, *, fmt, x_label=None, label_width=150, width=760, row_h=42):
@@ -216,37 +243,29 @@ def hbars(theme, title, setup, rows, *, fmt, x_label=None, label_width=150, widt
     accent: draw in the accent color, or grey. before: an earlier value of the same row, drawn as a dashed outline
     behind the bar, or None. show_value: write the value at the bar's end (and at the outline's end if there is one).
     """
-    c = Canvas(
-        theme, title, setup, width, row_h * len(rows), left=label_width, right=72, head=60, foot=48 if x_label else 30
-    )
-    rows = [(label, v if isinstance(v, tuple) else (v, v, v), a, show, b) for label, v, a, show, b in rows]
-    ticks = linear_ticks(max(max(v[2], b or 0) for _, v, _, _, b in rows))
-    x_of = linear_scale(0, ticks[-1], c.left, c.right)
-    c.x_axis(ticks, lambda v: fmt(v, tick=True), x_of, grid="baseline", label=x_label)
+    foot = 48 if x_label else 30
+    canvas = Canvas(theme, title, setup, width, row_h * len(rows), left=label_width, right=72, head=60, foot=foot)
+    spreads = [value if isinstance(value, tuple) else (value, value, value) for _, value, _, _, _ in rows]
+    ticks = linear_ticks(max([high for _, _, high in spreads] + [before or 0 for *_, before in rows]))
+    x_of = linear_scale(0, ticks[-1], canvas.left, canvas.right)
+    canvas.x_axis(ticks, lambda tick: fmt(tick, tick=True), x_of, grid="baseline", label=x_label)
     thick = min(22, row_h * 0.55)
-    for i, (label, (value, low, high), accent, show, before) in enumerate(rows):
-        mid = c.top + row_h * (i + 0.5)
+    for i, (label, _, accent, show, before) in enumerate(rows):
+        value, low, high = spreads[i]
+        mid = canvas.top + row_h * (i + 0.5)
         color = theme["accent"] if accent else theme["grey"]
-        c.text(c.left - 12, mid + 4.5, label, size=13, color="ink", anchor="end")
+        canvas.text(canvas.left - 12, mid + 4.5, label, size=13, color="ink", anchor="end")
         if before:
-            w = x_of(before) - c.left
-            c.add(
-                f'<path d="M{c.left:.1f},{mid - thick / 2 + 0.75:.1f} H{c.left + w - 4:.1f} '
-                f"Q{c.left + w - 0.75:.1f},{mid - thick / 2 + 0.75:.1f} {c.left + w - 0.75:.1f},{mid - thick / 2 + 4:.1f} "
-                f"V{mid + thick / 2 - 4:.1f} Q{c.left + w - 0.75:.1f},{mid + thick / 2 - 0.75:.1f} "
-                f'{c.left + w - 4:.1f},{mid + thick / 2 - 0.75:.1f} H{c.left:.1f}" fill="none" '
-                f'stroke="{theme["grey"]}" stroke-width="1.5" stroke-dasharray="3 3"/>'
-            )
-        c.bar(c.left, mid, x_of(value) - c.left, thick, color)
+            canvas.outline(canvas.left, mid, x_of(before) - canvas.left, thick, theme["grey"])
+        canvas.bar(canvas.left, mid, x_of(value) - canvas.left, thick, color)
         if high > low:
-            c.line(x_of(low), mid, x_of(high), mid, theme["ink"], width=1.5, opacity=0.55, cap="round")
+            canvas.line(x_of(low), mid, x_of(high), mid, theme["ink"], width=1.5, opacity=0.55, cap="round")
         if show:
-            c.text(
-                max(x_of(value), x_of(high)) + 8, mid + 4.5, fmt(value), size=12.5, color="ink", weight=600, nums=True
-            )
+            label_x = max(x_of(value), x_of(high)) + 8
+            canvas.text(label_x, mid + 4.5, fmt(value), size=12.5, color="ink", weight=600, nums=True)
             if before:
-                c.text(x_of(before) + 8, mid + 4.5, fmt(before), size=12.5, weight=400, nums=True)
-    return c.svg()
+                canvas.text(x_of(before) + 8, mid + 4.5, fmt(before), size=12.5, weight=400, nums=True)
+    return canvas.svg()
 
 
 # --- Platform's charts ------------------------------------------------------------------------------------------------
@@ -313,18 +332,26 @@ def rounded(ms):
     return f"{ms:.0f} ms"
 
 
+def seconds(value, tick=False):
+    """A time in seconds: 1.48 s, 12.3 s, and only the number on the axis."""
+    if tick:
+        return f"{value:g}"
+    return f"{value:.2f} s" if value < 10 else f"{value:.1f} s"
+
+
 def scaling():
     p95 = load_rows(RESULTS / "load-people" / "results.jsonl", "p95_ms")
-    people = sorted(c for _, _, c in p95)
-    points = [(c, *p95["cache", "mixed_90_10", c]) for c in people]
-    limit = max(c for c, median, _, _ in points if median < 1000)  # the most users before the p95 passes a second
+    people = sorted(clients for _, _, clients in p95)
+    points = [(clients, *p95["cache", "mixed_90_10", clients]) for clients in people]
+    # the most users before the p95 passes a second
+    limit = max(clients for clients, median, _, _ in points if median < 1000)
     highest = max(high for _, _, _, high in points)
     return lambda theme: log_line(
         theme,
         "p95 latency vs. concurrent users",
         "Single server (gunicorn, 1 worker × 8 threads), 90% reads / 10% writes, 10 s mean think time, median of 3 runs.",
         points,
-        x_ticks=[c for c in people if math.log2(c / people[0]).is_integer()],
+        x_ticks=[clients for clients in people if math.log2(clients / people[0]).is_integer()],
         y_range=(10 ** math.floor(math.log10(min(low for _, _, low, _ in points))), highest * 1.3),
         y_fmt=rounded,
         y_label="p95 latency",
@@ -347,7 +374,7 @@ def migration():
         "SQLite to Postgres migration: copy time by database size",
         "deploy/copy_sqlite_to_postgres.py, 8 cores, all 51 tables, every row verified by checksum, median of 3 runs.",
         rows,
-        fmt=lambda v, tick=False: f"{v:g}" if tick else (f"{v:.2f} s" if v < 10 else f"{v:.1f} s"),
+        fmt=seconds,
         x_label="seconds",
         label_width=110,
     )
@@ -364,7 +391,7 @@ def agent_cost():
         "Agent tool-list size per request (tokens)",
         "One token with every scope, estimated as bytes / 4.",
         rows,
-        fmt=lambda v, tick=False: f"{v:,.0f}",
+        fmt=lambda value, tick=False: f"{value:,.0f}",
         x_label="tokens",
         label_width=130,
     )
@@ -375,15 +402,6 @@ CHARTS = {
     "migration": migration,
     "agent-cost": agent_cost,
 }
-
-
-def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, build in CHARTS.items():
-        draw = build()
-        for mode, theme in THEMES.items():
-            (OUT / f"{name}-{mode}.svg").write_text(draw(theme))
-            print(OUT.relative_to(ROOT) / f"{name}-{mode}.svg")
 
 
 if __name__ == "__main__":

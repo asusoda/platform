@@ -88,6 +88,12 @@ class Refused(Exception):
         self.status = status
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run org app containers on this server for Platform.")
+    parser.add_argument("--config", default="/etc/platform-runner.json")
+    serve(load_policy(parser.parse_args().config))
+
+
 # podman
 
 
@@ -980,12 +986,6 @@ def bind(path: str, gid: int) -> Server:
     if os.geteuid() == 0:
         os.lchown(path, 0, gid)
     return server
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Run org app containers on this server for Platform.")
-    parser.add_argument("--config", default="/etc/platform-runner.json")
-    serve(load_policy(parser.parse_args().config))
 
 
 if __name__ == "__main__":

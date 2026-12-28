@@ -12,27 +12,49 @@ import statistics
 import sys
 from collections import defaultdict
 
+HEADER = """\
+| variant | scenario | clients | runs | req/s median (min-max) | p50 ms | p95 ms | p99 ms (min-max) | errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |"""
+
 
 def main():
+    print(HEADER)
+    for (variant, scenario, clients), runs in sorted(read_runs(sys.argv[1]).items()):
+        errors = sum(sum(run["errors"].values()) for run in runs)
+        cells = [
+            variant,
+            scenario,
+            clients,
+            len(runs),
+            spread(runs, "rps_ok"),
+            f"{statistics.median(values(runs, 'p50_ms')):.1f}",
+            f"{statistics.median(values(runs, 'p95_ms')):.1f}",
+            spread(runs, "p99_ms"),
+            errors,
+        ]
+        print("| " + " | ".join(str(cell) for cell in cells) + " |")
+
+
+def read_runs(path: str) -> dict[tuple, list[dict]]:
+    """The runs of each (variant, scenario, clients)."""
     groups = defaultdict(list)
-    for line in open(sys.argv[1]):
-        r = json.loads(line)
-        variant, scenario, _ = r["label"].split("/")
-        groups[(variant, scenario, r["concurrency"])].append(r)
-    print(
-        "| variant | scenario | clients | runs | req/s median (min-max) | p50 ms | p95 ms | p99 ms (min-max) | errors |"
-    )
-    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-    for (variant, scenario, c), rows in sorted(groups.items()):
-        rps = [r["rps_ok"] for r in rows]
-        p99 = [r["p99_ms"] for r in rows if r["p99_ms"] is not None]
-        med = lambda k, rows=rows: statistics.median(r[k] for r in rows if r[k] is not None)  # noqa: E731
-        errors = sum(sum(r["errors"].values()) for r in rows)
-        print(
-            f"| {variant} | {scenario} | {c} | {len(rows)} | {statistics.median(rps):.1f} ({min(rps):.1f}-{max(rps):.1f}) "
-            f"| {med('p50_ms'):.1f} | {med('p95_ms'):.1f} | {statistics.median(p99):.1f} ({min(p99):.1f}-{max(p99):.1f}) "
-            f"| {errors} |"
-        )
+    with open(path) as file:
+        for line in file:
+            run = json.loads(line)
+            variant, scenario, _ = run["label"].split("/")
+            groups[(variant, scenario, run["concurrency"])].append(run)
+    return groups
+
+
+def values(runs: list[dict], metric: str) -> list[float]:
+    # a run where every request failed has no latency at all
+    return [run[metric] for run in runs if run[metric] is not None]
+
+
+def spread(runs: list[dict], metric: str) -> str:
+    """The median, and the min and max in brackets."""
+    found = values(runs, metric)
+    return f"{statistics.median(found):.1f} ({min(found):.1f}-{max(found):.1f})"
 
 
 if __name__ == "__main__":
