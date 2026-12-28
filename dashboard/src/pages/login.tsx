@@ -1,3 +1,4 @@
+// The sign-in page. A failed sign-in comes back here with the reason in the URL.
 import { CircleAlert } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { AuthFrame } from '../components/auth-frame';

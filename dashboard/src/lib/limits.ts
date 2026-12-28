@@ -33,7 +33,7 @@ export function limitTone(row: Pick<LimitRow, 'used' | 'value'>): Tone {
 
 // The rows to show first: the most used share, then by label.
 export function byUse(rows: LimitRow[]): LimitRow[] {
-  return [...rows].sort((a, b) => (share(b) ?? -1) - (share(a) ?? -1) || a.label.localeCompare(b.label));
+  return [...rows].sort((first, second) => (share(second) ?? -1) - (share(first) ?? -1) || first.label.localeCompare(second.label));
 }
 
 // How the dashboard names who pays.

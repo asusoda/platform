@@ -131,7 +131,7 @@ export function Switch({
   label,
 }: {
   checked: boolean;
-  onChange: (v: boolean) => void;
+  onChange: (checked: boolean) => void;
   disabled?: boolean;
   label?: string;
 }) {
@@ -245,20 +245,20 @@ export function Segmented<T extends string | number>({
 }) {
   return (
     <div role="group" aria-label={label} className={cx('flex flex-wrap rounded-md border border-line p-0.5', className)}>
-      {options.map((o) => {
-        const pressed = o.pressed ?? o.value === value;
+      {options.map((option) => {
+        const pressed = option.pressed ?? option.value === value;
         return (
           <button
-            key={String(o.value)}
+            key={String(option.value)}
             type="button"
             aria-pressed={pressed}
-            onClick={() => onChange(o.value)}
+            onClick={() => onChange(option.value)}
             className={cx(
               'h-7 cursor-pointer rounded px-2.5 text-xs transition-colors duration-150',
               pressed ? 'bg-panel-2 font-medium text-fg' : 'text-muted hover:text-fg',
             )}
           >
-            {o.label}
+            {option.label}
           </button>
         );
       })}

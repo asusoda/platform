@@ -1,80 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+// The shared apps an org can use: the deployment runs one copy, and each org gets its own space in it.
 import { ArrowUpRight, Plus, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, Dialog, ErrorNote, Field, FormActions, Spinner, Textarea } from '../../components/ui';
-import { api, send } from '../../lib/api';
-import type { SharedApp, SharedAppSubscribe } from '../../lib/types';
+import { Badge, Button, Card, Dialog, ErrorNote } from '../../components/ui';
+import { matchesSearch } from '../../lib/search';
+import type { SharedApp } from '../../lib/types';
+import { InviteForm } from './invite-form';
+import { useLeaveApp, useSharedApps } from './use-shared';
 
-const key = (prefix: string) => ['shared-apps', prefix];
-const title = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
-
-// The emails in free text: one per line, or split by commas or spaces.
-const parse = (text: string) => [...new Set(text.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean))];
-
-function Invite({ prefix, app, onDone }: { prefix: string; app: SharedApp; onDone: () => void }) {
-  const client = useQueryClient();
-  const [text, setText] = useState('');
-  const invite = useMutation({
-    mutationFn: () => send<SharedAppSubscribe>(`/api/dashboard/${prefix}/shared-apps/${app.name}/subscription`, 'PUT', { emails: parse(text) }),
-    onSuccess: () => client.invalidateQueries({ queryKey: key(prefix) }),
-  });
-  if (invite.data) {
-    return (
-      <div className="space-y-4">
-        <ul className="space-y-1 text-sm">
-          {Object.entries(invite.data.results).map(([email, result]) => (
-            <li key={email} className="flex items-center justify-between gap-3">
-              <span className="truncate">{email}</span>
-              <Badge tone={result.startsWith('not ') ? 'bad' : 'ok'}>{result}</Badge>
-            </li>
-          ))}
-        </ul>
-        <p className="text-sm text-muted">
-          Each person opens {app.url ?? 'the vault'}, creates an account with that email and sets their own master password. The first one creates
-          the org's organization in the vault and adds the others.
-        </p>
-        <FormActions>
-          <Button variant="primary" onClick={onDone}>
-            Done
-          </Button>
-        </FormActions>
-      </div>
-    );
-  }
-  return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        invite.mutate();
-      }}
-    >
-      <Field label="Emails" hint="One per line. Platform never sees their master passwords.">
-        <Textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={'ada@example.org\ngrace@example.org'} />
-      </Field>
-      <FormActions error={invite.error}>
-        <Button variant="primary" disabled={!parse(text).length || invite.isPending}>
-          {invite.isPending ? <Spinner className="size-3.5" /> : <UserPlus className="size-4" />} Invite
-        </Button>
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-      </FormActions>
-    </form>
-  );
-}
-
-// The shared apps an org can use: the deployment runs one copy, and each org gets its own space in it.
-export function SharedApps({ prefix, query }: { prefix: string; query: string }) {
-  const client = useQueryClient();
+export function SharedApps({ prefix, search }: { prefix: string; search: string }) {
   const [inviting, setInviting] = useState<SharedApp | null>(null);
-  const list = useQuery({ queryKey: key(prefix), queryFn: () => api<{ apps: SharedApp[] }>(`/api/dashboard/${prefix}/shared-apps`) });
-  const leave = useMutation({
-    mutationFn: (name: string) => send(`/api/dashboard/${prefix}/shared-apps/${name}/subscription`, 'DELETE'),
-    onSuccess: () => client.invalidateQueries({ queryKey: key(prefix) }),
-  });
-  const q = query.trim().toLowerCase();
-  const apps = (list.data?.apps ?? []).filter((a) => !q || `${a.name} ${a.description ?? ''}`.toLowerCase().includes(q));
+  const list = useSharedApps(prefix);
+  const leave = useLeaveApp(prefix);
+  const apps = (list.data?.apps ?? []).filter((app) => matchesSearch(search, [app.name, app.description]));
+  const close = () => setInviting(null);
   if (list.error) return <ErrorNote error={list.error} />;
   if (!apps.length) return null;
   return (
@@ -82,46 +20,64 @@ export function SharedApps({ prefix, query }: { prefix: string; query: string })
       <h2 className="text-xs font-medium tracking-wide text-muted uppercase">Apps</h2>
       {leave.error ? <ErrorNote error={leave.error} /> : null}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {apps.map((a) => (
-          <Card key={a.name} className="flex flex-col p-4" data-shared-app={a.name}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-                  {title(a.name)}
-                  {a.url ? (
-                    <a href={a.url} target="_blank" rel="noreferrer" aria-label={`Open ${a.name}`} className="text-muted hover:text-fg">
-                      <ArrowUpRight className="size-4" />
-                    </a>
-                  ) : null}
-                </h3>
-                <p className="mt-1 line-clamp-2 text-sm text-pretty text-muted">{a.description}</p>
-              </div>
-              {a.subscribed ? <Badge tone="ok">Subscribed</Badge> : null}
-            </div>
-            {a.subscribed && a.invited.length ? (
-              <p className="mt-3 truncate text-xs text-muted" title={a.invited.join(', ')}>
-                Invited: {a.invited.join(', ')}
-              </p>
-            ) : null}
-            <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-              <span className="text-xs text-muted tabular-nums">{a.subscribers} {a.subscribers === 1 ? 'org' : 'orgs'}</span>
-              <div className="flex gap-1">
-                {a.subscribed ? (
-                  <Button variant="ghost" size="sm" disabled={leave.isPending} onClick={() => leave.mutate(a.name)}>
-                    Unsubscribe
-                  </Button>
-                ) : null}
-                <Button size="sm" onClick={() => setInviting(a)}>
-                  {a.subscribed ? <UserPlus className="size-3.5" /> : <Plus className="size-3.5" />} {a.subscribed ? 'Invite' : 'Subscribe'}
-                </Button>
-              </div>
-            </div>
-          </Card>
+        {apps.map((app) => (
+          <SharedAppCard key={app.name} app={app} isBusy={leave.isPending} onInvite={() => setInviting(app)} onLeave={() => leave.mutate(app)} />
         ))}
       </div>
-      <Dialog open={inviting !== null} onClose={() => setInviting(null)} title={inviting ? `${title(inviting.name)}: invite people` : ''} description="Each person gets an account in the shared app. Your org's items stay in your org's space.">
-        {inviting ? <Invite key={inviting.name} prefix={prefix} app={inviting} onDone={() => setInviting(null)} /> : null}
+      <Dialog
+        open={inviting !== null}
+        onClose={close}
+        title={inviting ? `${appTitle(inviting)}: invite people` : ''}
+        description="Each person gets an account in the shared app. Your org's items stay in your org's space."
+      >
+        {inviting ? <InviteForm prefix={prefix} app={inviting} onDone={close} /> : null}
       </Dialog>
     </section>
   );
 }
+
+type SharedAppCardProps = { app: SharedApp; isBusy: boolean; onInvite: () => void; onLeave: () => void };
+
+function SharedAppCard({ app, isBusy, onInvite, onLeave }: SharedAppCardProps) {
+  const InviteIcon = app.subscribed ? UserPlus : Plus;
+  return (
+    <Card className="flex flex-col p-4" data-shared-app={app.name}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            {appTitle(app)}
+            {app.url ? (
+              <a href={app.url} target="_blank" rel="noreferrer" aria-label={`Open ${app.name}`} className="text-muted hover:text-fg">
+                <ArrowUpRight className="size-4" />
+              </a>
+            ) : null}
+          </h3>
+          <p className="mt-1 line-clamp-2 text-sm text-pretty text-muted">{app.description}</p>
+        </div>
+        {app.subscribed ? <Badge tone="ok">Subscribed</Badge> : null}
+      </div>
+      {app.subscribed && app.invited.length ? (
+        <p className="mt-3 truncate text-xs text-muted" title={app.invited.join(', ')}>
+          Invited: {app.invited.join(', ')}
+        </p>
+      ) : null}
+      <div className="mt-auto flex items-center justify-between gap-3 pt-4">
+        <span className="text-xs text-muted tabular-nums">
+          {app.subscribers} {app.subscribers === 1 ? 'org' : 'orgs'}
+        </span>
+        <div className="flex gap-1">
+          {app.subscribed ? (
+            <Button variant="ghost" size="sm" disabled={isBusy} onClick={onLeave}>
+              Unsubscribe
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={onInvite}>
+            <InviteIcon className="size-3.5" /> {app.subscribed ? 'Invite' : 'Subscribe'}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+const appTitle = (app: SharedApp) => app.name.charAt(0).toUpperCase() + app.name.slice(1);

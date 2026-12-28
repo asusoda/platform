@@ -1,3 +1,4 @@
+// The requests that more than one page makes. A request of one page is in the use-x.ts or queries.ts of that page.
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, send } from './api';
 import type {
@@ -5,6 +6,7 @@ import type {
   CiRepo,
   ErrorList,
   IntegrationList,
+  LimitRow,
   ModuleCatalog,
   ModuleState,
   NotificationList,
@@ -118,6 +120,15 @@ export function useModuleCatalog(prefix: string) {
     queryKey: ['catalog', prefix],
     queryFn: () => api<ModuleCatalog>(`/api/dashboard/${prefix}/modules`),
     enabled: Boolean(prefix),
+  });
+}
+
+// Each limit of an org and what the org uses of it. isNeeded is false for a part of a page that shows no limits.
+export function useLimits(orgId: number, isNeeded = true) {
+  return useQuery({
+    queryKey: ['limits', orgId],
+    queryFn: () => api<{ limits: LimitRow[] }>(`/api/organizations/${orgId}/limits`),
+    enabled: isNeeded,
   });
 }
 

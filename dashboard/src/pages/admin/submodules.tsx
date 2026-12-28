@@ -1,29 +1,26 @@
+// Every submodule with the orgs that subscribe, its shared pages and passages, and the pages that fail to crawl.
 import { useQuery } from '@tanstack/react-query';
 import { Package } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, Dialog, EmptyState, ErrorNote, Mono, PageHeader, SkeletonRows, Table, Td, Th, Tr } from '../../components/ui';
+import { Badge, Button, Card, Dialog, EmptyState, ListBody, Mono, PageHeader, Table, Td, Th, Tr } from '../../components/ui';
 import { api } from '../../lib/api';
 import type { SubmoduleOverview } from '../../lib/types';
 
-// Every submodule with the orgs that subscribe, its shared pages and passages, and the pages that fail to crawl.
 export function SubmodulesPage() {
-  const [open, setOpen] = useState<SubmoduleOverview | null>(null);
-  const list = useQuery({
-    queryKey: ['superadmin-submodules'],
-    queryFn: () => api<{ submodules: SubmoduleOverview[] }>('/api/superadmin/submodules').then((b) => b.submodules),
-  });
-  const rows = list.data ?? [];
+  const [opened, setOpened] = useState<SubmoduleOverview | null>(null);
+  const list = useSubmodules();
+  const submodules = list.data ?? [];
   return (
     <>
       <PageHeader />
       <Card>
-        {list.error ? (
-          <div className="p-4">
-            <ErrorNote error={list.error} />
-          </div>
-        ) : list.isLoading ? (
-          <SkeletonRows rows={3} />
-        ) : rows.length ? (
+        <ListBody
+          error={list.error}
+          loading={list.isLoading}
+          rows={3}
+          isEmpty={!submodules.length}
+          empty={<EmptyState icon={Package} title="No sub-modules" />}
+        >
           <Table>
             <thead>
               <tr>
@@ -36,50 +33,65 @@ export function SubmodulesPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((s) => (
-                <Tr key={s.key}>
-                  <Td className="w-full max-w-0">
-                    <div className="truncate font-medium">{s.title}</div>
-                    <Mono className="block truncate">
-                      {s.key}
-                      {s.origin === 'code' ? '' : `, ${s.origin}`}
-                    </Mono>
-                  </Td>
-                  <Td className="hidden sm:table-cell">
-                    <Badge tone={s.status === 'shared' ? 'ok' : 'muted'}>{s.status}</Badge>
-                  </Td>
-                  <Td className="hidden text-right text-muted tabular-nums md:table-cell">{s.subscribers}</Td>
-                  <Td className="hidden text-right text-muted tabular-nums md:table-cell">{s.sources}</Td>
-                  <Td className="hidden text-right text-muted tabular-nums lg:table-cell">{s.passages.toLocaleString()}</Td>
-                  <Td className="text-right">
-                    {s.failing.length ? (
-                      <Button variant="ghost" className="h-7 px-2" onClick={() => setOpen(s)} aria-label={`Failing pages of ${s.title}`}>
-                        <Badge tone="bad">{s.failing.length}</Badge>
-                      </Button>
-                    ) : (
-                      <span className="text-muted tabular-nums">0</span>
-                    )}
-                  </Td>
-                </Tr>
+              {submodules.map((submodule) => (
+                <SubmoduleRow key={submodule.key} submodule={submodule} onOpen={() => setOpened(submodule)} />
               ))}
             </tbody>
           </Table>
-        ) : (
-          <EmptyState icon={Package} title="No sub-modules" />
-        )}
+        </ListBody>
       </Card>
-      <Dialog open={open !== null} onClose={() => setOpen(null)} title="Failing pages" description={open?.title} wide>
-        {open ? (
-          <ul className="max-h-[60vh] space-y-3 overflow-y-auto text-sm">
-            {open.failing.map((f) => (
-              <li key={f.key} className="min-w-0">
-                <Mono className="block truncate text-fg">{f.key}</Mono>
-                <p className="mt-0.5 text-xs break-words text-muted">{f.error}</p>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+      <Dialog open={opened !== null} onClose={() => setOpened(null)} title="Failing pages" description={opened?.title} wide>
+        {opened ? <FailingPages submodule={opened} /> : null}
       </Dialog>
     </>
   );
+}
+
+function SubmoduleRow({ submodule, onOpen }: { submodule: SubmoduleOverview; onOpen: () => void }) {
+  return (
+    <Tr>
+      <Td className="w-full max-w-0">
+        <div className="truncate font-medium">{submodule.title}</div>
+        <Mono className="block truncate">
+          {submodule.key}
+          {submodule.origin === 'code' ? '' : `, ${submodule.origin}`}
+        </Mono>
+      </Td>
+      <Td className="hidden sm:table-cell">
+        <Badge tone={submodule.status === 'shared' ? 'ok' : 'muted'}>{submodule.status}</Badge>
+      </Td>
+      <Td className="hidden text-right text-muted tabular-nums md:table-cell">{submodule.subscribers}</Td>
+      <Td className="hidden text-right text-muted tabular-nums md:table-cell">{submodule.sources}</Td>
+      <Td className="hidden text-right text-muted tabular-nums lg:table-cell">{submodule.passages.toLocaleString()}</Td>
+      <Td className="text-right">
+        {submodule.failing.length ? (
+          <Button variant="ghost" className="h-7 px-2" onClick={onOpen} aria-label={`Failing pages of ${submodule.title}`}>
+            <Badge tone="bad">{submodule.failing.length}</Badge>
+          </Button>
+        ) : (
+          <span className="text-muted tabular-nums">0</span>
+        )}
+      </Td>
+    </Tr>
+  );
+}
+
+function FailingPages({ submodule }: { submodule: SubmoduleOverview }) {
+  return (
+    <ul className="max-h-[60vh] space-y-3 overflow-y-auto text-sm">
+      {submodule.failing.map((page) => (
+        <li key={page.key} className="min-w-0">
+          <Mono className="block truncate text-fg">{page.key}</Mono>
+          <p className="mt-0.5 text-xs break-words text-muted">{page.error}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function useSubmodules() {
+  return useQuery({
+    queryKey: ['superadmin-submodules'],
+    queryFn: () => api<{ submodules: SubmoduleOverview[] }>('/api/superadmin/submodules').then((body) => body.submodules),
+  });
 }

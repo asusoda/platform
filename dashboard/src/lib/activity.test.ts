@@ -36,7 +36,7 @@ describe('timeline rows', () => {
       note({ id: 'event-2', module: 'errors' }),
       note({ id: 'event-3', module: 'apps', level: 'info' }),
     ]);
-    expect(rows.map((r) => [r.kind, r.module, r.tone])).toEqual([
+    expect(rows.map((row) => [row.kind, row.module, row.tone])).toEqual([
       ['error', 'errors', 'bad'],
       ['event', 'hosting', 'ok'],
     ]);
@@ -48,7 +48,7 @@ describe('timeline rows', () => {
       entry({ id: 2, action: 'job feeds.run_feeds', actor_kind: 'job', details: { result: 'failed' } }),
       entry({ id: 3, action: 'POST /api/compute/<prefix>/pods', status: 500 }),
     ]);
-    expect(rows.map((r) => [r.kind, r.module, r.tone])).toEqual([
+    expect(rows.map((row) => [row.kind, row.module, row.tone])).toEqual([
       ['change', 'points', 'ok'],
       ['run', 'feeds', 'bad'],
       ['change', 'godfather', 'bad'],
@@ -76,6 +76,6 @@ describe('timeline rows', () => {
       fromAudit([entry({ created_at: '2026-11-28T09:30:00.500000+00:00' })]),
       fromNotifications([note({ at: '2026-11-28T10:00:00Z' }), note({ id: 'event-9', at: '2026-11-28T09:00:00Z' })]),
     );
-    expect(rows.map((r) => r.id)).toEqual(['notification:event-1', 'audit:1', 'notification:event-9']);
+    expect(rows.map((row) => row.id)).toEqual(['notification:event-1', 'audit:1', 'notification:event-9']);
   });
 });

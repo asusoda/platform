@@ -1,3 +1,4 @@
+// The query cache: how long answers stay fresh, when a request tries again, and what sign-out clears.
 import { MutationCache, QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { ApiError } from './api';

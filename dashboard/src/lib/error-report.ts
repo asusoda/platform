@@ -1,12 +1,13 @@
-import { ApiError, send } from './api';
-
 // Sends dashboard errors to the API error log: errors thrown in the page, and API calls that got no answer
 // or a status of 500 or more. A report that cannot be sent waits and goes with the next one.
+import { ApiError, send } from './api';
 
 const PATHS_WITHOUT_ORG = new Set(['login', 'auth', 'store']);
 const REPEAT_MS = 60_000;
 const MAX_WAITING = 20;
 const RETRY_MS = 30_000;
+const MAX_MESSAGE_CHARS = 2000;
+const MAX_STACK_CHARS = 5000;
 
 type Report = { kind: string; message: string; stack: string | null; page: string };
 
@@ -22,7 +23,7 @@ function orgPrefix(): string | null {
   return first && !PATHS_WITHOUT_ORG.has(first) ? first : null;
 }
 
-function describe(error: unknown): { kind: string; message: string; stack: string | null } {
+function describeError(error: unknown): { kind: string; message: string; stack: string | null } {
   if (error instanceof ApiError) return { kind: 'ApiError', message: error.message, stack: error.stack ?? null };
   if (error instanceof Error) return { kind: error.name || 'Error', message: error.message, stack: error.stack ?? null };
   return { kind: 'Error', message: String(error), stack: null };
@@ -49,13 +50,14 @@ export function reportError(error: unknown, source: string): void {
   if (error instanceof ApiError && error.status > 0 && error.status < 500) return;
   const prefix = orgPrefix();
   if (!prefix) return;
-  const { kind, message, stack } = describe(error);
+  const { kind, message, stack } = describeError(error);
   const key = `${kind}:${message}`;
   const now = Date.now();
   if (now - (lastSent.get(key) ?? 0) < REPEAT_MS) return;
   lastSent.set(key, now);
   const page = `${location.pathname} (${source})`;
-  waiting = [...waiting, { prefix, report: { kind, message: message.slice(0, 2000), stack: stack?.slice(0, 5000) ?? null, page } }].slice(-MAX_WAITING);
+  const report = { kind, message: message.slice(0, MAX_MESSAGE_CHARS), stack: stack?.slice(0, MAX_STACK_CHARS) ?? null, page };
+  waiting = [...waiting, { prefix, report }].slice(-MAX_WAITING);
   void flush();
 }
 

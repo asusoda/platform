@@ -1,3 +1,4 @@
+// The page that Discord sends the officer back to. It trades the sign-in code for tokens.
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { AuthFrame } from '../components/auth-frame';
@@ -6,25 +7,27 @@ import { exchangeLoginCode } from '../lib/api';
 
 export function AuthCallbackPage() {
   const [params] = useSearchParams();
-  const [state, setState] = useState<'working' | 'done' | string>('working');
-  const started = useRef(false);
+  const [isDone, setIsDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A code works once. In development React runs the effect two times, so the second run must not send it again.
+  const isStarted = useRef(false);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+    if (isStarted.current) return;
+    isStarted.current = true;
     const code = params.get('code');
-    const error = params.get('error');
-    if (error || !code) {
-      setState(error ?? 'Discord sent no sign-in code.');
+    const refusal = params.get('error');
+    if (refusal || !code) {
+      setError(refusal ?? 'Discord sent no sign-in code.');
       return;
     }
     exchangeLoginCode(code)
-      .then(() => setState('done'))
-      .catch((e: Error) => setState(e.message));
+      .then(() => setIsDone(true))
+      .catch((error: Error) => setError(error.message));
   }, [params]);
 
-  if (state === 'done') return <Navigate to="/" replace />;
-  if (state !== 'working') return <Navigate to={`/login?error=${encodeURIComponent(state)}`} replace />;
+  if (isDone) return <Navigate to="/" replace />;
+  if (error !== null) return <Navigate to={`/login?error=${encodeURIComponent(error)}`} replace />;
   return (
     <AuthFrame>
       <div role="status" className="flex flex-col items-center gap-3 text-center">

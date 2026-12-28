@@ -1,44 +1,34 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+// Restart, and Stop or Start, for a deployed app.
 import { Play, RotateCw, Square } from 'lucide-react';
-import { Button, ErrorNote, Spinner } from '../../components/ui';
-import { api, send } from '../../lib/api';
+import { BusyIcon, Button, ErrorNote } from '../../components/ui';
 import type { App, RunPodPod, ServerPod } from '../../lib/types';
+import { useAppPod, useRunAction } from './use-apps';
 
-type Action = 'start' | 'stop' | 'restart';
-
-// Restart, and Stop or Start, for a deployed app. The pod query is the one the panel already reads.
 export function RunControls({ prefix, app }: { prefix: string; app: App }) {
-  const client = useQueryClient();
-  const key = ['app-pod', prefix, app.name];
-  const pod = useQuery({
-    queryKey: key,
-    queryFn: () => api<{ pod: RunPodPod | ServerPod | null }>(`/api/dashboard/${prefix}/apps/${app.name}/pod`),
-    enabled: Boolean(app.pod_id),
-    retry: false,
-  });
-  const act = useMutation({
-    mutationFn: (action: Action) => send(`/api/dashboard/${prefix}/apps/${app.name}/action`, 'POST', { action }),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
-  });
+  const pod = useAppPod(prefix, app).data?.pod;
+  const run = useRunAction(prefix, app.name);
   if (!app.pod_id) return null;
-  const found = pod.data?.pod as (RunPodPod & ServerPod) | null | undefined;
-  const state = String(found?.state ?? found?.status ?? '').toLowerCase();
-  const running = state === 'running';
-  const busy = act.isPending ? act.variables : null;
+  const isRunning = pod ? isPodRunning(pod) : false;
+  const isBusyWith = (...actions: string[]) => run.isPending && actions.includes(run.variables);
   return (
     <>
-      <Button onClick={() => act.mutate('restart')} disabled={act.isPending} title="Restart the app">
-        {busy === 'restart' ? <Spinner className="size-3.5" /> : <RotateCw className="size-4" />} Restart
+      <Button onClick={() => run.mutate('restart')} disabled={run.isPending} title="Restart the app">
+        <BusyIcon isBusy={isBusyWith('restart')} icon={RotateCw} /> Restart
       </Button>
-      <Button onClick={() => act.mutate(running ? 'stop' : 'start')} disabled={act.isPending || !found}>
-        {busy === 'stop' || busy === 'start' ? <Spinner className="size-3.5" /> : running ? <Square className="size-4" /> : <Play className="size-4" />}{' '}
-        {running ? 'Stop' : 'Start'}
+      <Button onClick={() => run.mutate(isRunning ? 'stop' : 'start')} disabled={run.isPending || !pod}>
+        <BusyIcon isBusy={isBusyWith('stop', 'start')} icon={isRunning ? Square : Play} /> {isRunning ? 'Stop' : 'Start'}
       </Button>
-      {act.error ? (
+      {run.error ? (
         <div className="basis-full">
-          <ErrorNote error={act.error} />
+          <ErrorNote error={run.error} />
         </div>
       ) : null}
     </>
   );
+}
+
+// A container of This server has a state, a RunPod pod has a status.
+function isPodRunning(pod: RunPodPod | ServerPod): boolean {
+  const state = 'state' in pod ? pod.state : pod.status;
+  return String(state ?? '').toLowerCase() === 'running';
 }

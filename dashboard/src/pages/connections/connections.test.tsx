@@ -2,9 +2,9 @@
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { tokens as auth } from '../lib/auth';
-import type { MachineToken } from '../lib/types';
-import { BASE, openApp, requests, serve, stubBrowser } from '../test/app';
+import { tokens as auth } from '../../lib/auth';
+import type { MachineToken } from '../../lib/types';
+import { BASE, openApp, requests, serve, stubBrowser } from '../../test/app';
 
 const token = (overrides: Partial<MachineToken>): MachineToken => ({
   id: 1,

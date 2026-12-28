@@ -1,3 +1,5 @@
+// The frame of the pages before the dashboard: sign-in, the sign-in return and the org list.
+// It shows the Platform mark at the top, and the orgs that build Platform and the help links at the bottom.
 import { ArrowUpRight, BookOpen, Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ABOUT_URL, builtByLabel, DOCS_URL, SOURCE_URL } from '../lib/links';
@@ -11,8 +13,6 @@ const LINKS = [
   { label: 'What is this?', href: ABOUT_URL, icon: Info },
 ];
 
-// The frame of the pages before the dashboard: sign-in, the sign-in return and the org list.
-// It shows the Platform mark at the top, and the orgs that build Platform and the help links at the bottom.
 export function AuthFrame({ children, width = 'max-w-sm' }: { children: ReactNode; width?: string }) {
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden">

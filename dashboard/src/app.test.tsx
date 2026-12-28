@@ -96,7 +96,7 @@ describe('superadmin space', () => {
     serve({ '/api/superadmin/check': false, '/api/organizations/': [SODA] });
     open('/admin/orgs');
     expect(await screen.findByRole('heading', { name: 'Not allowed' })).toBeTruthy();
-    expect(calls.filter((c) => c.startsWith('/api/superadmin/'))).toEqual(['/api/superadmin/check']);
+    expect(calls.filter((call) => call.startsWith('/api/superadmin/'))).toEqual(['/api/superadmin/check']);
     expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
   });
 });

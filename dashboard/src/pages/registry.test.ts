@@ -31,40 +31,40 @@ function switchKeys(): string[] {
     const text = readFileSync(resolve(ROOT, file), 'utf8');
     return text.slice(text.indexOf(`${name} = {`), text.indexOf('\n}\n', text.indexOf(`${name} = {`)));
   };
-  const modules = [...block('modules/organizations/service.py', 'OPTIONAL_MODULES').matchAll(/^ {4}"([a-z_]+)":/gm)].map((m) => m[1]);
-  const subs = [...block('modules/manifest.py', 'SUBMODULES').matchAll(/^ {4}"([a-z_]+)": \(([^)]*)\)/gm)].flatMap((m) =>
-    [...m[2].matchAll(/"([a-z_]+)"/g)].map((n) => `${m[1]}.${n[1]}`),
+  const modules = [...block('modules/organizations/service.py', 'OPTIONAL_MODULES').matchAll(/^ {4}"([a-z_]+)":/gm)].map((match) => match[1]);
+  const subs = [...block('modules/manifest.py', 'SUBMODULES').matchAll(/^ {4}"([a-z_]+)": \(([^)]*)\)/gm)].flatMap((match) =>
+    [...match[2].matchAll(/"([a-z_]+)"/g)].map((name) => `${match[1]}.${name[1]}`),
   );
   return [...modules, ...subs];
 }
 
 // The test file of each org page, by its path. A new page needs its test, and a line here.
 const PAGE_TESTS: Record<string, string> = {
-  '': 'overview.test.tsx',
+  '': 'overview/overview.test.tsx',
   explore: 'explore/explore.test.tsx',
-  'explore/:module': 'explore/module.test.tsx',
+  'explore/:module': 'explore/module-page.test.tsx',
   points: 'points/points.test.tsx',
   store: 'store/store.test.tsx',
   knowledge: 'knowledge/knowledge.test.tsx',
   'knowledge/sources/*': 'knowledge/knowledge.test.tsx',
-  'job-alerts': 'feeds.test.tsx',
-  hackathons: 'feeds.test.tsx',
-  calendar: 'calendar.test.tsx',
-  uptime: 'uptime.test.tsx',
-  leetcode: 'leetcode.test.tsx',
+  'job-alerts': 'feeds/feeds.test.tsx',
+  hackathons: 'feeds/feeds.test.tsx',
+  calendar: 'calendar/calendar.test.tsx',
+  uptime: 'uptime/uptime.test.tsx',
+  leetcode: 'leetcode/leetcode.test.tsx',
   godfather: 'godfather/pods.test.tsx',
   hosting: 'hosting/hosting.test.tsx',
-  alerts: 'alerts.test.tsx',
-  connections: 'connections.test.tsx',
+  alerts: 'alerts/alerts.test.tsx',
+  connections: 'connections/connections.test.tsx',
   activity: 'activity/activity.test.tsx',
   settings: 'settings/settings.test.tsx',
 };
 
-const entries = [...PAGES.map((p) => ({ space: 'org', ...p })), ...ADMIN_PAGES.map((p) => ({ space: 'admin', ...p }))];
+const entries = [...PAGES.map((page) => ({ space: 'org', ...page })), ...ADMIN_PAGES.map((page) => ({ space: 'admin', ...page }))];
 
 describe('page registry', () => {
-  it.each(entries.map((e) => [`${e.space} ${e.path || 'home'}`, e] as const))('%s links a docs page that exists', (_, e) => {
-    const [page, hash] = e.docs.split('#');
+  it.each(entries.map((entry) => [`${entry.space} ${entry.path || 'home'}`, entry] as const))('%s links a docs page that exists', (_, entry) => {
+    const [page, hash] = entry.docs.split('#');
     const file = docsFile(page);
     expect(existsSync(file), file).toBe(true);
     if (hash) {
@@ -84,17 +84,17 @@ describe('page registry', () => {
     }
   });
 
-  it.each(PAGES.map((p) => [p.path || 'home', p] as const))('%s has a test file', (_, page) => {
+  it.each(PAGES.map((page) => [page.path || 'home', page] as const))('%s has a test file', (_, page) => {
     const file = PAGE_TESTS[page.path];
     expect(file, `add the test of ${page.path || 'home'} to PAGE_TESTS`).toBeTruthy();
     expect(existsSync(resolve(__dirname, file)), file).toBe(true);
   });
 
   it('gives each sidebar page one short line of description', () => {
-    for (const e of entries.filter((x) => !('hidden' in x && x.hidden) && x.path)) {
-      expect(e.description, e.path).toBeTruthy();
-      expect(e.description!.length, e.path).toBeLessThanOrEqual(60);
-      expect(e.description!.split('. ').length, e.path).toBe(1);
+    for (const entry of entries.filter((entry) => !('hidden' in entry && entry.hidden) && entry.path)) {
+      expect(entry.description, entry.path).toBeTruthy();
+      expect(entry.description!.length, entry.path).toBeLessThanOrEqual(60);
+      expect(entry.description!.split('. ').length, entry.path).toBe(1);
     }
   });
 });

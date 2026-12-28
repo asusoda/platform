@@ -1,239 +1,98 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
-import { ArrowUpRight, Plus, SearchX } from 'lucide-react';
+// One module on the Features tab: title, one line of what it does, what it still needs, its sub-modules and shared
+// content, and one action.
+import { ArrowUpRight, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { Tooltip } from '../../components/tooltip';
-import { Badge, Button, Card, Dialog, EmptyState, FormActions, LinkButton, Spinner, Switch } from '../../components/ui';
-import { api, send } from '../../lib/api';
-import { submodulesKey } from './submodules';
-import { matches, MODULE_PAGES, moduleIcon } from '../../lib/modules';
-import type { FeedPreset, CatalogModule } from '../../lib/types';
+import { Badge, Button, Card } from '../../components/ui';
+import { MODULE_PAGES, moduleIcon } from '../../lib/modules';
+import type { CatalogModule } from '../../lib/types';
+import { ModuleFeeds, SubmoduleSwitches } from './submodule-rows';
 
-// Turns a module or a sub-module (its key, such as points.store) on or off for the org, and refreshes the lists
-// that show it.
-export function useModuleSwitch(orgId: number | undefined, prefix: string, onDone?: () => void) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ m, on }: { m: Pick<CatalogModule, 'name'>; on: boolean }) =>
-      send(`/api/organizations/${orgId}/modules`, 'PUT', { modules: { [m.name]: on } }),
-    onSuccess: () => {
-      onDone?.();
-      client.invalidateQueries({ queryKey: ['catalog', prefix] });
-      client.invalidateQueries({ queryKey: ['modules', orgId] });
-      client.invalidateQueries({ queryKey: ['overview'] });
-      // A shared sub-module's switch is its subscription, which knowledge and feed presets read
-      client.invalidateQueries({ queryKey: submodulesKey(prefix) });
-      client.invalidateQueries({ queryKey: ['knowledge', prefix] });
-      client.invalidateQueries({ queryKey: ['feeds', prefix] });
-    },
-  });
-}
-
-// The page of each kind of feed
-const KIND_PAGES: Record<string, string> = { github_jobs: 'job-alerts', hackathons: 'hackathons' };
-
-// One row inside a module card: a sub-module switch or a feed the module can add.
-function SubRow({ title, meta, action }: { title: string; meta?: string; action?: ReactNode }) {
-  return (
-    <div className="flex min-h-9 items-center gap-2 border-t border-line px-4 py-1.5 text-sm">
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {meta ? <span className="shrink-0 text-xs text-muted tabular-nums">{meta}</span> : null}
-      {action}
-    </div>
-  );
-}
-
-// Asks before a module is removed. The module's data stays.
-export function RemoveModuleDialog({
-  module,
-  busy,
-  onClose,
-  onRemove,
-}: {
-  module: CatalogModule | null;
-  busy: boolean;
-  onClose: () => void;
-  onRemove: (m: CatalogModule) => void;
-}) {
-  return (
-    <Dialog
-      open={module !== null}
-      onClose={onClose}
-      title={`Remove ${module?.title ?? ''}?`}
-      description="Its data stays and comes back when you add it again."
-    >
-      <FormActions>
-        <Button variant="danger" disabled={busy} onClick={() => module && onRemove(module)}>
-          {busy ? <Spinner className="size-3.5" /> : null} Remove
-        </Button>
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-      </FormActions>
-    </Dialog>
-  );
-}
-
-// The feeds that the org's feeds sub-modules offer. Add opens the new feed form on the feed's page.
-function ModuleFeeds({ m, prefix }: { m: CatalogModule; prefix: string }) {
-  const presets = useQuery({
-    queryKey: ['feeds', prefix, 'presets'],
-    queryFn: () => api<{ presets: FeedPreset[] }>(`/api/feeds/${prefix}/presets`),
-  });
-  return (
-    <>
-      {(presets.data?.presets ?? [])
-        .filter((p) => p.module === m.name)
-        .map((p) => (
-          <SubRow
-            key={`${p.submodule}/${p.key}`}
-            title={p.title}
-            meta={`every ${p.every_hours}h`}
-            action={
-              p.added ? (
-                <Badge tone="ok">Added</Badge>
-              ) : (
-                <LinkButton size="sm" to={`/${prefix}/${KIND_PAGES[p.kind] ?? MODULE_PAGES[m.name]}?new=${encodeURIComponent(`${p.submodule}/${p.key}`)}`}>
-                  <Plus className="size-3.5" /> Add
-                </LinkButton>
-              )
-            }
-          />
-        ))}
-    </>
-  );
-}
-
-// What a module that is on offers next to its sub-module switches: the feed presets of Feeds.
-export function SubModules({ m, prefix }: { m: CatalogModule; prefix: string }) {
-  return m.enabled && m.name === 'feeds' ? <ModuleFeeds m={m} prefix={prefix} /> : null;
-}
-
-// The sub-modules of a module, each with its own switch. A switch works only while the module is on.
-export function SubmoduleSwitches({ m, busy, onSwitch }: { m: CatalogModule; busy: boolean; onSwitch: (key: string, on: boolean) => void }) {
-  return (
-    <>
-      {m.submodules.map((s) => (
-        <SubRow
-          key={s.key}
-          title={s.title}
-          meta={m.enabled ? undefined : 'Add the feature first'}
-          action={<Switch checked={s.enabled} disabled={busy || !m.enabled} label={`${s.title} on`} onChange={(on) => onSwitch(s.key, on)} />}
-        />
-      ))}
-    </>
-  );
-}
-
-// One module: title, one line of what it does, what it still needs, its sub-modules and shared content, and one
-// action.
-export function ModuleCard({
-  m,
-  prefix,
-  busy,
-  onAdd,
-  onRemove,
-  onSwitch,
-}: {
-  m: CatalogModule;
+type ModuleCardProps = {
+  module: CatalogModule;
   prefix: string;
-  busy: boolean;
-  onAdd: () => void;
+  isBusy: boolean;
+  // Turns the module or one of its sub-modules on or off. key is the switch key, such as points or points.store.
+  onSwitch: (key: string, isOn: boolean) => void;
+  // Asks first, then turns the module off.
   onRemove: () => void;
-  onSwitch: (key: string, on: boolean) => void;
-}) {
-  const page = MODULE_PAGES[m.name];
-  const missing = m.needs.filter((n) => !n.connected && !n.optional);
-  const Icon = moduleIcon(m.name);
+};
+
+export function ModuleCard({ module, prefix, isBusy, onSwitch, onRemove }: ModuleCardProps) {
+  const page = MODULE_PAGES[module.name];
+  const Icon = moduleIcon(module.name);
   return (
-    <Card className="flex flex-col" data-module={m.name}>
+    <Card className="flex flex-col" data-module={module.name}>
       <div className="flex min-h-32 flex-1 flex-col p-4">
         <div className="flex items-start justify-between gap-3">
           <Link
-            to={`/${prefix}/explore/${m.name}`}
+            to={`/${prefix}/explore/${module.name}`}
             className="flex min-w-0 items-center gap-2 rounded-sm text-sm font-semibold underline-offset-2 hover:underline"
           >
             <Icon className="size-4 shrink-0 text-muted" />
-            <h3 className="truncate">{m.title}</h3>
+            <h3 className="truncate">{module.title}</h3>
           </Link>
-          {m.enabled && page ? (
-            <Tooltip label={`Open ${m.title}`} side="top">
-              <Link to={`/${prefix}/${page}`} aria-label={`Open ${m.title}`} className="text-muted transition-colors hover:text-fg">
+          {module.enabled && page ? (
+            <Tooltip label={`Open ${module.title}`} side="top">
+              <Link to={`/${prefix}/${page}`} aria-label={`Open ${module.title}`} className="text-muted transition-colors hover:text-fg">
                 <ArrowUpRight className="size-4" />
               </Link>
             </Tooltip>
           ) : null}
         </div>
-        <p className="mt-1 line-clamp-2 text-sm text-pretty text-muted">{m.description}</p>
-        {m.enabled && m.limits.length ? (
-          <div className="mt-2">
-            <Tooltip label={m.limits.map((l) => l.label).join(', ')} side="top">
-              <Link to={`/${prefix}/settings#limits`} className="inline-flex">
-                <Badge>
-                  {m.limits.length} {m.limits.length === 1 ? 'limit' : 'limits'}
-                </Badge>
-              </Link>
-            </Tooltip>
-          </div>
-        ) : null}
+        <p className="mt-1 line-clamp-2 text-sm text-pretty text-muted">{module.description}</p>
+        {module.enabled && module.limits.length ? <LimitsBadge module={module} prefix={prefix} /> : null}
         <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-          {missing.length ? (
-            <Link to={`/${prefix}/explore?tab=integrations`} className="truncate text-xs text-warn hover:underline">
-              Needs {missing.map((n) => n.label).join(', ')}
-            </Link>
-          ) : (
-            <span />
-          )}
-          {!m.switchable ? (
-            <span className="shrink-0 text-xs text-muted">Included</span>
-          ) : m.enabled ? (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={onRemove}>
-              Remove
-            </Button>
-          ) : (
-            <Button size="sm" disabled={busy || !m.ready} onClick={onAdd}>
-              <Plus className="size-3.5" /> Add
-            </Button>
-          )}
+          <MissingNeeds module={module} prefix={prefix} />
+          <ModuleAction module={module} isBusy={isBusy} onAdd={() => onSwitch(module.name, true)} onRemove={onRemove} />
         </div>
       </div>
-      <SubmoduleSwitches m={m} busy={busy} onSwitch={onSwitch} />
-      <SubModules m={m} prefix={prefix} />
+      <SubmoduleSwitches module={module} isBusy={isBusy} onSwitch={onSwitch} />
+      <ModuleFeeds module={module} prefix={prefix} />
     </Card>
   );
 }
 
-// The modules in category sections, filtered by the search text.
-export function ModuleGrid({
-  categories,
-  modules,
-  query,
-  render,
-}: {
-  categories: string[];
-  modules: CatalogModule[];
-  query: string;
-  render: (m: CatalogModule) => ReactNode;
-}) {
-  const shown = modules.filter((m) => matches(m, query));
-  if (!shown.length) {
+function LimitsBadge({ module, prefix }: { module: CatalogModule; prefix: string }) {
+  const { limits } = module;
+  return (
+    <div className="mt-2">
+      <Tooltip label={limits.map((limit) => limit.label).join(', ')} side="top">
+        <Link to={`/${prefix}/settings#limits`} className="inline-flex">
+          <Badge>
+            {limits.length} {limits.length === 1 ? 'limit' : 'limits'}
+          </Badge>
+        </Link>
+      </Tooltip>
+    </div>
+  );
+}
+
+// What the org must connect before the module works. The empty span keeps the button on the right.
+function MissingNeeds({ module, prefix }: { module: CatalogModule; prefix: string }) {
+  const missing = module.needs.filter((need) => !need.connected && !need.optional);
+  if (!missing.length) return <span />;
+  return (
+    <Link to={`/${prefix}/explore?tab=integrations`} className="truncate text-xs text-warn hover:underline">
+      Needs {missing.map((need) => need.label).join(', ')}
+    </Link>
+  );
+}
+
+type ActionProps = { module: CatalogModule; isBusy: boolean; onAdd: () => void; onRemove: () => void };
+
+function ModuleAction({ module, isBusy, onAdd, onRemove }: ActionProps) {
+  if (!module.switchable) return <span className="shrink-0 text-xs text-muted">Included</span>;
+  if (module.enabled) {
     return (
-      <Card>
-        <EmptyState icon={SearchX} title="No feature matches" />
-      </Card>
+      <Button variant="ghost" size="sm" disabled={isBusy} onClick={onRemove}>
+        Remove
+      </Button>
     );
   }
   return (
-    <div className="space-y-8">
-      {categories
-        .map((c) => ({ c, items: shown.filter((m) => m.category === c) }))
-        .filter((g) => g.items.length)
-        .map(({ c, items }) => (
-          <section key={c} aria-label={c}>
-            <h2 className="mb-3 text-xs font-medium tracking-wide text-muted uppercase">{c}</h2>
-            <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">{items.map(render)}</div>
-          </section>
-        ))}
-    </div>
+    <Button size="sm" disabled={isBusy || !module.ready} onClick={onAdd}>
+      <Plus className="size-3.5" /> Add
+    </Button>
   );
 }

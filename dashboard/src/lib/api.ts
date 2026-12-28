@@ -1,3 +1,4 @@
+// Calls the API with the access token, and gets a new token when the old one is over.
 import { tokens } from './auth';
 import { runtimeSetting } from './runtime-config';
 
@@ -45,7 +46,7 @@ const UNREACHABLE =
   'Could not reach the API. It may be restarting or have stopped mid-request. Check the server logs, then try again.';
 
 // The JSON body of a response, or null when it is empty or not JSON, such as a proxy error page.
-function parse(text: string): { error?: string; message?: string } | null {
+function parseBody(text: string): { error?: string; message?: string } | null {
   try {
     return text ? JSON.parse(text) : null;
   } catch {
@@ -56,10 +57,10 @@ function parse(text: string): { error?: string; message?: string } | null {
 // Officer routes answer an expired access token with 403 and this message, other routes with 401.
 const EXPIRED_MESSAGE = 'Token is expired!';
 
-async function expiredAccess(response: Response): Promise<boolean> {
+async function isAccessExpired(response: Response): Promise<boolean> {
   if (response.status === 401) return true;
   if (response.status !== 403 || !tokens.refresh()) return false;
-  return parse(await response.clone().text())?.message === EXPIRED_MESSAGE;
+  return parseBody(await response.clone().text())?.message === EXPIRED_MESSAGE;
 }
 
 // Sends a request with the access token, refreshing it once when the API says the token is expired.
@@ -78,32 +79,32 @@ async function request(path: string, init: RequestInit, retried = false): Promis
     // fetch rejects only when no response arrived: the API is down, restarting, or the connection dropped.
     throw new ApiError(UNREACHABLE, 0);
   }
-  if (!retried && (await expiredAccess(response)) && (await refresh())) return request(path, init, true);
+  if (!retried && (await isAccessExpired(response)) && (await refresh())) return request(path, init, true);
   return response;
 }
 
-function failure(response: Response, body: { error?: string; message?: string } | null): ApiError {
+function toApiError(response: Response, body: { error?: string; message?: string } | null): ApiError {
   if (response.status === 401) tokens.clear();
-  const fallback =
-    response.status >= 502 && response.status <= 524
-      ? `The API did not answer (${response.status}). It may be restarting or the request took too long.`
-      : `Request failed (${response.status})`;
-  return new ApiError(body?.error ?? body?.message ?? fallback, response.status);
+  return new ApiError(body?.error ?? body?.message ?? fallbackMessage(response.status), response.status);
+}
+
+// The message for a response with no JSON error. 502 to 524 come from the proxy in front of the API.
+function fallbackMessage(status: number): string {
+  if (status >= 502 && status <= 524) return `The API did not answer (${status}). It may be restarting or the request took too long.`;
+  return `Request failed (${status})`;
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await request(path, init);
-  const body = parse(await response.text());
-  if (!response.ok) throw failure(response, body);
+  const body = parseBody(await response.text());
+  if (!response.ok) throw toApiError(response, body);
   return body as T;
 }
 
 // A binary response, such as a file attachment, as a Blob.
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
   const response = await request(path, init);
-  if (!response.ok) {
-    throw failure(response, parse(await response.text()));
-  }
+  if (!response.ok) throw toApiError(response, parseBody(await response.text()));
   return response.blob();
 }
 

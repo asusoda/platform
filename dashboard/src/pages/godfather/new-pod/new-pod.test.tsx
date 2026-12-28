@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { GpuType } from '../../lib/types';
-import { gpuLabel, NewPodDialog } from './new-pod';
+import type { GpuType } from '../../../lib/types';
+import { NewPodDialog } from '.';
+import { gpuLabel } from './hardware';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {

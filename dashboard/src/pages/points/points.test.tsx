@@ -72,7 +72,7 @@ describe('points page', () => {
     expect(requests).not.toContain('DELETE /api/points/soda/delete_points');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     // One request for each member with an entry of the event
-    await vi.waitFor(() => expect(requests.filter((r) => r === 'DELETE /api/points/soda/delete_points')).toHaveLength(2));
+    await vi.waitFor(() => expect(requests.filter((request) => request === 'DELETE /api/points/soda/delete_points')).toHaveLength(2));
   });
 
   it('says when there is no member or event', async () => {

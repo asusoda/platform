@@ -1,7 +1,7 @@
+// The org's logo, or its first letter on the accent color when there is no logo or it fails to load.
 import { useState } from 'react';
 import { cx } from './ui';
 
-// The org's logo, or its first letter on the accent color when there is no logo or it fails to load.
 export function OrgMark({ name, logoUrl, className }: { name: string; logoUrl?: string | null; className?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
   const box = cx('flex shrink-0 items-center justify-center overflow-hidden rounded-md', className ?? 'size-6');

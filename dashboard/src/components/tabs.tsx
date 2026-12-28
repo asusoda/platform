@@ -1,6 +1,10 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+// Tabs that keep the open one in the URL.
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { cx } from './ui';
+
+// How far an arrow key moves in a row of tabs.
+const ARROW_STEPS: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 };
 
 export type Tab<T extends string> = { id: T; label: string };
 
@@ -10,7 +14,7 @@ export function useTabParam<T extends string>(tabs: readonly Tab<T>[], aliases: 
   const [params, setParams] = useSearchParams();
   const first = tabs[0].id;
   const asked = params.get('tab') ?? '';
-  const tab = tabs.find((t) => t.id === (aliases[asked] ?? asked))?.id ?? first;
+  const tab = tabs.find((candidate) => candidate.id === (aliases[asked] ?? asked))?.id ?? first;
   return [tab, (id: T) => setParams(id === first ? {} : { tab: id }, { replace: true })];
 }
 
@@ -33,69 +37,76 @@ export function TabBar<T extends string>({
   action?: ReactNode;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
-  // The underline slides only after its first place is set, so it does not slide in when the page opens.
-  const [slide, setSlide] = useState(false);
-  useEffect(() => {
-    if (!bar || slide) return;
-    const frame = requestAnimationFrame(() => setSlide(true));
-    return () => cancelAnimationFrame(frame);
-  }, [bar, slide]);
+  const { underline, canSlide } = useUnderline(list, value, tabs);
 
-  useLayoutEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const measure = () => {
-      const tab = el.querySelector<HTMLElement>('[aria-selected="true"]');
-      setBar(tab ? { left: tab.offsetLeft, width: tab.offsetWidth } : null);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [value, tabs]);
-
-  const move = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = ARROW_STEPS[event.key];
     if (!step) return;
-    const i = tabs.findIndex((t) => t.id === value);
-    const next = tabs[(i + step + tabs.length) % tabs.length];
+    const index = tabs.findIndex((tab) => tab.id === value);
+    const next = tabs[(index + step + tabs.length) % tabs.length];
     onChange(next.id);
     list.current?.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus();
   };
 
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 border-b border-line">
-    <div ref={list} role="tablist" aria-label={label} onKeyDown={move} className="relative flex min-w-0 gap-1 overflow-x-auto">
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          data-tab={t.id}
-          aria-selected={value === t.id}
-          tabIndex={value === t.id ? 0 : -1}
-          onClick={() => onChange(t.id)}
+      <div ref={list} role="tablist" aria-label={label} onKeyDown={onKeyDown} className="relative flex min-w-0 gap-1 overflow-x-auto">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            data-tab={tab.id}
+            aria-selected={value === tab.id}
+            tabIndex={value === tab.id ? 0 : -1}
+            onClick={() => onChange(tab.id)}
+            className={cx(
+              'my-1 flex h-8 shrink-0 cursor-pointer items-center rounded-md px-3 text-sm whitespace-nowrap transition-colors duration-150 hover:bg-panel-2/70',
+              value === tab.id ? 'font-medium text-fg' : 'text-muted hover:text-fg',
+            )}
+          >
+            {tab.label}
+            {extra?.(tab.id)}
+          </button>
+        ))}
+        <span
+          aria-hidden
           className={cx(
-            'my-1 flex h-8 shrink-0 cursor-pointer items-center rounded-md px-3 text-sm whitespace-nowrap transition-colors duration-150 hover:bg-panel-2/70',
-            value === t.id ? 'font-medium text-fg' : 'text-muted hover:text-fg',
+            'absolute bottom-0 left-0 h-0.5 rounded-full bg-fg',
+            !underline && 'opacity-0',
+            canSlide && 'transition-[translate,width] duration-200 ease-out',
           )}
-        >
-          {t.label}
-          {extra?.(t.id)}
-        </button>
-      ))}
-      <span
-        aria-hidden
-        className={cx(
-          'absolute bottom-0 left-0 h-0.5 rounded-full bg-fg',
-          !bar && 'opacity-0',
-          slide && 'transition-[translate,width] duration-200 ease-out',
-        )}
-        style={bar ? { width: bar.width, translate: `${bar.left}px 0` } : undefined}
-      />
-    </div>
-    {action ? <div className="flex w-full items-center gap-2 py-1.5 sm:w-auto">{action}</div> : null}
+          style={underline ? { width: underline.width, translate: `${underline.left}px 0` } : undefined}
+        />
+      </div>
+      {action ? <div className="flex w-full items-center gap-2 py-1.5 sm:w-auto">{action}</div> : null}
     </div>
   );
+}
+
+// Where the line under the open tab goes. It is measured again when the open tab, the tabs or the width change.
+function useUnderline(list: RefObject<HTMLDivElement | null>, value: string, tabs: readonly Tab<string>[]) {
+  const [underline, setUnderline] = useState<{ left: number; width: number } | null>(null);
+  // The underline slides only after its first place is set, so it does not slide in when the page opens.
+  const [canSlide, setCanSlide] = useState(false);
+  useEffect(() => {
+    if (!underline || canSlide) return;
+    const frame = requestAnimationFrame(() => setCanSlide(true));
+    return () => cancelAnimationFrame(frame);
+  }, [underline, canSlide]);
+
+  useLayoutEffect(() => {
+    const row = list.current;
+    if (!row) return;
+    const measure = () => {
+      const tab = row.querySelector<HTMLElement>('[aria-selected="true"]');
+      setUnderline(tab ? { left: tab.offsetLeft, width: tab.offsetWidth } : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [list, value, tabs]);
+
+  return { underline, canSlide };
 }

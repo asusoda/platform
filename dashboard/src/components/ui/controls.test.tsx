@@ -83,7 +83,7 @@ describe('LinkButton', () => {
 describe('TextButton', () => {
   it('is a plain button that does not submit a form', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     const onClick = vi.fn();
     render(
       <form onSubmit={onSubmit}>

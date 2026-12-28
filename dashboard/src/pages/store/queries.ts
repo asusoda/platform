@@ -1,27 +1,29 @@
-import { type QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
-import { api } from '../../lib/api';
-import { POINTS_REFETCH_MS } from '../points/shared';
-import { compact } from '../../lib/format';
+// The products and orders of the org store, and the changes an officer makes to them.
+import { type QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, send } from '../../lib/api';
 import type { Order, Product } from '../../lib/types';
+import { POINTS_REFETCH_MS, refreshPoints } from '../points/queries';
 
-// Order statuses an officer still has to act on.
-export const OPEN = new Set(['pending', 'processing', 'shipped']);
+const storePath = (prefix: string) => `/api/storefront/${prefix}`;
 
 const productsQuery = (prefix: string) =>
   queryOptions({
     queryKey: ['store', prefix, 'products'],
-    queryFn: () => api<Product[]>(`/api/storefront/${prefix}/products`),
+    queryFn: () => api<Product[]>(`${storePath(prefix)}/products`),
     enabled: Boolean(prefix),
   });
 
 const ordersQuery = (prefix: string) =>
   queryOptions({
     queryKey: ['store', prefix, 'orders'],
-    queryFn: () => api<Order[]>(`/api/storefront/${prefix}/orders`),
+    queryFn: () => api<Order[]>(`${storePath(prefix)}/orders`),
     enabled: Boolean(prefix),
     // Member orders arrive from the member store, so the list asks again
     refetchInterval: POINTS_REFETCH_MS,
   });
+
+export const useProducts = (prefix: string) => useQuery(productsQuery(prefix));
+export const useOrders = (prefix: string) => useQuery(ordersQuery(prefix));
 
 // Starts both Store requests, for a sidebar hover or before the module check of the page answers.
 export function prefetchStore(client: QueryClient, prefix: string) {
@@ -29,18 +31,50 @@ export function prefetchStore(client: QueryClient, prefix: string) {
   void client.prefetchQuery(ordersQuery(prefix));
 }
 
-// The products and orders of the org store.
-export function useStore(prefix: string) {
-  const products = useQuery(productsQuery(prefix));
-  const orders = useQuery(ordersQuery(prefix));
-  return { products, orders };
+export type ProductRequest = {
+  name: string;
+  category: string;
+  price: number;
+  stock: number;
+  image_url: string;
+  description: string;
+};
+
+// product is null for a new one.
+export function useSaveProduct(prefix: string, product: Product | null, onSaved: () => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: ProductRequest) =>
+      product
+        ? send(`${storePath(prefix)}/products/${product.id}`, 'PUT', request)
+        : send(`${storePath(prefix)}/products`, 'POST', request),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ['store', prefix] });
+      onSaved();
+    },
+  });
 }
 
-// True for an open order that holds no points: a member order placed before orders held points.
-export const holdsNothing = (order: Pick<Order, 'points_held' | 'status'>) => order.points_held <= 0 && OPEN.has(order.status);
+export function useDeleteProduct(prefix: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (product: Product) => send(`${storePath(prefix)}/products/${product.id}`, 'DELETE'),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['store', prefix] }),
+  });
+}
 
-// The points an order holds, as the order shows them.
-export const heldLabel = (order: Pick<Order, 'points_held' | 'status'>) => (holdsNothing(order) ? 'No points held' : compact(order.points_held));
-
-// The points that orders took, less refunds. Cancelled orders hold none.
-export const pointsSpent = (orders: Order[]) => orders.reduce((n, o) => n + (o.status === 'cancelled' ? 0 : o.points_held), 0);
+// Saves or deletes one order. Both can give points back, so every page with a points total loads again.
+export function useOrderChange(prefix: string, order: Order, onDone: () => void) {
+  const client = useQueryClient();
+  const path = `${storePath(prefix)}/orders/${order.id}`;
+  const onSuccess = () => {
+    refreshPoints(client, prefix);
+    onDone();
+  };
+  const save = useMutation({
+    mutationFn: (changes: { status?: string; message: string }) => send(path, 'PUT', changes),
+    onSuccess,
+  });
+  const remove = useMutation({ mutationFn: () => send(path, 'DELETE'), onSuccess });
+  return { save, remove };
+}

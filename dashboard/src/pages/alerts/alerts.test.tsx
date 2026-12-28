@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Delivery } from '../lib/types';
-import { RecentMessages } from './alerts';
+import type { Delivery } from '../../lib/types';
+import { RecentMessages } from './recent-messages';
 
 afterEach(cleanup);
 

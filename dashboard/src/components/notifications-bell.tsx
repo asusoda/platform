@@ -1,125 +1,46 @@
+// The bell in the top bar: the count of open notifications and a panel with the newest ones.
 import { Popover } from '@base-ui/react/popover';
-import { ArrowUpRight, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
+import { Bell, CheckCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { timeAgo } from '../lib/format';
-import { moduleLabel } from '../lib/modules';
 import { useCurrentOrg } from '../lib/org';
 import { useNotificationChange, useNotifications } from '../lib/queries';
 import type { Notification } from '../lib/types';
-import { Checkbox } from './selection';
+import { NotificationItem } from './notification-item';
 import { Tooltip } from './tooltip';
-import { Badge, Button, cx, Mono, Spinner } from './ui';
+import { Button, cx } from './ui';
 
-export { moduleLabel } from '../lib/modules';
+// How many notifications the panel shows.
+const PREVIEW_ROWS = 6;
+// The highest count that fits on the bell.
+const MAX_COUNT = 99;
 
-// One notification: the module, the subject, the message, a link to the page that fixes it, and resolve or reopen.
-// With onSelect, a checkbox takes the place of the dot.
-export function NotificationItem({
-  n,
-  compact = false,
-  onOpen,
-  selected = false,
-  onSelect,
-}: {
-  n: Notification;
-  compact?: boolean;
-  onOpen?: () => void;
-  selected?: boolean;
-  onSelect?: () => void;
-}) {
-  const { prefix } = useCurrentOrg();
-  const change = useNotificationChange(prefix);
-  const resolved = Boolean(n.resolved_at);
-  const error = n.level !== 'info';
-  const busy = change.isPending;
-  return (
-    <li
-      className={cx(
-        'group flex items-start gap-3 px-4 py-3 transition-colors hover:bg-panel-2/40',
-        resolved && 'opacity-70',
-        selected && 'bg-panel-2/60',
-      )}
-    >
-      {onSelect ? (
-        <Checkbox checked={selected} onChange={onSelect} label={`Select ${n.subject}`} reveal className="mt-0.5" />
-      ) : (
-        <span className={cx('mt-1.5 size-1.5 shrink-0 rounded-full', resolved ? 'bg-muted/50' : error ? 'bg-bad' : 'bg-info')} aria-hidden />
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <Badge tone={resolved ? 'muted' : error ? 'bad' : 'active'}>{moduleLabel(n.module)}</Badge>
-          <Mono className="truncate text-xs text-fg" title={n.subject}>
-            {n.subject}
-          </Mono>
-          {n.at ? <span className="ml-auto shrink-0 text-xs text-muted tabular-nums">{timeAgo(n.at)}</span> : null}
-        </div>
-        <p className={cx('mt-1 text-sm break-words text-muted', compact && 'line-clamp-2')} title={n.message}>
-          {n.message}
-        </p>
-        {resolved && !compact ? (
-          <p className="mt-1 text-xs text-muted">
-            Resolved {timeAgo(n.resolved_at as string)}
-          </p>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {n.link ? (
-          <Tooltip label={`Open ${moduleLabel(n.module)}`} side="top">
-            <Link
-              to={`/${prefix}/${n.link}`}
-              onClick={onOpen}
-              aria-label={`Open ${moduleLabel(n.module)}`}
-              className="flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-panel-2 hover:text-fg"
-            >
-              <ArrowUpRight className="size-4" />
-            </Link>
-          </Tooltip>
-        ) : null}
-        <Tooltip label={resolved ? 'Reopen' : 'Resolve'} side="top">
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={resolved ? 'Reopen' : 'Resolve'}
-            onClick={() => change.mutate({ action: resolved ? 'reopen' : 'resolve', ids: [n.id] })}
-            className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-panel-2 hover:text-fg disabled:opacity-50"
-          >
-            {busy ? <Spinner className="size-3.5" /> : resolved ? <RotateCcw className="size-3.5" /> : <Check className="size-4" />}
-          </button>
-        </Tooltip>
-      </div>
-    </li>
-  );
-}
-
-const PREVIEW = 6;
-
-// The bell in the top bar: the count of open notifications and a panel with the newest ones.
 export function NotificationsBell() {
   const { prefix } = useCurrentOrg();
   const { data } = useNotifications(prefix);
-  const change = useNotificationChange(prefix);
-  const [open, setOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
   const { pathname } = useLocation();
-  const list = (data?.notifications ?? []).filter((n) => !n.resolved_at);
+  const open = (data?.notifications ?? []).filter((item) => !item.resolved_at);
   const count = data?.open ?? 0;
+  const close = () => setIsOpen(false);
 
-  useEffect(() => setOpen(false), [pathname]);
+  // The panel closes when the officer goes to another page.
+  useEffect(close, [pathname]);
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tooltip label="Notifications" side="bottom" disabled={open}>
+    <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
+      <Tooltip label="Notifications" side="bottom" disabled={isOpen}>
         <Popover.Trigger
           aria-label={count ? `Notifications, ${count} open` : 'Notifications'}
           className={cx(
             'relative flex size-8 cursor-pointer items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg',
-            open && 'bg-panel-2 text-fg',
+            isOpen && 'bg-panel-2 text-fg',
           )}
         >
           <Bell className="size-4" />
           {count ? (
             <span className="absolute top-1 right-1 flex h-3.5 min-w-3.5 animate-in items-center justify-center rounded-full bg-bad px-1 text-[10px] leading-none font-semibold text-white tabular-nums ring-2 ring-bg">
-              {count > 99 ? '99+' : count}
+              {count > MAX_COUNT ? `${MAX_COUNT}+` : count}
             </span>
           ) : null}
         </Popover.Trigger>
@@ -131,40 +52,46 @@ export function NotificationsBell() {
             initialFocus={false}
             className="w-[min(400px,calc(100vw-24px))] origin-(--transform-origin) overflow-hidden rounded-xl border border-line bg-panel text-fg shadow-xl outline-none transition duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-              <span className="text-sm font-medium">Notifications</span>
-              {list.length ? (
-                <Button
-                  variant="ghost"
-                  className="h-7 px-2 text-xs"
-                  disabled={change.isPending}
-                  onClick={() => change.mutate({ action: 'resolve', ids: list.map((n) => n.id) })}
-                >
-                  <CheckCheck className="size-3.5" /> Resolve all
-                </Button>
-              ) : null}
-            </div>
-            {list.length ? (
-              <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto overscroll-contain">
-                {list.slice(0, PREVIEW).map((n) => (
-                  <NotificationItem key={n.id} n={n} compact onOpen={() => setOpen(false)} />
-                ))}
-              </ul>
-            ) : (
-              <div className="flex flex-col items-center gap-1.5 px-4 py-8 text-center">
-                <CheckCheck className="size-5 text-muted" />
-                <span className="text-sm">Nothing needs attention</span>
-              </div>
-            )}
-            <Link
-              to={`/${prefix}/activity`}
-              className="block border-t border-line px-4 py-2.5 text-center text-xs text-muted transition-colors hover:bg-panel-2/60 hover:text-fg"
-            >
-              {list.length > PREVIEW ? `View all ${list.length}` : 'View all notifications'}
-            </Link>
+            <Panel prefix={prefix} open={open} onClose={close} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+// open holds the notifications that nobody resolved yet.
+function Panel({ prefix, open, onClose }: { prefix: string; open: Notification[]; onClose: () => void }) {
+  const change = useNotificationChange(prefix);
+  const resolveAll = () => change.mutate({ action: 'resolve', ids: open.map((item) => item.id) });
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+        <span className="text-sm font-medium">Notifications</span>
+        {open.length ? (
+          <Button variant="ghost" className="h-7 px-2 text-xs" disabled={change.isPending} onClick={resolveAll}>
+            <CheckCheck className="size-3.5" /> Resolve all
+          </Button>
+        ) : null}
+      </div>
+      {open.length ? (
+        <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto overscroll-contain">
+          {open.slice(0, PREVIEW_ROWS).map((item) => (
+            <NotificationItem key={item.id} item={item} compact onOpen={onClose} />
+          ))}
+        </ul>
+      ) : (
+        <div className="flex flex-col items-center gap-1.5 px-4 py-8 text-center">
+          <CheckCheck className="size-5 text-muted" />
+          <span className="text-sm">Nothing needs attention</span>
+        </div>
+      )}
+      <Link
+        to={`/${prefix}/activity`}
+        className="block border-t border-line px-4 py-2.5 text-center text-xs text-muted transition-colors hover:bg-panel-2/60 hover:text-fg"
+      >
+        {open.length > PREVIEW_ROWS ? `View all ${open.length}` : 'View all notifications'}
+      </Link>
+    </>
   );
 }

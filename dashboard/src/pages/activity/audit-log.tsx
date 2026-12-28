@@ -1,43 +1,36 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+// The audit log of the org, newest first, one page of entries at a time.
+import { queryOptions } from '@tanstack/react-query';
 import { ActivityList } from '../../components/activity-list';
-import { Button, Card, ErrorNote, SkeletonRows } from '../../components/ui';
+import { Card, ErrorAbove, ListBody, LoadMore } from '../../components/ui';
 import { api } from '../../lib/api';
+import { type AuditBody, useAuditLog } from '../../lib/audit-log';
 import { useCurrentOrg } from '../../lib/org';
-import type { AuditEntry } from '../../lib/types';
 
-const PAGE = 50;
+// The timeline reads this many entries. This tab pages through the rest.
+const TIMELINE_ROWS = 100;
 
-// The audit log of the org, newest first, PAGE entries at a time.
+const auditPath = (orgId: number | undefined) => `/api/organizations/${orgId}/audit`;
+
+export const recentAuditQuery = (orgId: number | undefined) =>
+  queryOptions({
+    queryKey: ['audit', orgId, 'timeline'],
+    queryFn: () => api<AuditBody>(`${auditPath(orgId)}?limit=${TIMELINE_ROWS}`),
+    enabled: orgId !== undefined,
+  });
+
 export function AuditLog() {
   const { org } = useCurrentOrg();
-  const log = useInfiniteQuery({
-    queryKey: ['audit', org?.id],
-    enabled: Boolean(org),
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api<{ entries: AuditEntry[] }>(
-        `/api/organizations/${org!.id}/audit?limit=${PAGE}${pageParam ? `&before_id=${pageParam}` : ''}`,
-      ),
-    getNextPageParam: (last) => (last.entries.length === PAGE ? last.entries[last.entries.length - 1].id : undefined),
-  });
-  const entries = log.data?.pages.flatMap((p) => p.entries) ?? [];
+  const log = useAuditLog({ queryKey: ['audit', org?.id], path: auditPath(org?.id), isReady: org !== undefined });
+  const entries = log.data?.pages.flatMap((page) => page.entries) ?? [];
   return (
     <>
-      {log.error ? (
-        <div className="mb-4">
-          <ErrorNote error={log.error} />
-        </div>
-      ) : null}
+      <ErrorAbove error={log.error} />
       <Card>
-        {log.isLoading || !org ? <SkeletonRows rows={8} /> : <ActivityList entries={entries} empty="Nothing recorded yet." />}
+        <ListBody loading={log.isLoading || !org} rows={8}>
+          <ActivityList entries={entries} empty="Nothing recorded yet." />
+        </ListBody>
       </Card>
-      {log.hasNextPage ? (
-        <div className="mt-6 flex justify-center">
-          <Button onClick={() => log.fetchNextPage()} disabled={log.isFetchingNextPage}>
-            Load more
-          </Button>
-        </div>
-      ) : null}
+      <LoadMore list={log} className="mt-6" />
     </>
   );
 }

@@ -1,31 +1,141 @@
+// Adds the members of the org's Discord server, all or the holders of chosen roles, to the org's members.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Button, cx, Dialog, ErrorNote, FormActions, OkNote, SkeletonRows, TextButton } from '../../components/ui';
-import { send, api } from '../../lib/api';
-import { refreshPoints } from './shared';
+import { api, send } from '../../lib/api';
+import { refreshPoints } from './queries';
 
 type Role = { id: string; name: string; color: string };
 type SyncCounts = { matched: number; new_users: number; joined: number; already: number };
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// Discord gives this color to a role that has none.
+const NO_COLOR = '#000000';
 
-// Adds the members of the org's Discord server, all or the holders of chosen roles, to the org's members.
 export function DiscordSyncDialog({ prefix, open, onClose }: { prefix: string; open: boolean; onClose: () => void }) {
-  const client = useQueryClient();
+  return (
+    <Dialog open={open} onClose={onClose} title="Add members from Discord" description="Adds new people in your Discord server as members.">
+      <DiscordSync prefix={prefix} onDone={onClose} />
+    </Dialog>
+  );
+}
+
+// The dialog builds it again each time it opens, so the roles start unchosen.
+function DiscordSync({ prefix, onDone }: { prefix: string; onDone: () => void }) {
   const [chosen, setChosen] = useState<string[]>([]);
-  const roles = useQuery({
+  const roles = useRoles(prefix);
+  const { preview, sync } = useDiscordSync(prefix, chosen);
+  const counts = preview.data;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    sync.mutate();
+  };
+
+  if (sync.data) {
+    return (
+      <div className="space-y-4">
+        <OkNote>{addedText(sync.data)}</OkNote>
+        <Button onClick={onDone}>Close</Button>
+      </div>
+    );
+  }
+  return (
+    <form className="space-y-5" onSubmit={submit}>
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between">
+          <p className="text-sm font-medium">Roles</p>
+          {chosen.length ? <TextButton onClick={() => setChosen([])}>Clear ({chosen.length})</TextButton> : null}
+        </div>
+        <p className="text-xs text-muted">With no role picked, everyone except bots is added.</p>
+        {roles.isPending ? <SkeletonRows rows={3} /> : null}
+        {roles.isError ? <ErrorNote error={roles.error} /> : null}
+        {roles.data ? <RoleChoice roles={roles.data} chosen={chosen} onChange={setChosen} /> : null}
+      </div>
+      <div className="rounded-lg border border-line bg-panel-2/40 px-3 py-2.5 text-sm" aria-live="polite">
+        <PreviewText counts={counts} error={preview.error} />
+      </div>
+      <FormActions error={sync.error}>
+        <Button variant="primary" disabled={!counts || counts.joined === 0 || sync.isPending}>
+          <RefreshCw className={cx('size-4', sync.isPending && 'animate-spin')} />
+          {submitLabel(sync.isPending, counts)}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </FormActions>
+    </form>
+  );
+}
+
+function RoleChoice({ roles, chosen, onChange }: { roles: Role[]; chosen: string[]; onChange: (chosen: string[]) => void }) {
+  return (
+    <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+      {roles.map((role) => {
+        const isChosen = chosen.includes(role.id);
+        return (
+          <button
+            key={role.id}
+            type="button"
+            aria-pressed={isChosen}
+            onClick={() => onChange(isChosen ? chosen.filter((id) => id !== role.id) : [...chosen, role.id])}
+            className={cx(
+              'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors',
+              isChosen ? 'border-accent bg-accent/10 text-fg' : 'border-line text-muted hover:bg-panel-2 hover:text-fg',
+            )}
+          >
+            <span className="size-2 rounded-full" style={{ backgroundColor: role.color === NO_COLOR ? 'var(--color-muted)' : role.color }} />
+            {role.name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// How many people the sync would add. counts is undefined while the API counts them.
+function PreviewText({ counts, error }: { counts?: SyncCounts; error: Error | null }) {
+  if (error) return <span className="text-bad">{error.message}</span>;
+  if (!counts) return <span className="text-muted">Counting server members...</span>;
+  return (
+    <>
+      <span className="font-medium">{plural(counts.joined, 'member')} to add</span>
+      <span className="text-muted">
+        {' '}
+        of {counts.matched} {counts.matched === 1 ? 'person' : 'people'} who match. {counts.already} already members
+        {counts.new_users ? `, ${counts.new_users} new to Platform` : ''}.
+      </span>
+    </>
+  );
+}
+
+function submitLabel(isPending: boolean, counts?: SyncCounts): string {
+  if (isPending) return 'Adding...';
+  return counts ? `Add ${plural(counts.joined, 'member')}` : 'Add members';
+}
+
+function addedText({ joined, new_users, already }: SyncCounts): string {
+  const isNew = new_users ? `, ${new_users} of them new to Platform` : '';
+  return `Added ${plural(joined, 'member')}${isNew}. ${already} were members already.`;
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+function useRoles(prefix: string) {
+  return useQuery({
     queryKey: ['users', prefix, 'discord-roles'],
     queryFn: () => api<{ roles: Role[] }>(`/api/users/${prefix}/discord/roles`).then((body) => body.roles),
-    enabled: open,
     staleTime: 300_000,
     retry: false,
   });
-  const run = (dryRun: boolean) => send<SyncCounts>(`/api/users/${prefix}/discord/sync`, 'POST', { roles: chosen, dry_run: dryRun });
+}
+
+// preview counts with dry_run, again after each change of the roles. sync adds the people.
+function useDiscordSync(prefix: string, roles: string[]) {
+  const client = useQueryClient();
+  const run = (dryRun: boolean) => send<SyncCounts>(`/api/users/${prefix}/discord/sync`, 'POST', { roles, dry_run: dryRun });
   const preview = useQuery({
-    queryKey: ['users', prefix, 'discord-sync-preview', chosen.join(',')],
+    queryKey: ['users', prefix, 'discord-sync-preview', roles.join(',')],
     queryFn: () => run(true),
-    enabled: open,
     staleTime: 30_000,
     retry: false,
   });
@@ -36,99 +146,5 @@ export function DiscordSyncDialog({ prefix, open, onClose }: { prefix: string; o
       client.invalidateQueries({ queryKey: ['users', prefix, 'discord-sync-preview'] });
     },
   });
-  const close = () => {
-    sync.reset();
-    setChosen([]);
-    onClose();
-  };
-  const toggle = (id: string) => setChosen((current) => (current.includes(id) ? current.filter((r) => r !== id) : [...current, id]));
-  const counts = preview.data;
-
-  return (
-    <Dialog
-      open={open}
-      onClose={close}
-      title="Add members from Discord"
-      description="Adds new people in your Discord server as members."
-    >
-      {sync.isSuccess ? (
-        <div className="space-y-4">
-          <OkNote>
-            Added {plural(sync.data.joined, 'member')}
-            {sync.data.new_users ? `, ${sync.data.new_users} of them new to Platform` : ''}. {sync.data.already} were members already.
-          </OkNote>
-          <Button onClick={close}>Close</Button>
-        </div>
-      ) : (
-        <form
-          className="space-y-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            sync.mutate();
-          }}
-        >
-          <div className="space-y-2">
-            <div className="flex items-baseline justify-between">
-              <p className="text-sm font-medium">Roles</p>
-              {chosen.length ? (
-                <TextButton onClick={() => setChosen([])}>Clear ({chosen.length})</TextButton>
-              ) : null}
-            </div>
-            <p className="text-xs text-muted">With no role picked, everyone except bots is added.</p>
-            {roles.isPending ? (
-              <SkeletonRows rows={3} />
-            ) : roles.isError ? (
-              <ErrorNote error={roles.error} />
-            ) : (
-              <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
-                {roles.data.map((role) => {
-                  const on = chosen.includes(role.id);
-                  return (
-                    <button
-                      key={role.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => toggle(role.id)}
-                      className={cx(
-                        'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors',
-                        on ? 'border-accent bg-accent/10 text-fg' : 'border-line text-muted hover:bg-panel-2 hover:text-fg',
-                      )}
-                    >
-                      <span className="size-2 rounded-full" style={{ backgroundColor: role.color === '#000000' ? 'var(--color-muted)' : role.color }} />
-                      {role.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <div className="rounded-lg border border-line bg-panel-2/40 px-3 py-2.5 text-sm" aria-live="polite">
-            {preview.isError ? (
-              <span className="text-bad">{preview.error instanceof Error ? preview.error.message : 'The preview failed.'}</span>
-            ) : !counts ? (
-              <span className="text-muted">Counting server members...</span>
-            ) : (
-              <>
-                <span className="font-medium">{plural(counts.joined, 'member')} to add</span>
-                <span className="text-muted">
-                  {' '}
-                  of {counts.matched} {counts.matched === 1 ? 'person' : 'people'} who match. {counts.already} already members
-                  {counts.new_users ? `, ${counts.new_users} new to Platform` : ''}.
-                </span>
-              </>
-            )}
-          </div>
-          <FormActions error={sync.error}>
-            <Button variant="primary" disabled={!counts || counts.joined === 0 || sync.isPending}>
-              <RefreshCw className={cx('size-4', sync.isPending && 'animate-spin')} />
-              {sync.isPending ? 'Adding...' : counts ? `Add ${plural(counts.joined, 'member')}` : 'Add members'}
-            </Button>
-            <Button type="button" variant="ghost" onClick={close}>
-              Cancel
-            </Button>
-          </FormActions>
-        </form>
-      )}
-    </Dialog>
-  );
+  return { preview, sync };
 }

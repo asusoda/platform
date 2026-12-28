@@ -1,60 +1,66 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+// Events, errors, changes, runs, posts and CI runs of the org in one list, newest first, with the open problems above.
 import { ArrowUpRight, History } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import {
-  Badge,
-  Card,
-  cx,
-  Dot,
-  EmptyState,
-  ErrorNote,
-  Segmented,
-  Select,
-  ShowMore,
-  SkeletonRows,
-  useShowMore,
-} from '../../components/ui';
-import {
-  fromAudit,
-  fromCi,
-  fromDeliveries,
-  fromKnowledgeRuns,
-  fromNotifications,
-  mergeTimeline,
-  TIMELINE_KINDS,
-  type TimelineKind,
-  type TimelineRow,
-} from '../../lib/activity';
-import { api } from '../../lib/api';
+import { Badge, Card, cx, Dot, EmptyState, ErrorAbove, ListBody, Segmented, ShowMore, useShowMore } from '../../components/ui';
+import { TIMELINE_KINDS, type TimelineKind, type TimelineRow } from '../../lib/activity';
 import { timeAgo } from '../../lib/format';
 import { moduleLabel } from '../../lib/modules';
 import { useCurrentOrg } from '../../lib/org';
-import { useCi, useNotifications } from '../../lib/queries';
-import type { AuditEntry, DeliveryList, KnowledgeRun, Notification } from '../../lib/types';
+import type { Notification } from '../../lib/types';
+import { ModuleFilter } from './module-filter';
+import { useTimeline } from './use-timeline';
 
-// The rows of each source the timeline reads. The detail tabs page through the rest.
-const AUDIT_ROWS = 100;
+const KIND_OPTIONS = [{ value: 'all' as const, label: 'All' }, ...TIMELINE_KINDS];
+const ROWS_AT_ONCE = 50;
+
+export function Timeline() {
+  const { prefix } = useCurrentOrg();
+  const { rows, problems, isLoading, error } = useTimeline();
+  const [kind, setKind] = useState<TimelineKind | 'all'>('all');
+  const [module, setModule] = useState('');
+  const modules = useMemo(() => [...new Set(rows.map((row) => row.module))].sort(), [rows]);
+  const matches = useMemo(
+    () => rows.filter((row) => (kind === 'all' || row.kind === kind) && (!module || row.module === module)),
+    [rows, kind, module],
+  );
+  const page = useShowMore(matches, `${kind}:${module}`, ROWS_AT_ONCE);
+  return (
+    <>
+      {problems.length ? <Problems problems={problems} prefix={prefix} /> : null}
+      <ErrorAbove error={error} />
+      <Card>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+          <Segmented label="Kind" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+          <ModuleFilter modules={modules} value={module} onChange={setModule} label="Module" allLabel="All modules" className="ml-auto" />
+        </div>
+        <ListBody loading={isLoading} rows={8} isEmpty={!page.shown.length} empty={<EmptyState icon={History} title="Nothing here yet" />}>
+          <ul>
+            {page.shown.map((row) => (
+              <TimelineItem key={row.id} row={row} prefix={prefix} />
+            ))}
+          </ul>
+          <ShowMore list={page} noun="rows" />
+        </ListBody>
+      </Card>
+    </>
+  );
+}
 
 // The problems that are open now: states, not rows with a time, so they sit above the timeline.
-function Problems({ list, prefix }: { list: Notification[]; prefix: string }) {
-  if (!list.length) return null;
+function Problems({ problems, prefix }: { problems: Notification[]; prefix: string }) {
   return (
     <Card className="mb-4 border-bad/30">
       <ul className="divide-y divide-line">
-        {list.map((n) => (
-          <li key={n.id} className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm">
+        {problems.map((problem) => (
+          <li key={problem.id} className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm">
             <Dot tone="bad" />
-            <Badge>{moduleLabel(n.module)}</Badge>
-            <span className="min-w-0 flex-1 truncate" title={n.message}>
-              {n.subject}
-              <span className="ml-2 text-muted">{n.message}</span>
+            <Badge>{moduleLabel(problem.module)}</Badge>
+            <span className="min-w-0 flex-1 truncate" title={problem.message}>
+              {problem.subject}
+              <span className="ml-2 text-muted">{problem.message}</span>
             </span>
-            {n.link ? (
-              <Link to={`/${prefix}/${n.link}`} aria-label={`Open ${n.subject}`} className="text-muted transition-colors hover:text-fg">
-                <ArrowUpRight className="size-4" />
-              </Link>
-            ) : null}
+            <OpenLink title={problem.subject} prefix={prefix} link={problem.link} />
           </li>
         ))}
       </ul>
@@ -63,15 +69,7 @@ function Problems({ list, prefix }: { list: Notification[]; prefix: string }) {
 }
 
 function TimelineItem({ row, prefix }: { row: TimelineRow; prefix: string }) {
-  const open = row.href ? (
-    <a href={row.href} target="_blank" rel="noreferrer" aria-label={`Open ${row.title}`} className="text-muted transition-colors hover:text-fg">
-      <ArrowUpRight className="size-4" />
-    </a>
-  ) : row.link ? (
-    <Link to={`/${prefix}/${row.link}`} aria-label={`Open ${row.title}`} className="text-muted transition-colors hover:text-fg">
-      <ArrowUpRight className="size-4" />
-    </Link>
-  ) : null;
+  const isCode = row.kind === 'change' || row.kind === 'run';
   return (
     <li className="cv-row flex items-start gap-3 border-b border-line px-4 py-3 last:border-0">
       <span className="mt-1.5">
@@ -80,7 +78,7 @@ function TimelineItem({ row, prefix }: { row: TimelineRow; prefix: string }) {
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <Badge>{moduleLabel(row.module)}</Badge>
-          <span className={cx('truncate text-sm', row.kind === 'change' || row.kind === 'run' ? 'font-mono text-xs' : '')} title={row.title}>
+          <span className={cx('truncate text-sm', isCode && 'font-mono text-xs')} title={row.title}>
             {row.title}
           </span>
         </div>
@@ -91,97 +89,28 @@ function TimelineItem({ row, prefix }: { row: TimelineRow; prefix: string }) {
         ) : null}
       </div>
       <span className="shrink-0 text-xs text-muted tabular-nums">{timeAgo(row.at)}</span>
-      <span className="flex size-4 shrink-0 items-center">{open}</span>
+      <span className="flex size-4 shrink-0 items-center">
+        <OpenLink title={row.title} prefix={prefix} link={row.link} href={row.href} />
+      </span>
     </li>
   );
 }
 
-// Events, errors, changes, runs, posts and CI runs of the org in one list, newest first, with the open problems above.
-export function Timeline() {
-  const { org, prefix } = useCurrentOrg();
-  const [kind, setKind] = useState<TimelineKind | 'all'>('all');
-  const [module, setModule] = useState('');
-  const notes = useNotifications(prefix);
-  const ci = useCi(prefix);
-  const audit = useQuery({
-    queryKey: ['audit', org?.id, 'timeline'],
-    enabled: Boolean(org),
-    queryFn: () => api<{ entries: AuditEntry[] }>(`/api/organizations/${org!.id}/audit?limit=${AUDIT_ROWS}`),
-  });
-  // The same requests as the Knowledge runs tab and the Alerts page, so they share the cache.
-  const runs = useQuery({
-    queryKey: ['knowledge', prefix, 'runs', false],
-    queryFn: () => api<{ runs: KnowledgeRun[] }>(`/api/dashboard/${prefix}/knowledge/runs?limit=200`),
-    enabled: Boolean(prefix),
-    placeholderData: keepPreviousData,
-  });
-  const posts = useQuery({
-    queryKey: ['alerts', prefix, 'deliveries'],
-    queryFn: () => api<DeliveryList>(`/api/dashboard/${prefix}/alerts/deliveries?limit=20`),
-    enabled: Boolean(prefix),
-  });
-
-  const rows = useMemo(
-    () =>
-      mergeTimeline(
-        fromNotifications(notes.data?.notifications ?? []),
-        fromAudit(audit.data?.entries ?? []),
-        fromKnowledgeRuns(runs.data?.runs ?? []),
-        fromDeliveries(posts.data?.deliveries ?? []),
-        fromCi(ci.data?.repos ?? []),
-      ),
-    [notes.data, audit.data, runs.data, posts.data, ci.data],
-  );
-  const modules = useMemo(() => [...new Set(rows.map((r) => r.module))].sort(), [rows]);
-  const shown = useMemo(() => rows.filter((r) => (kind === 'all' || r.kind === kind) && (!module || r.module === module)), [rows, kind, module]);
-  const page = useShowMore(shown, `${kind}:${module}`, 50);
-  const problems = (notes.data?.notifications ?? []).filter((n) => n.kind === 'problem' && !n.resolved_at);
-  const loading = notes.isLoading || audit.isLoading;
-  // A source that fails, such as knowledge runs with the module off, leaves its rows out. Only the main sources warn.
-  const error = notes.error ?? audit.error;
-
+// The arrow that opens a row: href is an outside URL, link is a dashboard path under /<org>/.
+function OpenLink({ title, prefix, link, href }: { title: string; prefix: string; link?: string | null; href?: string }): ReactNode {
+  const props = { 'aria-label': `Open ${title}`, className: 'text-muted transition-colors hover:text-fg' };
+  const arrow = <ArrowUpRight className="size-4" />;
+  if (href) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer" {...props}>
+        {arrow}
+      </a>
+    );
+  }
+  if (!link) return null;
   return (
-    <>
-      <Problems list={problems} prefix={prefix} />
-      {error ? (
-        <div className="mb-4">
-          <ErrorNote error={error} />
-        </div>
-      ) : null}
-      <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-          <Segmented
-            label="Kind"
-            value={kind}
-            onChange={setKind}
-            options={[{ value: 'all' as const, label: 'All' }, ...TIMELINE_KINDS]}
-          />
-          {modules.length > 1 ? (
-            <Select value={module} onChange={(e) => setModule(e.target.value)} aria-label="Module" className="ml-auto h-8 w-40! text-xs">
-              <option value="">All modules</option>
-              {modules.map((m) => (
-                <option key={m} value={m}>
-                  {moduleLabel(m)}
-                </option>
-              ))}
-            </Select>
-          ) : null}
-        </div>
-        {loading ? (
-          <SkeletonRows rows={8} />
-        ) : page.shown.length ? (
-          <>
-            <ul>
-              {page.shown.map((row) => (
-                <TimelineItem key={row.id} row={row} prefix={prefix} />
-              ))}
-            </ul>
-            <ShowMore list={page} noun="rows" />
-          </>
-        ) : (
-          <EmptyState icon={History} title="Nothing here yet" />
-        )}
-      </Card>
-    </>
+    <Link to={`/${prefix}/${link}`} {...props}>
+      {arrow}
+    </Link>
   );
 }

@@ -2,9 +2,9 @@
 import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { tokens } from '../lib/auth';
-import type { UptimeMonitor } from '../lib/types';
-import { BASE, moduleOff, openApp, requests, serve, stubBrowser } from '../test/app';
+import { tokens } from '../../lib/auth';
+import type { UptimeMonitor } from '../../lib/types';
+import { BASE, moduleOff, openApp, requests, serve, stubBrowser } from '../../test/app';
 
 const monitor = (overrides: Partial<UptimeMonitor>): UptimeMonitor => ({
   id: 1,

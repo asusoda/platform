@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CalendarSettings } from '../lib/types';
-import { savedSchedule, scheduleBody, SyncProblem } from './calendar';
+import type { CalendarSettings } from '../../lib/types';
+import { buildSchedule, savedSchedule } from './schedule';
+import { SyncProblem } from './settings-card';
 
 afterEach(cleanup);
 
@@ -28,10 +29,10 @@ describe('calendar schedule', () => {
   });
 
   it('sends the switch and the cron of each choice', () => {
-    expect(scheduleBody('off', '')).toEqual({ calendar_sync_enabled: false });
-    expect(scheduleBody('default', '')).toEqual({ calendar_sync_enabled: true, sync_cron: null });
-    expect(scheduleBody('daily', '')).toEqual({ calendar_sync_enabled: true, sync_cron: '0 6 * * *' });
-    expect(scheduleBody('custom', ' 15 8 * * 1 ')).toEqual({ calendar_sync_enabled: true, sync_cron: '15 8 * * 1' });
+    expect(buildSchedule('off', '')).toEqual({ calendar_sync_enabled: false });
+    expect(buildSchedule('default', '')).toEqual({ calendar_sync_enabled: true, sync_cron: null });
+    expect(buildSchedule('daily', '')).toEqual({ calendar_sync_enabled: true, sync_cron: '0 6 * * *' });
+    expect(buildSchedule('custom', ' 15 8 * * 1 ')).toEqual({ calendar_sync_enabled: true, sync_cron: '15 8 * * 1' });
   });
 
   it('shows the last error and the missing Notion properties', () => {

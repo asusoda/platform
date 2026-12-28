@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 const KEY = 'platform.sidebar';
 
-function stored(): boolean {
+function loadCollapsed(): boolean {
   try {
     return localStorage.getItem(KEY) === 'collapsed';
   } catch {
@@ -13,14 +13,14 @@ function stored(): boolean {
 }
 
 // True when the key event comes from a field where the officer types text.
-function typing(target: EventTarget | null): boolean {
+function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
 export function useSidebarCollapsed(): [boolean, () => void] {
-  const [collapsed, setCollapsed] = useState(stored);
-  const toggle = useCallback(() => setCollapsed((c) => !c), []);
+  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const toggle = useCallback(() => setCollapsed((current) => !current), []);
 
   useEffect(() => {
     try {
@@ -32,20 +32,20 @@ export function useSidebarCollapsed(): [boolean, () => void] {
   }, [collapsed]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEvent) => {
       // shortcuts are annoying when they fire at the wrong time. so not while you type, not while a dialog is open,
       // and not ten times because you hold the key.
-      if (e.defaultPrevented || e.repeat || e.altKey || e.shiftKey) return;
-      const mod = e.ctrlKey || e.metaKey;
-      const bracket = e.key === '[' && !mod && !typing(e.target);
-      if ((mod && e.key.toLowerCase() === 'b') || bracket) {
-        if (document.querySelector('dialog[open]')) return;
-        e.preventDefault();
-        toggle();
-      }
+      if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey) return;
+      const withCommand = event.ctrlKey || event.metaKey;
+      const isCommandB = withCommand && event.key.toLowerCase() === 'b';
+      const isBracket = event.key === '[' && !withCommand && !isTyping(event.target);
+      if (!isCommandB && !isBracket) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      toggle();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [toggle]);
 
   return [collapsed, toggle];

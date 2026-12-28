@@ -1,3 +1,4 @@
+// Every page of the superadmin space, and the sections of its sidebar.
 import { Boxes, BookUp, Building2, Bug, Container, Gauge, LayoutDashboard, Package, ScrollText, Server } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { AuditPage } from './audit';
@@ -34,7 +35,7 @@ export type AdminPageEntry = {
   page: ComponentType;
 };
 
-// Every page of the superadmin space, in sidebar order. To add a page, write the page file and add one entry here.
+// The pages in sidebar order. To add a page, write the page file and add one entry here.
 export const ADMIN_PAGES: AdminPageEntry[] = [
   { path: '', label: 'Overview', description: 'Every org and the server at a glance.', docs: 'codebase/frontends#superadmin-space', icon: LayoutDashboard, section: 'top', page: OverviewPage },
   { path: 'orgs', label: 'Organizations', description: 'Orgs, their officer roles and Discord servers.', docs: 'codebase/authentication#officer-sign-in', icon: Building2, section: 'orgs', page: OrganizationsPage },

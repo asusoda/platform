@@ -1,3 +1,4 @@
+// The icon of each service that an org can connect.
 import { Brain, CalendarDays, Cloud, FileText, Flame, GraduationCap, Plug, Route, Search } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { DiscordIcon, GitHubIcon } from './brand-icons';

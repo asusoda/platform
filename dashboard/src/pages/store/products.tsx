@@ -1,24 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+// The products of the store, by name.
+import type { UseQueryResult } from '@tanstack/react-query';
 import { ImageOff, Package, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, ErrorNote, SkeletonRows, Table, Td, Th, Tr } from '../../components/ui';
-import { send } from '../../lib/api';
+import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, ErrorNote, ListBody, Table, Td, Th, Tr } from '../../components/ui';
 import { compact, timeAgo } from '../../lib/format';
 import type { Product } from '../../lib/types';
-import type { useStore } from './shared';
-
-function Thumb({ url, name }: { url: string | null; name: string }) {
-  const [broken, setBroken] = useState(false);
-  return (
-    <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-panel-2 text-muted">
-      {url && !broken ? (
-        <img src={url} alt={name} className="size-full object-cover" onError={() => setBroken(true)} />
-      ) : (
-        <ImageOff className="size-4" aria-hidden />
-      )}
-    </span>
-  );
-}
+import { useDeleteProduct } from './queries';
 
 export function ProductsTab({
   prefix,
@@ -27,16 +14,12 @@ export function ProductsTab({
   onAdd,
 }: {
   prefix: string;
-  products: ReturnType<typeof useStore>['products'];
-  onEdit: (p: Product) => void;
+  products: UseQueryResult<Product[]>;
+  onEdit: (product: Product) => void;
   onAdd: () => void;
 }) {
-  const client = useQueryClient();
-  const remove = useMutation({
-    mutationFn: (p: Product) => send(`/api/storefront/${prefix}/products/${p.id}`, 'DELETE'),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['store', prefix] }),
-  });
-  const list = [...(products.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const remove = useDeleteProduct(prefix);
+  const sorted = [...(products.data ?? [])].sort((first, second) => first.name.localeCompare(second.name));
   return (
     <Card>
       <CardHeader title="Products" />
@@ -45,13 +28,7 @@ export function ProductsTab({
           <ErrorNote error={remove.error} />
         </div>
       ) : null}
-      {products.error ? (
-        <div className="p-4">
-          <ErrorNote error={products.error} />
-        </div>
-      ) : products.isLoading ? (
-        <SkeletonRows rows={5} />
-      ) : list.length ? (
+      <ListBody error={products.error} loading={products.isLoading} rows={5} isEmpty={!sorted.length} empty={<NoProducts onAdd={onAdd} />}>
         <Table>
           <thead>
             <tr>
@@ -65,52 +42,92 @@ export function ProductsTab({
             </tr>
           </thead>
           <tbody>
-            {list.map((p) => (
-              <Tr key={p.id}>
-                <Td className="w-full max-w-0">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <Thumb url={p.image_url} name={p.name} />
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{p.name}</div>
-                      <div className="truncate text-xs text-muted">{p.category ?? 'No category'}</div>
-                    </div>
-                  </div>
-                </Td>
-                <Td className="text-right whitespace-nowrap tabular-nums">{compact(p.price)}</Td>
-                <Td className="text-right">
-                  {p.stock > 0 ? <span className="tabular-nums">{p.stock}</span> : <Badge tone="warn">sold out</Badge>}
-                </Td>
-                <Td className="hidden text-right text-xs whitespace-nowrap text-muted md:table-cell">{timeAgo(p.updated_at)}</Td>
-                <Td className="pr-2 pl-0">
-                  <div className="flex items-center justify-end">
-                    <Button variant="ghost" size="icon" title="Edit" aria-label={`Edit ${p.name}`} onClick={() => onEdit(p)}>
-                      <Pencil className="size-4" />
-                    </Button>
-                    <DeleteButton
-                      label={`Delete ${p.name}`}
-                      question={`Delete ${p.name}? Members can no longer buy it.`}
-                      onDelete={() => remove.mutate(p)}
-                      disabled={remove.isPending}
-                    />
-                  </div>
-                </Td>
-              </Tr>
+            {sorted.map((product) => (
+              <ProductRow
+                key={product.id}
+                product={product}
+                isDeleting={remove.isPending}
+                onEdit={() => onEdit(product)}
+                onDelete={() => remove.mutate(product)}
+              />
             ))}
           </tbody>
         </Table>
-      ) : (
-        <EmptyState
-          icon={Package}
-          title="No products yet"
-          action={
-            <Button variant="primary" onClick={onAdd}>
-              <Plus className="size-4" /> Add product
-            </Button>
-          }
-        >
-          Members buy products with points.
-        </EmptyState>
-      )}
+      </ListBody>
     </Card>
+  );
+}
+
+function NoProducts({ onAdd }: { onAdd: () => void }) {
+  return (
+    <EmptyState
+      icon={Package}
+      title="No products yet"
+      action={
+        <Button variant="primary" onClick={onAdd}>
+          <Plus className="size-4" /> Add product
+        </Button>
+      }
+    >
+      Members buy products with points.
+    </EmptyState>
+  );
+}
+
+function ProductRow({
+  product,
+  isDeleting,
+  onEdit,
+  onDelete,
+}: {
+  product: Product;
+  isDeleting: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Tr>
+      <Td className="w-full max-w-0">
+        <div className="flex min-w-0 items-center gap-3">
+          <Thumbnail url={product.image_url} name={product.name} />
+          <div className="min-w-0">
+            <div className="truncate font-medium">{product.name}</div>
+            <div className="truncate text-xs text-muted">{product.category ?? 'No category'}</div>
+          </div>
+        </div>
+      </Td>
+      <Td className="text-right whitespace-nowrap tabular-nums">{compact(product.price)}</Td>
+      <Td className="text-right">
+        {product.stock > 0 ? <span className="tabular-nums">{product.stock}</span> : <Badge tone="warn">sold out</Badge>}
+      </Td>
+      <Td className="hidden text-right text-xs whitespace-nowrap text-muted md:table-cell">{timeAgo(product.updated_at)}</Td>
+      <Td className="pr-2 pl-0">
+        <div className="flex items-center justify-end">
+          <Button variant="ghost" size="icon" title="Edit" aria-label={`Edit ${product.name}`} onClick={onEdit}>
+            <Pencil className="size-4" />
+          </Button>
+          <DeleteButton
+            label={`Delete ${product.name}`}
+            question={`Delete ${product.name}? Members can no longer buy it.`}
+            onDelete={onDelete}
+            disabled={isDeleting}
+          />
+        </div>
+      </Td>
+    </Tr>
+  );
+}
+
+// The product photo, or a grey icon when there is no photo or it does not load.
+function Thumbnail({ url, name }: { url: string | null; name: string }) {
+  const [isBroken, setIsBroken] = useState(false);
+  return (
+    <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-panel-2 text-muted">
+      {url && !isBroken ? (
+        <img src={url} alt={name} className="size-full object-cover" onError={() => setIsBroken(true)} />
+      ) : (
+        <ImageOff className="size-4" aria-hidden />
+      )}
+    </span>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matches, moduleLabel, notificationModule } from './modules';
+import { matchesModule, moduleLabel, notificationModule } from './modules';
 import type { CatalogModule } from './types';
 
 const points: CatalogModule = {
@@ -17,25 +17,25 @@ const points: CatalogModule = {
   limits: [],
 };
 
-describe('matches', () => {
+describe('matchesModule', () => {
   it('matches every module when the search is empty', () => {
-    expect(matches(points, '  ')).toBe(true);
+    expect(matchesModule(points, '  ')).toBe(true);
   });
 
   it('matches the title, the category, a need, a sub-module and shared content, with no case', () => {
-    expect(matches(points, 'poin')).toBe(true);
-    expect(matches(points, 'MEMBERS')).toBe(true);
-    expect(matches(points, 'discord')).toBe(true);
-    expect(matches(points, 'store')).toBe(true);
-    expect(matches(points, 'asu')).toBe(true);
+    expect(matchesModule(points, 'poin')).toBe(true);
+    expect(matchesModule(points, 'MEMBERS')).toBe(true);
+    expect(matchesModule(points, 'discord')).toBe(true);
+    expect(matchesModule(points, 'store')).toBe(true);
+    expect(matchesModule(points, 'asu')).toBe(true);
   });
 
   it('does not match other text', () => {
-    expect(matches(points, 'leetcode')).toBe(false);
+    expect(matchesModule(points, 'leetcode')).toBe(false);
   });
 
   it('matches a layer, which has no category', () => {
-    expect(matches({ ...points, name: 'hosting', title: 'Hosting', category: null }, 'host')).toBe(true);
+    expect(matchesModule({ ...points, name: 'hosting', title: 'Hosting', category: null }, 'host')).toBe(true);
   });
 });
 

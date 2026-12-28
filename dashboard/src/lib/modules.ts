@@ -1,3 +1,4 @@
+// What the dashboard knows about each module by name: its page, docs, icon and label.
 import {
   Blocks,
   CalendarDays,
@@ -13,23 +14,21 @@ import {
   ShoppingBag,
   type LucideIcon,
 } from 'lucide-react';
+import { matchesSearch } from './search';
 import type { CatalogModule } from './types';
 
 // Whether a module matches the search text, by its name, title, description, category, needs, sub-modules and
 // shared content.
-export function matches(m: CatalogModule, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const text = [
-    m.name,
-    m.title,
-    m.description,
-    m.category ?? '',
-    ...m.needs.map((n) => n.label),
-    ...m.submodules.map((s) => s.title),
-    ...m.shared_content.map((p) => p.title),
-  ];
-  return text.join(' ').toLowerCase().includes(q);
+export function matchesModule(module: CatalogModule, search: string): boolean {
+  return matchesSearch(search, [
+    module.name,
+    module.title,
+    module.description,
+    module.category,
+    ...module.needs.map((need) => need.label),
+    ...module.submodules.map((submodule) => submodule.title),
+    ...module.shared_content.map((content) => content.title),
+  ]);
 }
 
 // The dashboard page of each module that has one, relative to /<org>/.

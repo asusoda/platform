@@ -1,8 +1,9 @@
+// Member sign-in for the store.
 import { Link, useParams } from 'react-router';
 import { AuthFrame } from '../../components/auth-frame';
 import { storeLoginUrl, storePath } from './shared';
 
-// Member sign-in for the store: a Discord sign-in through the API, which returns to the store.
+// A Discord sign-in through the API, which returns to the store.
 export function MemberLoginPage() {
   const prefix = useParams().prefix ?? '';
   return (

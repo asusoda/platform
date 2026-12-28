@@ -1,26 +1,22 @@
+// The org's default pod image. Empty uses the deployment default from .env.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Button, Dialog, ErrorNote, Field, FormActions, Input, Spinner } from '../../components/ui';
+import { type FormEvent, useState } from 'react';
+import { BusyIcon, Button, Dialog, ErrorNote, Field, FormActions, Input, Spinner } from '../../components/ui';
 import { send } from '../../lib/api';
 import { type GodfatherSettings, godfatherPath, useGodfatherSettings } from './shared';
 
-// The org's default pod image. Empty uses the deployment default from .env.
 export function GodfatherSettingsDialog({ prefix, onClose }: { prefix: string; onClose: () => void }) {
-  const current = useGodfatherSettings(prefix);
+  const { data: saved, error } = useGodfatherSettings(prefix);
   return (
     <Dialog open onClose={onClose} title="Pod settings">
-      {current.data ? (
-        <Form prefix={prefix} saved={current.data} onClose={onClose} />
-      ) : current.error ? (
-        <ErrorNote error={current.error} />
-      ) : (
-        <Spinner className="size-4" />
-      )}
+      {saved ? <SettingsForm prefix={prefix} saved={saved} onClose={onClose} /> : null}
+      {!saved && error ? <ErrorNote error={error} /> : null}
+      {!saved && !error ? <Spinner className="size-4" /> : null}
     </Dialog>
   );
 }
 
-function Form({ prefix, saved, onClose }: { prefix: string; saved: GodfatherSettings; onClose: () => void }) {
+function SettingsForm({ prefix, saved, onClose }: { prefix: string; saved: GodfatherSettings; onClose: () => void }) {
   const client = useQueryClient();
   const [image, setImage] = useState(saved.pod_image ?? '');
   const save = useMutation({
@@ -30,20 +26,18 @@ function Form({ prefix, saved, onClose }: { prefix: string; saved: GodfatherSett
       onClose();
     },
   });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate();
+  };
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
-      }}
-    >
+    <form className="space-y-5" onSubmit={submit}>
       <Field label="Default pod image" hint={`It must implement the pod contract. Leave empty for the deployment default, ${saved.deployment_pod_image}.`}>
-        <Input value={image} onChange={(e) => setImage(e.target.value)} placeholder={saved.deployment_pod_image} className="font-mono text-xs" maxLength={200} />
+        <Input value={image} onChange={(event) => setImage(event.target.value)} placeholder={saved.deployment_pod_image} className="font-mono text-xs" maxLength={200} />
       </Field>
       <FormActions error={save.error}>
         <Button variant="primary" disabled={save.isPending}>
-          {save.isPending ? <Spinner className="size-3.5" /> : null}
+          <BusyIcon isBusy={save.isPending} />
           Save
         </Button>
         <Button type="button" variant="ghost" onClick={onClose}>

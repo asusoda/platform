@@ -1,12 +1,11 @@
-import { useDeferredValue, useState } from 'react';
+// The Explore page: everything an org can add. Features (modules), shared content (submodules) it subscribes to, and
+// services it connects.
+import { type ComponentType, useDeferredValue, useState } from 'react';
 import { TabBar, useTabParam } from '../../components/tabs';
-import { ErrorNote, PageError, PageHeader, PageSkeleton, SearchInput } from '../../components/ui';
-import { useCurrentOrg } from '../../lib/org';
-import { useModuleCatalog } from '../../lib/queries';
-import type { CatalogModule } from '../../lib/types';
-import { IntegrationsTab } from './integrations';
-import { ModuleCard, ModuleGrid, RemoveModuleDialog, useModuleSwitch } from './modules';
-import { SubmodulesTab } from './submodules';
+import { PageHeader, SearchInput } from '../../components/ui';
+import { FeaturesTab } from './features-tab';
+import { IntegrationsTab } from './integrations-tab';
+import { SharedTab } from './shared-tab';
 
 const TABS = [
   { id: 'features', label: 'Features' },
@@ -14,64 +13,22 @@ const TABS = [
   { id: 'integrations', label: 'Integrations' },
 ] as const;
 
+type TabId = (typeof TABS)[number]['id'];
+
 // The tab ids before the rename, from old links and notifications
 const ALIASES = { modules: 'features', submodules: 'shared' } as const;
 
-// The section of the layers, such as Hosting, after the categories. It matches the Apps section of the sidebar.
-const APPS = 'Apps';
+const PANELS: Record<TabId, { search: string; Panel: ComponentType<{ search: string }> }> = {
+  features: { search: 'Search features', Panel: FeaturesTab },
+  shared: { search: 'Search shared content', Panel: SharedTab },
+  integrations: { search: 'Search integrations', Panel: IntegrationsTab },
+};
 
-function ModulesTab({ query }: { query: string }) {
-  const { org, prefix } = useCurrentOrg();
-  const catalog = useModuleCatalog(prefix);
-  const [removing, setRemoving] = useState<CatalogModule | null>(null);
-  const change = useModuleSwitch(org?.id, prefix, () => setRemoving(null));
-
-  if (catalog.isLoading || !org) return <PageSkeleton />;
-  if (catalog.error || !catalog.data) return <PageError error={catalog.error ?? 'No data'} retry={() => void catalog.refetch()} />;
-
-  return (
-    <>
-      {change.error ? (
-        <div className="mb-4">
-          <ErrorNote error={change.error} />
-        </div>
-      ) : null}
-      <ModuleGrid
-        categories={[...catalog.data.categories, APPS]}
-        modules={[...catalog.data.modules, ...catalog.data.layers.map((l) => ({ ...l, category: APPS }))]}
-        query={query}
-        render={(m) => (
-          <ModuleCard
-            key={m.name}
-            m={m}
-            prefix={prefix}
-            busy={change.isPending}
-            onAdd={() => change.mutate({ m, on: true })}
-            onRemove={() => setRemoving(m)}
-            onSwitch={(key, on) => change.mutate({ m: { name: key }, on })}
-          />
-        )}
-      />
-      <RemoveModuleDialog
-        module={removing}
-        busy={change.isPending}
-        onClose={() => setRemoving(null)}
-        onRemove={(m) => change.mutate({ m, on: false })}
-      />
-    </>
-  );
-}
-
-function SubmodulesTabFor({ query }: { query: string }) {
-  const { prefix } = useCurrentOrg();
-  return <SubmodulesTab prefix={prefix} query={query} />;
-}
-
-// Everything an org can add: features (modules), shared content (submodules) it subscribes to, and services it connects.
 export function ExplorePage() {
   const [tab, setTab] = useTabParam(TABS, ALIASES);
-  const [query, setQuery] = useState('');
-  const deferred = useDeferredValue(query);
+  const [text, setText] = useState('');
+  const search = useDeferredValue(text);
+  const { search: placeholder, Panel } = PANELS[tab];
   return (
     <>
       <PageHeader />
@@ -83,20 +40,14 @@ export function ExplorePage() {
         action={
           <SearchInput
             className="w-full sm:w-64"
-            placeholder={tab === 'features' ? 'Search features' : tab === 'shared' ? 'Search shared content' : 'Search integrations'}
+            placeholder={placeholder}
             aria-label="Search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
           />
         }
       />
-      {tab === 'features' ? (
-        <ModulesTab query={deferred} />
-      ) : tab === 'shared' ? (
-        <SubmodulesTabFor query={deferred} />
-      ) : (
-        <IntegrationsTab query={deferred} />
-      )}
+      <Panel search={search} />
     </>
   );
 }

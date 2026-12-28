@@ -1,3 +1,4 @@
+// Every page of an org, and the sections of its sidebar.
 import {
   Activity,
   BriefcaseBusiness,
@@ -24,7 +25,7 @@ import { ActivityPage } from './activity';
 import { HackathonWebhookPage, JobWebhookPage } from './feeds';
 import { CalendarPage } from './calendar';
 import { ExplorePage } from './explore';
-import { ModulePage } from './explore/module';
+import { ModulePage } from './explore/module-page';
 import { GodfatherPage } from './godfather';
 import { HostingPage } from './hosting';
 import { KnowledgePage } from './knowledge';
@@ -32,10 +33,10 @@ import { KnowledgeSourcePage } from './knowledge/source';
 import { LeetCodePage } from './leetcode';
 import { OverviewPage } from './overview';
 import { PointsPage } from './points';
-import { prefetchPoints } from './points/shared';
+import { prefetchPoints } from './points/queries';
 import { SettingsPage } from './settings';
 import { StorePage } from './store';
-import { prefetchStore } from './store/shared';
+import { prefetchStore } from './store/queries';
 import { ConnectionsPage } from './connections';
 import { UptimePage } from './uptime';
 import { AlertsPage } from './alerts';

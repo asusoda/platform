@@ -1,6 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query';
+// What the hosting panels share: the formats of names and tags, and small blocks of text.
 import type { ReactNode } from 'react';
-import { cx } from '../../components/ui';
+import { cx, Mono } from '../../components/ui';
+import type { DeployPreview } from '../../lib/types';
 
 export const DEFAULT_MANIFEST_PATH = 'platform.app.yaml';
 // No two dashes in a row: they separate the org and the app in a container name on This server
@@ -8,7 +9,7 @@ export const NAME_PATTERN = /^(?!.*--)[a-z0-9][a-z0-9-]{0,62}$/;
 export const TAG_PATTERN = /^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|sha256:[a-f0-9]{64})$/;
 export const REPO_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
-export const pretty = (value: unknown) => JSON.stringify(value, null, 2);
+export const toPrettyJson = (value: unknown) => JSON.stringify(value, null, 2);
 
 // officer:<discord id> reads as officer; tokens keep their name.
 export const actorLabel = (actor: string | null) => (actor ? actor.replace(/^officer:\d+$/, 'officer') : '-');
@@ -21,7 +22,7 @@ export function JsonBlock({ value, className }: { value: unknown; className?: st
         className,
       )}
     >
-      {pretty(value)}
+      {toPrettyJson(value)}
     </pre>
   );
 }
@@ -44,11 +45,21 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-export function useInvalidate(prefix: string) {
-  const client = useQueryClient();
-  return (name?: string) => {
-    client.invalidateQueries({ queryKey: ['apps', prefix] });
-    client.invalidateQueries({ queryKey: ['overview', prefix] });
-    if (name) client.invalidateQueries({ queryKey: ['app', prefix, name] });
-  };
+// The call that a deploy or a rollback makes to the hosting provider.
+export function ProviderRequest({ host, request, children }: { host: string; request: DeployPreview['request']; children?: ReactNode }) {
+  return (
+    <div>
+      <Label
+        action={
+          <Mono>
+            {request.method} {request.path}
+          </Mono>
+        }
+      >
+        {host} request
+      </Label>
+      <JsonBlock value={request.body} />
+      {children}
+    </div>
+  );
 }

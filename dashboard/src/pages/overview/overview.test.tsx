@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { tokens } from '../lib/auth';
-import type { Overview } from '../lib/types';
-import { BASE, openApp, serve, stubBrowser } from '../test/app';
+import { tokens } from '../../lib/auth';
+import type { Overview } from '../../lib/types';
+import { BASE, openApp, serve, stubBrowser } from '../../test/app';
 
 const overview: Overview = {
   organization: { id: 1, name: 'SoDA', prefix: 'soda', branding: { logo_url: null, accent_color: null, website_url: null } },

@@ -1,34 +1,25 @@
-import { AlertTriangle, BellRing, Boxes, CalendarClock, Coins, Cpu, Database, GitBranch, ShoppingBag, Users } from 'lucide-react';
+// The first page of an org: open problems, the main counts, the trends, and a short list from each module.
+import { AlertTriangle } from 'lucide-react';
 import { Link } from 'react-router';
-import { ActivityList } from '../components/activity-list';
-import { moduleLabel } from '../components/notifications';
-import {
-  BannerLink,
-  Card,
-  CardHeader,
-  Dot,
-  EmptyState,
-  Mono,
-  PageError,
-  PageHeader,
-  PageSkeleton,
-  quietLink,
-  Row,
-  Stat,
-  StatGrid,
-} from '../components/ui';
-import { compact, deployTone, runTone, timeAgo } from '../lib/format';
-import { useCurrentOrg } from '../lib/org';
-import { useCi, useNotifications, useOverview } from '../lib/queries';
-import { TrendsCard } from './overview-trends';
+import { ActivityList } from '../../components/activity-list';
+import { moduleLabel } from '../../lib/modules';
+import { BannerLink, Card, CardHeader, PageError, PageHeader, PageSkeleton, quietLink } from '../../components/ui';
+import { timeAgo } from '../../lib/format';
+import { useCurrentOrg } from '../../lib/org';
+import { useCi, useNotifications, useOverview } from '../../lib/queries';
+import type { Notification } from '../../lib/types';
+import { CiCard, FeedsCard, ServicesCard, SessionsCard } from './cards';
+import { isModuleOn, OverviewStats } from './stats';
+import { TrendsCard } from './trends';
 
 export function OverviewPage() {
   const { prefix } = useCurrentOrg();
-  const { data, isLoading, error, refetch } = useOverview(prefix);
+  const { data: overview, isLoading, error, refetch } = useOverview(prefix);
+  // Asked for here and not in the cards, so all three requests start together
   const ci = useCi(prefix);
-  const notes = useNotifications(prefix);
+  const notifications = useNotifications(prefix);
   if (isLoading) return <PageSkeleton stats />;
-  if (error || !data) {
+  if (error || !overview) {
     return (
       <>
         <PageHeader />
@@ -36,166 +27,19 @@ export function OverviewPage() {
       </>
     );
   }
-  const s = data.sections;
-  // only the newest run of each repo. the question here is just "is it green right now?".
-  const runs = (ci.data?.repos ?? []).flatMap((r) => r.runs.slice(0, 1).map((run) => ({ repo: r.repo, ...run })));
-  // A module missing from the list is always on.
-  const on = (name: string) => data.modules.find((m) => m.name === name)?.enabled ?? true;
-  const open = (notes.data?.notifications ?? []).filter((n) => !n.resolved_at);
-
+  const { apps, feeds, godfather } = overview.sections;
   return (
     <>
-      <PageHeader description={`Updated ${timeAgo(data.generated_at)}.`} />
-
-      {open.length ? (
-        <BannerLink to={`/${prefix}/activity`} icon={AlertTriangle} tone="bad" label="Activity">
-          <span className="font-medium">
-            {open.length} {open.length === 1 ? 'problem needs' : 'problems need'} attention
-          </span>
-          <span className="ml-2 hidden text-muted sm:inline">{[...new Set(open.map((n) => moduleLabel(n.module)))].join(', ')}</span>
-        </BannerLink>
-      ) : null}
-
-      <StatGrid>
-        {[
-          <Stat key="members" label="Members" value={compact(s.members.total)} icon={<Users className="size-4" />} />,
-          on('points') ? (
-            <Stat
-              key="points"
-              label="Points"
-              value={compact(s.points.total)}
-              sub={`${compact(s.points.last_30_days)} in the last 30 days`}
-              icon={<Coins className="size-4" />}
-            />
-          ) : null,
-          on('godfather') ? (
-            <Stat
-              key="pods"
-              label="Pods"
-              value={s.godfather.pods.length}
-              sub={`${s.godfather.sessions.length} upcoming sessions`}
-              icon={<Cpu className="size-4" />}
-            />
-          ) : null,
-          on('knowledge') ? (
-            <Stat key="knowledge" label="Knowledge sources" value={compact(s.knowledge.sources)} icon={<Database className="size-4" />} />
-          ) : null,
-          on('points.store') ? (
-            <Stat key="store" label="Open orders" value={s.storefront.pending_orders} icon={<ShoppingBag className="size-4" />} />
-          ) : null,
-        ]
-          .filter(Boolean)
-          .slice(0, 4)}
-      </StatGrid>
-
+      <PageHeader description={`Updated ${timeAgo(overview.generated_at)}.`} />
+      <ProblemsBanner prefix={prefix} notifications={notifications.data?.notifications ?? []} />
+      <OverviewStats overview={overview} />
       <TrendsCard prefix={prefix} />
 
       <div className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
-        <Card>
-          <CardHeader
-            title="CI"
-            action={
-              <Link to="activity?tab=ci" className={quietLink}>
-                All runs
-              </Link>
-            }
-          />
-          {runs.length ? (
-            runs.map((run) => (
-              <a
-                key={run.repo}
-                href={run.url ?? undefined}
-                target="_blank"
-                rel="noreferrer"
-                className="block transition-colors hover:bg-panel-2/50"
-              >
-                <Row>
-                  <Dot tone={runTone(run.status, run.conclusion)} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm">{run.repo}</div>
-                    <div className="truncate text-xs text-muted">
-                      {run.workflow} · {run.branch}
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted tabular-nums">{timeAgo(run.started_at)}</span>
-                </Row>
-              </a>
-            ))
-          ) : (
-            <EmptyState icon={GitBranch}>
-              Add repositories in{' '}
-              <Link to="activity?tab=ci" className="text-fg underline underline-offset-2">
-                CI runs
-              </Link>
-              .
-            </EmptyState>
-          )}
-        </Card>
-
-        {on('hosting') ? (
-        <Card>
-          <CardHeader
-            title="Services"
-            action={
-              <Link to="hosting" className={quietLink}>
-                Details
-              </Link>
-            }
-          />
-          {s.apps.apps.length ? (
-            s.apps.apps.map((app) => (
-              <Row key={app.name}>
-                <Dot tone={deployTone(app.status)} />
-                <span className="flex-1 truncate text-sm">{app.name}</span>
-                <Mono>{app.tag ?? 'not deployed'}</Mono>
-              </Row>
-            ))
-          ) : (
-            <EmptyState icon={Boxes}>No apps registered.</EmptyState>
-          )}
-        </Card>
-        ) : null}
-
-        {on('feeds') ? (
-        <Card>
-          <CardHeader title="Feeds" />
-          {s.feeds.feeds.length ? (
-            s.feeds.feeds.map((f) => (
-              <Row key={f.key}>
-                <Dot tone={!f.enabled ? 'muted' : f.last_error ? 'bad' : 'ok'} />
-                <span className="flex-1 truncate text-sm">{f.key}</span>
-                <span className="text-xs text-muted tabular-nums">{f.posted_7_days} this week</span>
-              </Row>
-            ))
-          ) : (
-            <EmptyState icon={BellRing}>No feeds.</EmptyState>
-          )}
-        </Card>
-        ) : null}
-
-        {on('godfather') ? (
-        <Card>
-          <CardHeader
-            title="Upcoming sessions"
-            action={
-              <Link to="godfather" className={quietLink}>
-                Godfather
-              </Link>
-            }
-          />
-          {s.godfather.sessions.length ? (
-            s.godfather.sessions.slice(0, 5).map((session) => (
-              <Row key={`${session.pod_id}-${session.start_at}`}>
-                <span className="flex-1 truncate text-sm">{session.title ?? session.pod_id}</span>
-                <span className="text-xs text-muted tabular-nums">{timeAgo(session.start_at)}</span>
-              </Row>
-            ))
-          ) : (
-            <EmptyState icon={CalendarClock}>No sessions scheduled.</EmptyState>
-          )}
-        </Card>
-        ) : null}
-
+        <CiCard repos={ci.data?.repos ?? []} />
+        {isModuleOn(overview, 'hosting') ? <ServicesCard apps={apps.apps} /> : null}
+        {isModuleOn(overview, 'feeds') ? <FeedsCard feeds={feeds.feeds} /> : null}
+        {isModuleOn(overview, 'godfather') ? <SessionsCard sessions={godfather.sessions} /> : null}
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
@@ -208,15 +52,27 @@ export function OverviewPage() {
               </Link>
             }
           />
-          <ActivityList entries={data.activity.slice(0, 8)} empty="No changes recorded yet." />
+          <ActivityList entries={overview.activity.slice(0, 8)} empty="No changes recorded yet." />
         </Card>
-
         <Card>
           <CardHeader title="Jobs" />
-          <ActivityList entries={data.jobs.slice(0, 8)} empty="No job runs recorded for this organization." />
+          <ActivityList entries={overview.jobs.slice(0, 8)} empty="No job runs recorded for this organization." />
         </Card>
       </div>
-
     </>
+  );
+}
+
+function ProblemsBanner({ prefix, notifications }: { prefix: string; notifications: Notification[] }) {
+  const open = notifications.filter((notification) => !notification.resolved_at);
+  if (!open.length) return null;
+  const modules = new Set(open.map((notification) => moduleLabel(notification.module)));
+  return (
+    <BannerLink to={`/${prefix}/activity`} icon={AlertTriangle} tone="bad" label="Activity">
+      <span className="font-medium">
+        {open.length} {open.length === 1 ? 'problem needs' : 'problems need'} attention
+      </span>
+      <span className="ml-2 hidden text-muted sm:inline">{[...modules].join(', ')}</span>
+    </BannerLink>
   );
 }

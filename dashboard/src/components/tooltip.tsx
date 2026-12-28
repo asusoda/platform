@@ -1,3 +1,4 @@
+// Tooltips, with an optional key shortcut in the label.
 import { mergeProps } from '@base-ui/react/merge-props';
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { cloneElement, Fragment, isValidElement, type ReactNode, useId, useRef } from 'react';
@@ -58,8 +59,8 @@ export function Tooltip({
             {label}
             {keys?.length ? (
               <span className="flex gap-0.5">
-                {keys.map((k) => (
-                  <Kbd key={k}>{k}</Kbd>
+                {keys.map((key) => (
+                  <Kbd key={key}>{key}</Kbd>
                 ))}
               </span>
             ) : null}

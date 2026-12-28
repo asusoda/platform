@@ -47,8 +47,8 @@ export function Skeleton({ className }: { className?: string }) {
 export function SkeletonRows({ rows = 4 }: { rows?: number }) {
   return (
     <div aria-hidden>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-12 items-center gap-3 border-b border-line px-4 last:border-0">
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="flex h-12 items-center gap-3 border-b border-line px-4 last:border-0">
           <Skeleton className="size-2 rounded-full" />
           <Skeleton className="h-3 flex-1" />
           <Skeleton className="h-3 w-16" />
@@ -68,8 +68,8 @@ export function PageSkeleton({ stats = false }: { stats?: boolean }) {
       </div>
       {stats ? (
         <StatGrid className="mb-6">
-          {[0, 1, 2, 3].map((i) => (
-            <Card key={i} className="space-y-3 p-4">
+          {[0, 1, 2, 3].map((index) => (
+            <Card key={index} className="space-y-3 p-4">
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-7 w-14" />
             </Card>
@@ -87,6 +87,20 @@ export function Spinner({ className }: { className?: string }) {
   return <div className={cx('size-4 animate-spin rounded-full border-2 border-line border-t-fg', className)} />;
 }
 
+// The icon of a button, and a spinner in its place while the request runs. With no icon only the spinner shows.
+export function BusyIcon({
+  isBusy,
+  icon: Icon,
+  className = 'size-4',
+}: {
+  isBusy: boolean;
+  icon?: ComponentType<{ className?: string }>;
+  className?: string;
+}) {
+  if (isBusy) return <Spinner className="size-3.5" />;
+  return Icon ? <Icon className={className} /> : null;
+}
+
 export function ErrorNote({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error);
   return (
@@ -94,6 +108,47 @@ export function ErrorNote({ error }: { error: unknown }) {
       {message}
     </div>
   );
+}
+
+// The error of a request or a button, above the content of the page. Nothing shows when there is no error.
+export function ErrorAbove({ error }: { error: unknown }) {
+  if (!error) return null;
+  return (
+    <div className="mb-4">
+      <ErrorNote error={error} />
+    </div>
+  );
+}
+
+// An error inside a card, with the space that a card gives its text.
+export function CardError({ error }: { error: unknown }) {
+  return (
+    <div className="p-4">
+      <ErrorNote error={error} />
+    </div>
+  );
+}
+
+// The inside of a card that shows a list: the error, grey rows while the list loads, the empty note, or the list.
+export function ListBody({
+  error,
+  loading,
+  rows,
+  isEmpty = false,
+  empty,
+  children,
+}: {
+  error?: unknown;
+  loading?: boolean;
+  rows?: number;
+  isEmpty?: boolean;
+  empty?: ReactNode;
+  children: ReactNode;
+}) {
+  if (error) return <CardError error={error} />;
+  if (loading) return <SkeletonRows rows={rows} />;
+  if (isEmpty) return empty;
+  return children;
 }
 
 // The main request of a page failed: the error and a button that tries again.
@@ -178,7 +233,7 @@ export function useShowMore<T>(items: T[], resetKey: unknown, step = 100) {
     shown: items.length > limit ? items.slice(0, limit) : items,
     total: items.length,
     step,
-    more: () => setLimit((n) => n + step),
+    more: () => setLimit((current) => current + step),
   };
 }
 
@@ -193,6 +248,20 @@ export function ShowMore({ list, noun }: { list: { shown: unknown[]; total: numb
       </span>
       <Button variant="ghost" size="sm" onClick={list.more}>
         Show {count(next)} more
+      </Button>
+    </div>
+  );
+}
+
+type PagedList = { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
+
+// The button under a list that the server sends page by page. It goes away after the last page.
+export function LoadMore({ list, className }: { list: PagedList; className?: string }) {
+  if (!list.hasNextPage) return null;
+  return (
+    <div className={cx('flex justify-center', className)}>
+      <Button onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+        Load more
       </Button>
     </div>
   );

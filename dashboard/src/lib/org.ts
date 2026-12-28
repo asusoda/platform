@@ -1,3 +1,4 @@
+// The orgs of the signed-in officer, and the one that the URL names.
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { api } from './api';
@@ -11,5 +12,5 @@ export function useOrganizations() {
 export function useCurrentOrg(): { org: Organization | undefined; prefix: string; isLoading: boolean } {
   const { org: prefix = '' } = useParams();
   const { data, isLoading } = useOrganizations();
-  return { org: data?.find((o) => o.prefix === prefix), prefix, isLoading };
+  return { org: data?.find((org) => org.prefix === prefix), prefix, isLoading };
 }

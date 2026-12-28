@@ -1,145 +1,123 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+// Uploads the check-ins of an event as a CSV file, then shows the import while it runs.
+import { useQueryClient } from '@tanstack/react-query';
 import { Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Button, Dialog, ErrorNote, Field, FormActions, Input, OkNote, Table, Td, Th, Tr } from '../../components/ui';
-import { api } from '../../lib/api';
+import { useDraft } from '../../lib/draft';
 import type { PointsImport } from '../../lib/types';
-import { importRunning, pointsImportQuery, refreshPoints } from './shared';
+import { ImportProgress } from './import-progress';
+import { isImportRunning, refreshPoints, usePointsImport, useUploadCheckIns } from './queries';
 
 export function UploadDialog({ prefix, open, onClose }: { prefix: string; open: boolean; onClose: () => void }) {
   const client = useQueryClient();
-  const [file, setFile] = useState<File | null>(null);
-  const [event, setEvent] = useState('');
-  const [points, setPoints] = useState('');
   const [importId, setImportId] = useState<number | null>(null);
-  const upload = useMutation({
-    mutationFn: () => {
-      const form = new FormData();
-      form.append('file', file as File);
-      form.append('event_name', event);
-      form.append('event_points', points);
-      return api<{ message: string; import_id: number }>(`/api/points/${prefix}/uploadEventCSV`, { method: 'POST', body: form });
-    },
-    onSuccess: (body) => {
-      setImportId(body.import_id);
-      void client.invalidateQueries({ queryKey: ['points', prefix, 'imports'], exact: true });
-    },
-  });
   // The query keeps polling after the dialog closes, and the Points page shows the run while it runs
-  const run = useQuery(pointsImportQuery(prefix, importId));
-  const status = run.data?.status;
+  const { data: run, error } = usePointsImport(prefix, importId);
   useEffect(() => {
     // Each batch of the import adds points, so the totals load again as it runs and when it ends
-    if (run.data) refreshPoints(client, prefix);
-  }, [client, prefix, run.data?.rows_done, status]);
+    if (run) refreshPoints(client, prefix);
+  }, [client, prefix, run?.rows_done, run?.status]);
 
+  // A run that is not done stays in the dialog, so the officer can open it again to look
   const close = () => {
-    if (!importRunning(run.data)) {
-      upload.reset();
-      setImportId(null);
-      setFile(null);
-      setEvent('');
-      setPoints('');
-    }
+    if (!isImportRunning(run)) setImportId(null);
     onClose();
   };
   return (
-    <Dialog open={open} onClose={close} title="Upload event check-ins" description="Gives points to each checked-in row, once per email." wide={Boolean(importId)}>
-      {importId !== null ? (
+    <Dialog
+      open={open}
+      onClose={close}
+      title="Upload event check-ins"
+      description="Gives points to each checked-in row, once per email."
+      wide={Boolean(importId)}
+    >
+      {importId === null ? (
+        <UploadForm prefix={prefix} onStarted={setImportId} onCancel={close} />
+      ) : (
         <div className="space-y-4">
-          {run.error ? <ErrorNote error={run.error} /> : run.data ? <ImportResult run={run.data} /> : <ImportProgress done={0} total={null} />}
+          {error ? <ErrorNote error={error} /> : <ImportStatus run={run} />}
           <FormActions>
-            <Button onClick={close}>{importRunning(run.data) ? 'Close, keep importing' : 'Close'}</Button>
+            <Button onClick={close}>{isImportRunning(run) ? 'Close, keep importing' : 'Close'}</Button>
           </FormActions>
         </div>
-      ) : (
-        <form
-          className="space-y-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            upload.mutate();
-          }}
-        >
-          <Field label="CSV file" hint="Columns: Email, First Name, Last Name and Checked-In Date.">
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              required
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="h-auto py-1.5 file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-panel-2 file:px-2 file:py-1 file:text-sm"
-            />
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="Event">
-              <Input value={event} onChange={(e) => setEvent(e.target.value)} placeholder="Build night" required />
-            </Field>
-            <Field label="Points for each member" hint="A whole number.">
-              <Input type="number" step={1} value={points} onChange={(e) => setPoints(e.target.value)} placeholder="10" required />
-            </Field>
-          </div>
-          <FormActions error={upload.error}>
-            <Button variant="primary" disabled={!file || !event || !points || upload.isPending}>
-              <Upload className="size-4" /> Upload
-            </Button>
-            <Button type="button" variant="ghost" onClick={close}>
-              Cancel
-            </Button>
-          </FormActions>
-        </form>
       )}
     </Dialog>
   );
 }
 
-// A bar of rows done out of rows total.
-export function ImportProgress({ done, total }: { done: number; total: number | null }) {
-  const share = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+function UploadForm({ prefix, onStarted, onCancel }: { prefix: string; onStarted: (importId: number) => void; onCancel: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const { draft, set } = useDraft({ event: '', points: '' });
+  const upload = useUploadCheckIns(prefix, onStarted);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (file) upload.mutate({ file, ...draft });
+  };
   return (
-    <div className="space-y-1.5">
-      <div
-        className="h-1.5 overflow-hidden rounded-full bg-panel-2"
-        role="progressbar"
-        aria-label="Import progress"
-        aria-valuemin={0}
-        aria-valuemax={total ?? 0}
-        aria-valuenow={done}
-      >
-        <div className="h-full rounded-full bg-fg transition-[width] duration-300" style={{ width: `${share}%` }} />
+    <form className="space-y-5" onSubmit={submit}>
+      <Field label="CSV file" hint="Columns: Email, First Name, Last Name and Checked-In Date.">
+        <Input
+          type="file"
+          accept=".csv,text/csv"
+          required
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          className="h-auto py-1.5 file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-panel-2 file:px-2 file:py-1 file:text-sm"
+        />
+      </Field>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Event">
+          <Input value={draft.event} onChange={set('event')} placeholder="Build night" required />
+        </Field>
+        <Field label="Points for each member" hint="A whole number.">
+          <Input type="number" step={1} value={draft.points} onChange={set('points')} placeholder="10" required />
+        </Field>
       </div>
-      <p className="text-xs text-muted tabular-nums">{total === null ? 'Waiting to start' : `${done} of ${total} rows`}</p>
-    </div>
+      <FormActions error={upload.error}>
+        <Button variant="primary" disabled={!file || !draft.event || !draft.points || upload.isPending}>
+          <Upload className="size-4" /> Upload
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </FormActions>
+    </form>
   );
 }
 
-// The state of one run: the progress while it runs, then the counts and the rows that failed.
-function ImportResult({ run }: { run: PointsImport }) {
-  if (importRunning(run)) return <ImportProgress done={run.rows_done} total={run.rows_total} />;
+// The progress while the run goes, then the counts and the rows that failed. run is undefined before the first answer.
+function ImportStatus({ run }: { run?: PointsImport }) {
+  if (!run) return <ImportProgress done={0} total={null} />;
+  if (isImportRunning(run)) return <ImportProgress done={run.rows_done} total={run.rows_total} />;
   const counts = `${run.awarded} awarded, ${run.skipped} duplicate ${run.skipped === 1 ? 'row' : 'rows'} skipped, ${run.errors.length} failed.`;
   return (
     <div className="space-y-4">
       {run.status === 'failed' ? <ErrorNote error={`The import stopped. ${counts}`} /> : <OkNote>Import done. {counts}</OkNote>}
-      {run.errors.length ? (
-        <div className="max-h-72 overflow-y-auto rounded-lg border border-line">
-          <Table>
-            <thead>
-              <tr>
-                <Th className="w-16">Row</Th>
-                <Th>Email</Th>
-                <Th>Problem</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.errors.map((e, i) => (
-                <Tr key={`${e.row}-${i}`}>
-                  <Td className="text-muted tabular-nums">{e.row}</Td>
-                  <Td className="max-w-40 truncate">{e.email ?? <span className="text-muted">None</span>}</Td>
-                  <Td className="text-pretty">{e.message}</Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-      ) : null}
+      {run.errors.length ? <FailedRows errors={run.errors} /> : null}
+    </div>
+  );
+}
+
+function FailedRows({ errors }: { errors: PointsImport['errors'] }) {
+  return (
+    <div className="max-h-72 overflow-y-auto rounded-lg border border-line">
+      <Table>
+        <thead>
+          <tr>
+            <Th className="w-16">Row</Th>
+            <Th>Email</Th>
+            <Th>Problem</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {errors.map((error, index) => (
+            <Tr key={`${error.row}-${index}`}>
+              <Td className="text-muted tabular-nums">{error.row}</Td>
+              <Td className="max-w-40 truncate">{error.email ?? <span className="text-muted">None</span>}</Td>
+              <Td className="text-pretty">{error.message}</Td>
+            </Tr>
+          ))}
+        </tbody>
+      </Table>
     </div>
   );
 }

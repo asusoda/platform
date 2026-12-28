@@ -1,3 +1,5 @@
+// The Activity page: one timeline of everything, and a tab for the details of each source.
+import type { ComponentType } from 'react';
 import { TabBar, useTabParam } from '../../components/tabs';
 import { PageHeader } from '../../components/ui';
 import { useCurrentOrg } from '../../lib/org';
@@ -18,33 +20,26 @@ const TABS = [
   { id: 'ci', label: 'CI runs' },
 ] as const;
 
+const PANELS: Record<(typeof TABS)[number]['id'], ComponentType> = {
+  timeline: Timeline,
+  notifications: NotificationsTab,
+  errors: ErrorsTab,
+  changes: AuditLog,
+  knowledge: KnowledgeRuns,
+  ci: CiRuns,
+};
+
 export function ActivityPage() {
   const { prefix } = useCurrentOrg();
-  const open = useNotifications(prefix).data?.open ?? 0;
+  const openCount = useNotifications(prefix).data?.open ?? 0;
   const [tab, setTab] = useTabParam(TABS);
+  const Panel = PANELS[tab];
+  const badge = openCount ? <span className="ml-1.5 text-xs text-muted tabular-nums">{openCount}</span> : null;
   return (
     <>
       <PageHeader />
-      <TabBar
-        label="Activity"
-        tabs={TABS}
-        value={tab}
-        onChange={setTab}
-        extra={(id) => (id === 'notifications' && open ? <span className="ml-1.5 text-xs text-muted tabular-nums">{open}</span> : null)}
-      />
-      {tab === 'errors' ? (
-        <ErrorsTab />
-      ) : tab === 'ci' ? (
-        <CiRuns />
-      ) : tab === 'knowledge' ? (
-        <KnowledgeRuns />
-      ) : tab === 'changes' ? (
-        <AuditLog />
-      ) : tab === 'notifications' ? (
-        <NotificationsTab />
-      ) : (
-        <Timeline />
-      )}
+      <TabBar label="Activity" tabs={TABS} value={tab} onChange={setTab} extra={(id) => (id === 'notifications' ? badge : null)} />
+      <Panel />
     </>
   );
 }

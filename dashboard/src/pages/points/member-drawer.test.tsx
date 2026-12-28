@@ -56,15 +56,15 @@ function renderDrawer(body: unknown) {
   });
   vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (m: PointsMember) => (
+  const view = (member: PointsMember) => (
     <QueryClientProvider client={client}>
       <ConfirmProvider>
-        <MemberDrawer prefix="soda" member={m} onClose={() => {}} onEdit={() => {}} onAward={() => {}} />
+        <MemberDrawer prefix="soda" member={member} onClose={() => {}} onEdit={() => {}} onAward={() => {}} />
       </ConfirmProvider>
     </QueryClientProvider>
   );
   const result = render(view(member));
-  return { fetchMock, rerender: (m: PointsMember) => result.rerender(view(m)) };
+  return { fetchMock, rerender: (member: PointsMember) => result.rerender(view(member)) };
 }
 
 describe('member drawer', () => {

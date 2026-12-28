@@ -1,7 +1,8 @@
+// The last lines that a service wrote.
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
-import { Button, ErrorNote, Spinner } from './ui';
+import { BusyIcon, Button, ErrorNote } from './ui';
 
 // The last lines of a service's output, from a route that answers {"logs": "..."}.
 export function LogsView({ url }: { url: string }) {
@@ -11,7 +12,7 @@ export function LogsView({ url }: { url: string }) {
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted">Last 200 lines</span>
         <Button variant="ghost" size="sm" disabled={logs.isFetching} onClick={() => logs.refetch()}>
-          {logs.isFetching ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />} Refresh
+          <BusyIcon isBusy={logs.isFetching} icon={RefreshCw} className="size-3.5" /> Refresh
         </Button>
       </div>
       {logs.error ? <ErrorNote error={logs.error} /> : null}

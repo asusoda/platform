@@ -1,3 +1,4 @@
+// What the member pages share: the requests, the shapes of the answers, the sign-in links and the cart lines.
 import { API_URL, ApiError } from '../../lib/api';
 
 // Member requests use the API session cookie, not the officer token.
@@ -45,7 +46,7 @@ export const storeLoginUrl = (prefix: string) => memberLoginUrl(prefix, 'store')
 
 // The cart lines with current product details: missing or sold-out products go, quantities stop at stock.
 export function freshCart(lines: CartLine[], products: StoreProduct[]): CartLine[] {
-  const byId = new Map(products.map((p) => [p.id, p]));
+  const byId = new Map(products.map((product) => [product.id, product]));
   return lines.flatMap((line) => {
     const product = byId.get(line.product.id);
     const quantity = product ? Math.min(line.quantity, product.stock) : 0;

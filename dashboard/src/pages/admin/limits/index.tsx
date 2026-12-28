@@ -1,31 +1,30 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+// Each org, the limits it is near, and its most used limits. A button opens the limits of one org.
 import { Gauge, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
-import { UseBar } from '../../components/limits';
-import { Badge, Button, Card, Dialog, EmptyState, ErrorNote, FormActions, Input, Mono, PageHeader, Select, SkeletonRows, Table, Td, Th, Tr } from '../../components/ui';
-import { api, send } from '../../lib/api';
-import { byUse, limitText } from '../../lib/limits';
-import type { AllLimits, LimitChange, LimitRow, OrgLimits } from '../../lib/types';
+import { UseBar } from '../../../components/limits';
+import { Badge, Button, Card, CardError, Dialog, EmptyState, ListBody, Mono, PageHeader, Table, Td, Th, Tr } from '../../../components/ui';
+import { byUse } from '../../../lib/limits';
+import type { LimitRow, OrgLimits } from '../../../lib/types';
+import { LimitsForm } from './limits-form';
+import { useAllLimits } from './use-limits';
 
-const KEY = ['superadmin-limits'];
+const MOST_USED = 2;
 
-// Each org, the limits it is near, and its most used limits. Limits opens the org's limits.
 export function LimitsPage() {
-  const [open, setOpen] = useState<OrgLimits | null>(null);
-  const all = useQuery({ queryKey: KEY, queryFn: () => api<AllLimits>('/api/superadmin/limits') });
-  const orgs = all.data?.orgs ?? [];
+  const [opened, setOpened] = useState<OrgLimits | null>(null);
+  const { data, error, isLoading } = useAllLimits();
+  const close = () => setOpened(null);
   return (
     <>
       <PageHeader />
       <Card>
-        {all.error ? (
-          <div className="p-4">
-            <ErrorNote error={all.error} />
-          </div>
-        ) : null}
-        {all.isLoading ? <SkeletonRows rows={3} /> : null}
-        {all.data && !orgs.length ? <EmptyState icon={Gauge} title="No organizations" /> : null}
-        {orgs.length ? (
+        {error ? <CardError error={error} /> : null}
+        <ListBody
+          loading={isLoading}
+          rows={3}
+          isEmpty={!data?.orgs.length}
+          empty={data ? <EmptyState icon={Gauge} title="No organizations" /> : null}
+        >
           <Table>
             <thead>
               <tr>
@@ -37,137 +36,56 @@ export function LimitsPage() {
               </tr>
             </thead>
             <tbody>
-              {orgs.map((o) => {
-                const top = byUse(o.limits.filter((row) => row.enabled && row.value !== null)).slice(0, 2);
-                return (
-                  <Tr key={o.org.id}>
-                    <Td className="w-full max-w-0">
-                      <div className="truncate font-medium">{o.org.name}</div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Mono className="truncate">{o.org.prefix}</Mono>
-                        {o.near.length ? <Badge tone="warn">Near {o.near.length} {o.near.length === 1 ? 'limit' : 'limits'}</Badge> : null}
-                        {o.overrides.length ? <Badge tone="active">{o.overrides.length} set for this org</Badge> : null}
-                      </div>
-                    </Td>
-                    <Td className="hidden md:table-cell">
-                      <div className="space-y-2">
-                        {top.map((row) => (
-                          <div key={row.key}>
-                            <div className="truncate text-xs">{row.label}</div>
-                            <UseBar row={row} />
-                          </div>
-                        ))}
-                      </div>
-                    </Td>
-                    <Td>
-                      <div className="flex justify-end">
-                        <Button onClick={() => setOpen(o)} aria-label={`Limits of ${o.org.name}`}>
-                          <SlidersHorizontal className="size-4" />
-                          <span className="hidden sm:inline">Limits</span>
-                        </Button>
-                      </div>
-                    </Td>
-                  </Tr>
-                );
-              })}
+              {data?.orgs.map((row) => (
+                <OrgLimitsRow key={row.org.id} row={row} onOpen={() => setOpened(row)} />
+              ))}
             </tbody>
           </Table>
-        ) : null}
-        <Dialog open={open !== null} onClose={() => setOpen(null)} title="Limits" description={open?.org.name} wide>
-          {open ? <LimitsForm key={open.org.id} org={open} onClose={() => setOpen(null)} /> : null}
+        </ListBody>
+        <Dialog open={opened !== null} onClose={close} title="Limits" description={opened?.org.name} wide>
+          {opened ? <LimitsForm orgLimits={opened} onClose={close} /> : null}
         </Dialog>
       </Card>
     </>
   );
 }
 
-type Mode = 'default' | 'number' | 'none';
-type Draft = Record<string, { mode: Mode; text: string }>;
-
-function initial(row: LimitRow): { mode: Mode; text: string } {
-  if (!row.override) return { mode: 'default', text: row.default === null ? '' : String(row.default) };
-  return row.value === null ? { mode: 'none', text: '' } : { mode: 'number', text: String(row.value) };
-}
-
-const isCount = (text: string) => /^\d{1,13}$/.test(text);
-
-// The changes to send: only the limits whose draft differs from the saved value.
-function changes(rows: LimitRow[], draft: Draft): Record<string, LimitChange> {
-  const out: Record<string, LimitChange> = {};
-  for (const row of rows) {
-    const was = initial(row);
-    const now = draft[row.key];
-    if (now.mode === was.mode && (now.mode !== 'number' || now.text === was.text)) continue;
-    out[row.key] = now.mode === 'default' ? 'default' : now.mode === 'none' ? null : Number(now.text);
-  }
-  return out;
-}
-
-function LimitsForm({ org, onClose }: { org: OrgLimits; onClose: () => void }) {
-  const client = useQueryClient();
-  const rows = [...org.limits].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.module.localeCompare(b.module) || a.label.localeCompare(b.label));
-  const [draft, setDraft] = useState<Draft>(() => Object.fromEntries(rows.map((row) => [row.key, initial(row)])));
-  const pending = changes(rows, draft);
-  const count = Object.keys(pending).length;
-  const valid = rows.every((row) => draft[row.key].mode !== 'number' || isCount(draft[row.key].text));
-  const save = useMutation({
-    mutationFn: () => send<OrgLimits>(`/api/superadmin/limits/${org.org.id}`, 'PUT', { limits: pending }),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: KEY });
-      onClose();
-    },
-  });
-  const set = (key: string, next: Partial<{ mode: Mode; text: string }>) => setDraft((d) => ({ ...d, [key]: { ...d[key], ...next } }));
+function OrgLimitsRow({ row, onOpen }: { row: OrgLimits; onOpen: () => void }) {
+  const { org, near, overrides } = row;
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
-      }}
-    >
-      <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
-        {rows.map((row) => {
-          const d = draft[row.key];
-          return (
-            <div key={row.key} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] sm:items-start">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-medium">{row.label}</span>
-                  {row.enabled ? null : <Badge>Feature off</Badge>}
-                </div>
-                <Mono className="truncate">{row.key}</Mono>
-                <UseBar row={row} className="mt-1.5" />
-              </div>
-              <div className="flex gap-2">
-                <Select value={d.mode} onChange={(e) => set(row.key, { mode: e.target.value as Mode })} aria-label={`How to set ${row.label}`}>
-                  <option value="default">Default ({limitText(row.default, '', row.window)})</option>
-                  <option value="number">Number</option>
-                  <option value="none">No limit</option>
-                </Select>
-                {d.mode === 'number' ? (
-                  <Input
-                    inputMode="numeric"
-                    value={d.text}
-                    onChange={(e) => set(row.key, { text: e.target.value.trim() })}
-                    aria-invalid={!isCount(d.text)}
-                    aria-label={`${row.label}, ${row.unit || 'value'}`}
-                    className="w-28"
-                  />
-                ) : null}
-              </div>
+    <Tr>
+      <Td className="w-full max-w-0">
+        <div className="truncate font-medium">{org.name}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Mono className="truncate">{org.prefix}</Mono>
+          {near.length ? <Badge tone="warn">Near {near.length} {near.length === 1 ? 'limit' : 'limits'}</Badge> : null}
+          {overrides.length ? <Badge tone="active">{overrides.length} set for this org</Badge> : null}
+        </div>
+      </Td>
+      <Td className="hidden md:table-cell">
+        <div className="space-y-2">
+          {mostUsed(row.limits).map((limit) => (
+            <div key={limit.key}>
+              <div className="truncate text-xs">{limit.label}</div>
+              <UseBar row={limit} />
             </div>
-          );
-        })}
-      </div>
-      <FormActions error={save.error ?? undefined}>
-        <Button variant="primary" disabled={!valid || !count || save.isPending}>
-          {count ? `Save ${count} ${count === 1 ? 'change' : 'changes'}` : 'Save'}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-      </FormActions>
-    </form>
+          ))}
+        </div>
+      </Td>
+      <Td>
+        <div className="flex justify-end">
+          <Button onClick={onOpen} aria-label={`Limits of ${org.name}`}>
+            <SlidersHorizontal className="size-4" />
+            <span className="hidden sm:inline">Limits</span>
+          </Button>
+        </div>
+      </Td>
+    </Tr>
   );
+}
+
+// A limit that is off, or that has no top value, has no share to show.
+function mostUsed(limits: LimitRow[]): LimitRow[] {
+  const counted = limits.filter((limit) => limit.enabled && limit.value !== null);
+  return byUse(counted).slice(0, MOST_USED);
 }

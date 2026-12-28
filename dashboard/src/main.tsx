@@ -1,3 +1,4 @@
+// Starts the dashboard: the theme, the error reports, the query cache, and then the app.
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './index.css';
@@ -11,16 +12,19 @@ import { TooltipProvider } from './components/tooltip';
 import { ApiError } from './lib/api';
 import { startErrorReports } from './lib/error-report';
 import { createQueryClient } from './lib/query-client';
-import { applyTheme, storedTheme } from './lib/theme';
+import { applyTheme, loadTheme } from './lib/theme';
 
-applyTheme(storedTheme());
+applyTheme(loadTheme());
 startErrorReports();
 
 const queryClient = createQueryClient();
 
+// The session is over: back to the sign-in page. The member store has its own sign-in.
 queryClient.getQueryCache().subscribe((event) => {
-  const error = event.query.state.error;
-  if (error instanceof ApiError && error.status === 401 && location.pathname !== '/login' && !location.pathname.startsWith('/store/')) location.assign('/login');
+  const { error } = event.query.state;
+  const isSignedOut = error instanceof ApiError && error.status === 401;
+  const hasOwnSignIn = location.pathname === '/login' || location.pathname.startsWith('/store/');
+  if (isSignedOut && !hasOwnSignIn) location.assign('/login');
 });
 
 createRoot(document.getElementById('root')!).render(

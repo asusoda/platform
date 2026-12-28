@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type MemberGodfather, MemberGodfatherPage } from './index';
+import { MemberGodfatherPage } from './index';
+import type { MemberGodfather } from './use-member-godfather';
 
 afterEach(() => {
   cleanup();

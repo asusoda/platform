@@ -65,7 +65,7 @@ describe('knowledge page', () => {
 
   it('finds a source by its key in a long list', async () => {
     const user = userEvent.setup();
-    const many = [...sources, ...Array.from({ length: 10 }, (_, i) => source({ id: `m${i}`, key: `docs/page-${i}`, title: null }))];
+    const many = [...sources, ...Array.from({ length: 10 }, (_, index) => source({ id: `m${index}`, key: `docs/page-${index}`, title: null }))];
     serve({ ...BASE, '/api/dashboard/soda/knowledge/sources': { sources: many, can_publish: true } });
     openApp('/soda/knowledge');
     await user.type(await screen.findByPlaceholderText('Find a source by key, title or URL'), 'dining');

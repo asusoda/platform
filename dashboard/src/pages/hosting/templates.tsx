@@ -1,90 +1,92 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+// Pick a template, fill in its inputs, create the app.
 import { ArrowLeft, LayoutTemplate } from 'lucide-react';
-import { useState } from 'react';
-import { Button, Card, EmptyState, ErrorNote, Field, FormActions, Input, SkeletonRows, Spinner } from '../../components/ui';
-import { api, send } from '../../lib/api';
-import type { AppFromTemplate, AppTemplate } from '../../lib/types';
+import { type FormEvent, useState } from 'react';
+import { BusyIcon, Button, Card, EmptyState, ErrorNote, Field, FormActions, Input, SkeletonRows } from '../../components/ui';
+import type { AppTemplate, AppTemplateInput } from '../../lib/types';
 import { firstConfigured, ProviderField, useProviders } from './providers';
-import { NAME_PATTERN, useInvalidate } from './shared';
+import { NAME_PATTERN } from './shared';
+import { useCreateFromTemplate, useTemplates } from './use-apps';
 
-export function useTemplates(prefix: string) {
-  return useQuery({
-    queryKey: ['app-templates', prefix],
-    queryFn: () => api<{ templates: AppTemplate[] }>(`/api/dashboard/${prefix}/apps/templates`).then((b) => b.templates),
-    enabled: Boolean(prefix),
-    staleTime: 300_000,
-  });
+// Gets the name of the new app and the tag that the template suggests.
+type OnCreated = (name: string, tag: string | null) => void;
+
+export function TemplatePicker({ prefix, onCreated }: { prefix: string; onCreated: OnCreated }) {
+  const templates = useTemplates(prefix);
+  const [pickedName, setPickedName] = useState<string | null>(null);
+  const picked = templates.data?.find((template) => template.name === pickedName);
+  if (picked) return <TemplateForm prefix={prefix} template={picked} onBack={() => setPickedName(null)} onCreated={onCreated} />;
+  if (templates.isLoading) return <SkeletonRows rows={2} />;
+  if (templates.error) return <ErrorNote error={templates.error} />;
+  if (!templates.data?.length) return <EmptyState icon={LayoutTemplate} title="No templates" />;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {templates.data.map((template) => (
+        <Card key={template.name} className="p-0">
+          <button
+            type="button"
+            className="block h-full w-full cursor-pointer rounded-[inherit] p-4 text-left transition-colors hover:bg-panel-2/60 focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => setPickedName(template.name)}
+          >
+            <span className="block font-medium">{template.title}</span>
+            <span className="mt-1 block text-sm text-muted">{template.summary}</span>
+          </button>
+        </Card>
+      ))}
+    </div>
+  );
 }
 
 function TemplateForm({
   prefix,
   template,
   onBack,
-  onDone,
+  onCreated,
 }: {
   prefix: string;
   template: AppTemplate;
   onBack: () => void;
-  onDone: (name: string, tag: string | null) => void;
+  onCreated: OnCreated;
 }) {
-  const invalidate = useInvalidate(prefix);
-  const providers = useProviders(prefix);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const provider = chosen ?? firstConfigured(providers.data);
+  const providers = useProviders(prefix).data;
+  const [chosenProvider, setChosenProvider] = useState<string | null>(null);
+  const provider = chosenProvider ?? firstConfigured(providers);
   const [name, setName] = useState(template.name);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
-  const nameOk = !name || NAME_PATTERN.test(name);
-  const ready = NAME_PATTERN.test(name) && template.inputs.every((i) => !i.required || values[i.key]?.trim());
-  const create = useMutation({
-    mutationFn: () => {
-      const plain: Record<string, string> = {};
-      const secret: Record<string, string> = {};
-      for (const i of template.inputs) {
-        const value = values[i.key]?.trim();
-        if (value) (i.kind === 'secret' ? secret : plain)[i.key] = value;
-      }
-      return send<AppFromTemplate>(`/api/dashboard/${prefix}/apps/templates/${template.name}`, 'POST', {
-        name,
-        provider,
-        values: plain,
-        secrets: secret,
-      });
-    },
-    onSuccess: (app) => {
-      invalidate(app.name);
-      onDone(app.name, app.suggested_tag);
-    },
-  });
+  // What the officer typed for each input, by the input's key
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const create = useCreateFromTemplate(prefix, template.name, (app) => onCreated(app.name, app.suggested_tag));
+
+  const isNameValid = NAME_PATTERN.test(name);
+  const isAnswered = (input: AppTemplateInput) => !input.required || Boolean(answers[input.key]?.trim());
+  const canCreate = isNameValid && template.inputs.every(isAnswered);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (canCreate) create.mutate({ name, provider, ...splitAnswers(template.inputs, answers) });
+  };
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (ready) create.mutate();
-      }}
-    >
+    <form className="space-y-5" onSubmit={submit}>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Name" hint={nameOk ? undefined : 'Lowercase letters, digits and dashes.'}>
-          <Input value={name} onChange={(e) => setName(e.target.value.trim())} aria-invalid={!nameOk} required autoFocus />
+        <Field label="Name" hint={!name || isNameValid ? undefined : 'Lowercase letters, digits and dashes.'}>
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value.trim())}
+            aria-invalid={Boolean(name) && !isNameValid}
+            required
+            autoFocus
+          />
         </Field>
-        <ProviderField prefix={prefix} providers={providers.data} value={provider} onChange={setChosen} hint="" />
-        {template.inputs.map((i) => (
-          <Field key={i.key} label={i.required ? i.label : `${i.label} (optional)`}>
-            <Input
-              type={i.kind === 'secret' ? 'password' : 'text'}
-              autoComplete="off"
-              value={values[i.key] ?? ''}
-              onChange={(e) => set(i.key, e.target.value)}
-              className={i.kind === 'secret' ? undefined : 'font-mono'}
-              required={i.required}
-            />
-          </Field>
+        <ProviderField prefix={prefix} providers={providers} value={provider} onChange={setChosenProvider} hint="" />
+        {template.inputs.map((input) => (
+          <AnswerField
+            key={input.key}
+            input={input}
+            value={answers[input.key] ?? ''}
+            onChange={(value) => setAnswers((current) => ({ ...current, [input.key]: value }))}
+          />
         ))}
       </div>
       <FormActions error={create.error}>
-        <Button variant="primary" disabled={!ready || create.isPending}>
-          {create.isPending ? <Spinner className="size-3.5" /> : null}
+        <Button variant="primary" disabled={!canCreate || create.isPending}>
+          <BusyIcon isBusy={create.isPending} />
           Create app
         </Button>
         <Button type="button" variant="ghost" onClick={onBack}>
@@ -95,29 +97,31 @@ function TemplateForm({
   );
 }
 
-// Pick a template, fill in its inputs, create the app. onDone gets the app name and the template's tag.
-export function TemplatePicker({ prefix, onDone }: { prefix: string; onDone: (name: string | null, tag?: string | null) => void }) {
-  const templates = useTemplates(prefix);
-  const [picked, setPicked] = useState<string | null>(null);
-  const template = templates.data?.find((t) => t.name === picked);
-  if (template) return <TemplateForm prefix={prefix} template={template} onBack={() => setPicked(null)} onDone={onDone} />;
-  if (templates.isLoading) return <SkeletonRows rows={2} />;
-  if (templates.error) return <ErrorNote error={templates.error} />;
-  if (!templates.data?.length) return <EmptyState icon={LayoutTemplate} title="No templates" />;
+function AnswerField({ input, value, onChange }: { input: AppTemplateInput; value: string; onChange: (value: string) => void }) {
+  const isSecret = input.kind === 'secret';
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {templates.data.map((t) => (
-        <Card key={t.name} className="p-0">
-          <button
-            type="button"
-            className="block h-full w-full cursor-pointer rounded-[inherit] p-4 text-left transition-colors hover:bg-panel-2/60 focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => setPicked(t.name)}
-          >
-            <span className="block font-medium">{t.title}</span>
-            <span className="mt-1 block text-sm text-muted">{t.summary}</span>
-          </button>
-        </Card>
-      ))}
-    </div>
+    <Field label={input.required ? input.label : `${input.label} (optional)`}>
+      <Input
+        type={isSecret ? 'password' : 'text'}
+        autoComplete="off"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={isSecret ? undefined : 'font-mono'}
+        required={input.required}
+      />
+    </Field>
   );
+}
+
+// Secret answers go to the org's vault, the others go into the manifest. Empty answers are left out.
+function splitAnswers(inputs: AppTemplateInput[], answers: Record<string, string>) {
+  const values: Record<string, string> = {};
+  const secrets: Record<string, string> = {};
+  for (const input of inputs) {
+    const answer = answers[input.key]?.trim();
+    if (!answer) continue;
+    if (input.kind === 'secret') secrets[input.key] = answer;
+    else values[input.key] = answer;
+  }
+  return { values, secrets };
 }

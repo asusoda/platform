@@ -6,7 +6,7 @@ export type Theme = 'system' | 'light' | 'dark';
 
 const KEY = 'platform.theme';
 
-export function storedTheme(): Theme {
+export function loadTheme(): Theme {
   try {
     const value = localStorage.getItem(KEY);
     return value === 'light' || value === 'dark' ? value : 'system';
@@ -21,7 +21,7 @@ export function applyTheme(theme: Theme): void {
 }
 
 export function useTheme(): [Theme, (theme: Theme) => void] {
-  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
   useEffect(() => {
     applyTheme(theme);
     try {

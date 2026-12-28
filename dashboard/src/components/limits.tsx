@@ -1,26 +1,29 @@
-import { Badge, cx, Mono, Table, Td, Th, Tr } from './ui';
+// How much of its limits an org uses.
 import { count } from '../lib/format';
 import { limitText, limitTone, per, share } from '../lib/limits';
 import type { LimitRow } from '../lib/types';
+import { Badge, cx, Mono, Table, Td, Th, Tr } from './ui';
 
-const barTone = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', muted: 'bg-line', active: 'bg-info' } as const;
+const BAR_TONE = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', muted: 'bg-line', active: 'bg-info' } as const;
 
 // A bar of what the org uses of one limit, with the numbers under it.
 export function UseBar({ row, className }: { row: LimitRow; className?: string }) {
-  const part = share(row);
-  const tone = limitTone(row);
   return (
     <div className={cx('min-w-0', className)}>
       <div className="h-1.5 overflow-hidden rounded-full bg-panel-2" aria-hidden>
-        <div className={cx('h-full rounded-full', barTone[tone])} style={{ width: `${Math.round((part ?? 0) * 100)}%` }} />
+        <div className={cx('h-full rounded-full', BAR_TONE[limitTone(row)])} style={{ width: `${Math.round((share(row) ?? 0) * 100)}%` }} />
       </div>
       <div className="mt-1 text-xs text-muted tabular-nums">
-        {row.value === null
-          ? `${[count(row.used), row.unit, per(row.window)].filter(Boolean).join(' ')}, no limit`
-          : `${count(row.used)} of ${limitText(row.value, row.unit, row.window)}`}
+        {usageText(row)}
       </div>
     </div>
   );
+}
+
+// Such as "12 of 100 calls a minute", or "12 calls a minute, no limit".
+function usageText(row: LimitRow): string {
+  if (row.value === null) return `${[count(row.used), row.unit, per(row.window)].filter(Boolean).join(' ')}, no limit`;
+  return `${count(row.used)} of ${limitText(row.value, row.unit, row.window)}`;
 }
 
 // Each limit of an org and what the org uses of it.

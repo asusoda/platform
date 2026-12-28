@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { NotificationsBell } from './notifications';
+import { NotificationsBell } from './notifications-bell';
 
 afterEach(() => {
   cleanup();

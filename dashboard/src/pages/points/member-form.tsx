@@ -1,13 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Button, Dialog, Field, FormActions, Input } from '../../components/ui';
-import { send } from '../../lib/api';
-import type { PointsMember } from '../../lib/types';
-import { memberChanges, memberKey, refreshPoints } from './shared';
-
-const EMPTY = { email: '', name: '', asu_id: '', academic_standing: '', major: '' };
-
 // Adds a member when member is null, else edits the member's details.
+import type { FormEvent } from 'react';
+import { Button, Dialog, Field, FormActions, Input } from '../../components/ui';
+import { useDraft } from '../../lib/draft';
+import type { PointsMember } from '../../lib/types';
+import { useSaveMember } from './queries';
+
 export function MemberDialog({
   prefix,
   member,
@@ -19,38 +16,6 @@ export function MemberDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const client = useQueryClient();
-  const [draft, setDraft] = useState(EMPTY);
-  useEffect(() => {
-    if (!open) return;
-    setDraft(
-      member
-        ? {
-            email: member.email ?? '',
-            name: member.name ?? '',
-            asu_id: member.asu_id ?? '',
-            academic_standing: member.academic_standing ?? '',
-            major: member.major ?? '',
-          }
-        : EMPTY,
-    );
-  }, [open, member]);
-  const save = useMutation({
-    mutationFn: () => {
-      const fields = { name: draft.name, asu_id: draft.asu_id, academic_standing: draft.academic_standing, major: draft.major };
-      return member
-        ? send(`/api/points/${prefix}/users/${encodeURIComponent(memberKey(member))}`, 'PUT', memberChanges(member, fields))
-        : send(`/api/points/${prefix}/users`, 'POST', {
-            email: draft.email,
-            ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v)),
-          });
-    },
-    onSuccess: () => {
-      refreshPoints(client, prefix);
-      onClose();
-    },
-  });
-  const set = (k: keyof typeof draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value });
   return (
     <Dialog
       open={open}
@@ -58,41 +23,75 @@ export function MemberDialog({
       title={member ? 'Edit member' : 'Add member'}
       description={member ? (member.email ?? undefined) : 'Add a member to the org by email. A known email adds that person.'}
     >
-      <form
-        className="space-y-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        {member ? null : (
-          <Field label="Email">
-            <Input type="email" value={draft.email} onChange={set('email')} placeholder="ada@example.edu" required autoFocus />
-          </Field>
-        )}
-        <Field label="Name">
-          <Input value={draft.name} onChange={set('name')} required={!member} autoFocus={Boolean(member)} />
-        </Field>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Student ID" hint="Optional.">
-            <Input value={draft.asu_id} onChange={set('asu_id')} />
-          </Field>
-          <Field label="Class standing" hint="Optional.">
-            <Input value={draft.academic_standing} onChange={set('academic_standing')} placeholder="Junior" />
-          </Field>
-        </div>
-        <Field label="Major" hint="Optional.">
-          <Input value={draft.major} onChange={set('major')} />
-        </Field>
-        <FormActions error={save.error}>
-          <Button variant="primary" disabled={save.isPending || (!member && (!draft.email || !draft.name))}>
-            {member ? 'Save' : 'Add member'}
-          </Button>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-        </FormActions>
-      </form>
+      <MemberForm prefix={prefix} member={member} onDone={onClose} />
     </Dialog>
   );
+}
+
+export type MemberDetails = { name: string; asu_id: string; academic_standing: string; major: string };
+type MemberDraft = MemberDetails & { email: string };
+
+function MemberForm({ prefix, member, onDone }: { prefix: string; member: PointsMember | null; onDone: () => void }) {
+  const { draft, set } = useDraft<MemberDraft>(() => toDraft(member));
+  const save = useSaveMember(prefix, member, onDone);
+  const canSave = member !== null || Boolean(draft.email && draft.name);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const { email, ...details } = draft;
+    save.mutate(member ? changedDetails(member, details) : { email, ...filledDetails(details) });
+  };
+  return (
+    <form className="space-y-5" onSubmit={submit}>
+      {member ? null : (
+        <Field label="Email">
+          <Input type="email" value={draft.email} onChange={set('email')} placeholder="ada@example.edu" required autoFocus />
+        </Field>
+      )}
+      <Field label="Name">
+        <Input value={draft.name} onChange={set('name')} required={!member} autoFocus={Boolean(member)} />
+      </Field>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Student ID" hint="Optional.">
+          <Input value={draft.asu_id} onChange={set('asu_id')} />
+        </Field>
+        <Field label="Class standing" hint="Optional.">
+          <Input value={draft.academic_standing} onChange={set('academic_standing')} placeholder="Junior" />
+        </Field>
+      </div>
+      <Field label="Major" hint="Optional.">
+        <Input value={draft.major} onChange={set('major')} />
+      </Field>
+      <FormActions error={save.error}>
+        <Button variant="primary" disabled={save.isPending || !canSave}>
+          {member ? 'Save' : 'Add member'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </FormActions>
+    </form>
+  );
+}
+
+const toDraft = (member: PointsMember | null): MemberDraft => ({
+  email: member?.email ?? '',
+  name: member?.name ?? '',
+  asu_id: member?.asu_id ?? '',
+  academic_standing: member?.academic_standing ?? '',
+  major: member?.major ?? '',
+});
+
+const DETAILS = ['name', 'asu_id', 'academic_standing', 'major'] as const;
+
+const filledDetails = (details: MemberDetails) => Object.fromEntries(Object.entries(details).filter(([, value]) => value));
+
+// only send what you changed. if two officers edit the same member, one the major and one the name, both survive.
+// The details that differ from the member. An empty field is null, so no member gets an empty student id.
+export function changedDetails(member: Partial<Record<keyof MemberDetails, string | null>>, details: MemberDetails) {
+  const changes: Partial<Record<keyof MemberDetails, string | null>> = {};
+  for (const key of DETAILS) {
+    const value = details[key].trim() || null;
+    if (value !== (member[key] || null)) changes[key] = value;
+  }
+  return changes;
 }

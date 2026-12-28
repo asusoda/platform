@@ -27,8 +27,8 @@ describe('readableForeground', () => {
   });
 
   it('meets 4.5:1 for every grey', () => {
-    for (let v = 0; v <= 255; v += 5) {
-      const hex = `#${v.toString(16).padStart(2, '0').repeat(3)}`;
+    for (let grey = 0; grey <= 255; grey += 5) {
+      const hex = `#${grey.toString(16).padStart(2, '0').repeat(3)}`;
       expect(contrast(hex, readableForeground(hex))).toBeGreaterThanOrEqual(4.5);
     }
   });

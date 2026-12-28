@@ -1,3 +1,4 @@
+// The logos of the orgs that build Platform.
 import { BUILT_BY, type BuiltBy, builtByLabel } from '../lib/links';
 import { Tooltip } from './tooltip';
 import { cx } from './ui';
@@ -17,7 +18,7 @@ export function OrgMarks({
 }) {
   return (
     <div role="group" aria-label={builtByLabel(orgs)} className={cx('flex items-center', className)}>
-      {orgs.map((org, i) => (
+      {orgs.map((org, index) => (
         <Tooltip key={org.name} label={org.name} side="top">
           <a
             href={org.url}
@@ -27,8 +28,8 @@ export function OrgMarks({
             style={{
               width: size,
               height: size,
-              marginLeft: i ? -Math.round(size / 3) : 0,
-              zIndex: orgs.length - i,
+              marginLeft: index ? -Math.round(size / 3) : 0,
+              zIndex: orgs.length - index,
               backgroundColor: org.background,
             }}
             className={cx(

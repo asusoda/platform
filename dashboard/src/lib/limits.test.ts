@@ -40,6 +40,6 @@ describe('limits', () => {
 
   it('puts the most used first', () => {
     const rows = [row({ key: 'a', label: 'A', used: 10 }), row({ key: 'b', label: 'B', value: null }), row({ key: 'c', label: 'C', used: 900 })];
-    expect(byUse(rows).map((r) => r.key)).toEqual(['c', 'a', 'b']);
+    expect(byUse(rows).map((row) => row.key)).toEqual(['c', 'a', 'b']);
   });
 });

@@ -1,3 +1,4 @@
+// The hosting providers of an org, and the field that chooses one.
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Select } from '../../components/ui';
@@ -18,13 +19,13 @@ export function useProviders(prefix: string) {
 
 // The first configured provider, else the default.
 export function firstConfigured(providers: HostingProvider[] | undefined): string {
-  return providers?.find((p) => p.configured)?.name ?? DEFAULT_PROVIDER;
+  return providers?.find((provider) => provider.configured)?.name ?? DEFAULT_PROVIDER;
 }
 
 // The display name of a provider. RunPod is known before the list loads.
 export function providerTitle(providers: HostingProvider[] | undefined, name: string | null | undefined): string {
   const key = name || DEFAULT_PROVIDER;
-  return providers?.find((p) => p.name === key)?.title ?? (key === 'runpod' ? 'RunPod' : key);
+  return providers?.find((provider) => provider.name === key)?.title ?? (key === DEFAULT_PROVIDER ? 'RunPod' : key);
 }
 
 // A select of the registered providers. A provider the org has not connected is disabled, with a link to Integrations.
@@ -42,15 +43,15 @@ export function ProviderField({
   hint: string;
 }) {
   const list = providers ?? [];
-  const missing = list.filter((p) => !p.configured);
+  const missing = list.filter((provider) => !provider.configured);
   return (
     <label className="block space-y-1.5">
       <span className="block text-sm font-medium">Provider</span>
-      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={!providers}>
+      <Select value={value} onChange={(event) => onChange(event.target.value)} disabled={!providers}>
         {list.length ? null : <option value={value}>{providerTitle(providers, value)}</option>}
-        {list.map((p) => (
-          <option key={p.name} value={p.name} disabled={!p.configured}>
-            {p.configured ? p.title : `${p.title} (not connected)`}
+        {list.map((provider) => (
+          <option key={provider.name} value={provider.name} disabled={!provider.configured}>
+            {provider.configured ? provider.title : `${provider.title} (not connected)`}
           </option>
         ))}
       </Select>
@@ -59,7 +60,7 @@ export function ProviderField({
         {missing.length ? (
           <>
             {' '}
-            Connect {missing.map((p) => p.title).join(', ')} on{' '}
+            Connect {missing.map((provider) => provider.title).join(', ')} on{' '}
             <Link to={`/${prefix}/explore?tab=integrations`} className="underline hover:text-fg">
               Integrations
             </Link>
