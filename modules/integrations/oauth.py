@@ -56,6 +56,17 @@ class Service:
     scopes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class OAuthClient:
+    """The client Platform signs in as, and where. params are the sign-in URL parameters only this service needs."""
+
+    client_id: str
+    client_secret: str | None
+    authorize_url: str
+    token_url: str
+    params: dict[str, str]
+
+
 SERVICES: dict[str, Service] = {}
 
 
@@ -100,7 +111,7 @@ def _get_service(key: str) -> Service:
     return service
 
 
-def ready(key: str) -> str | None:
+def blocked_reason(key: str) -> str | None:
     """Why the sign-in cannot start on this server, or None when it can."""
     service = _get_service(key)
     if not sign_in.base_url():
@@ -120,12 +131,12 @@ def status(db, org_id: int) -> dict[str, dict]:
             "connected": bool(saved.get("access_token")),
             "connected_by": saved.get("connected_by"),
             "connected_at": saved.get("connected_at"),
-            "blocked": ready(key),
+            "blocked": blocked_reason(key),
         }
     return result
 
 
-def _get_json(url: str) -> dict | None:
+def _fetch_json(url: str) -> dict | None:
     try:
         response = requests.get(url, timeout=TIMEOUT_SECONDS, headers={"Accept": "application/json"})
     except requests.RequestException:
@@ -142,11 +153,13 @@ def _get_json(url: str) -> dict | None:
 def _fetch_well_known(url: str, name: str) -> dict | None:
     """The metadata document name for url: first with the URL path appended, then at the root."""
     parsed = urlparse(url)
-    origin = f"{parsed.scheme}://{parsed.netloc}"
+    root = f"{parsed.scheme}://{parsed.netloc}/.well-known/{name}"
     path = parsed.path.rstrip("/")
-    return (_get_json(f"{origin}/.well-known/{name}{path}") if path else None) or _get_json(
-        f"{origin}/.well-known/{name}"
-    )
+    if path:
+        found = _fetch_json(root + path)
+        if found:
+            return found
+    return _fetch_json(root)
 
 
 # nothing about notion is hardcoded here. the mcp server itself says where to sign in, that server says which urls
@@ -157,18 +170,20 @@ def _discover(resource: str) -> dict:
     found = _fetch_well_known(resource, "oauth-protected-resource") or {}
     servers = found.get("authorization_servers")
     parsed = urlparse(resource)
-    issuer = servers[0] if isinstance(servers, list) and servers else f"{parsed.scheme}://{parsed.netloc}"
-    meta = _fetch_well_known(str(issuer), "oauth-authorization-server") or _fetch_well_known(
-        str(issuer), "openid-configuration"
-    )
-    if not meta or not meta.get("authorization_endpoint") or not meta.get("token_endpoint"):
+    issuer = f"{parsed.scheme}://{parsed.netloc}"
+    if isinstance(servers, list) and servers:
+        issuer = str(servers[0])
+    metadata = _fetch_well_known(issuer, "oauth-authorization-server")
+    if not metadata:
+        metadata = _fetch_well_known(issuer, "openid-configuration")
+    if not metadata or not metadata.get("authorization_endpoint") or not metadata.get("token_endpoint"):
         raise OAuthError("The service did not say where to sign in", 502)
-    return meta
+    return metadata
 
 
-def _register(meta: dict) -> dict:
+def _register(metadata: dict) -> dict:
     """A client registered with the authorization server for this API's callback."""
-    endpoint = meta.get("registration_endpoint")
+    endpoint = metadata.get("registration_endpoint")
     if not endpoint:
         raise OAuthError("The service does not let Platform register as a client", 502)
     body = {
@@ -198,9 +213,10 @@ def _code_challenge(verifier: str) -> str:
 def start(db, org_id: int, key: str, actor: str | None) -> str:
     """The URL where the officer signs in. Saves what the callback needs to finish."""
     service = _get_service(key)
-    blocked = ready(key)
-    if blocked:
-        raise OAuthError(blocked, 409)
+    reason = blocked_reason(key)
+    if reason:
+        raise OAuthError(reason, 409)
+    client = _google_client() if service.kind == "google" else _registered_client(service.resource)
     verifier = random.token_urlsafe(64)
     # state comes back to us untouched. so it tells us which org this belongs to, and the random part proves that WE
     # started it, and not someone who sent the officer a link.
@@ -211,35 +227,51 @@ def start(db, org_id: int, key: str, actor: str | None) -> str:
         "state": state,
         "code_challenge": _code_challenge(verifier),
         "code_challenge_method": "S256",
+        **client.params,
+        "client_id": client.client_id,
     }
-    if service.kind == "google":
-        app = sign_in.google_app()
-        if app is None:
-            raise OAuthError("The Google OAuth app is not set", 409)
-        client = {"client_id": app.client_id, "client_secret": app.client_secret}
-        authorize, token_url = GOOGLE_AUTHORIZE, GOOGLE_TOKEN
-        # without "offline" google gives us a token for an hour and nothing to renew it with.
-        params |= {"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"}
-    else:
-        meta = _discover(service.resource)
-        client = _register(meta)
-        authorize, token_url = str(meta["authorization_endpoint"]), str(meta["token_endpoint"])
-        params["resource"] = service.resource
-    params["client_id"] = str(client["client_id"])
     if service.scopes:
         params["scope"] = " ".join(service.scopes)
     pending = {
         "state": state,
         "verifier": verifier,
-        "token_url": token_url,
-        "client_id": str(client["client_id"]),
-        "client_secret": client.get("client_secret") or None,
-        "resource": service.resource if service.kind != "google" else None,
+        "token_url": client.token_url,
+        "client_id": client.client_id,
+        "client_secret": client.client_secret,
+        "resource": client.params.get("resource"),
         "actor": actor,
         "created": time.time(),
     }
     _save(db, org_id, _pending_name(key), pending, actor)
-    return f"{authorize}?{urlencode(params)}"
+    return f"{client.authorize_url}?{urlencode(params)}"
+
+
+def _google_client() -> OAuthClient:
+    """The server's own Google OAuth app."""
+    app = sign_in.google_app()
+    if app is None:
+        raise OAuthError("The Google OAuth app is not set", 409)
+    return OAuthClient(
+        client_id=str(app.client_id),
+        client_secret=app.client_secret or None,
+        authorize_url=GOOGLE_AUTHORIZE,
+        token_url=GOOGLE_TOKEN,
+        # without "offline" google gives us a token for an hour and nothing to renew it with.
+        params={"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"},
+    )
+
+
+def _registered_client(resource: str) -> OAuthClient:
+    """A new client at the authorization server of an MCP server."""
+    metadata = _discover(resource)
+    client = _register(metadata)
+    return OAuthClient(
+        client_id=str(client["client_id"]),
+        client_secret=client.get("client_secret") or None,
+        authorize_url=str(metadata["authorization_endpoint"]),
+        token_url=str(metadata["token_endpoint"]),
+        params={"resource": resource},
+    )
 
 
 def _request_token(saved: dict, form: dict) -> dict:
@@ -251,11 +283,11 @@ def _request_token(saved: dict, form: dict) -> dict:
     try:
         response = requests.post(saved["token_url"], data=form, timeout=TIMEOUT_SECONDS)
         body = response.json()
-    except (requests.RequestException, ValueError) as e:
-        raise OAuthError("The service could not be reached", 502) from e
+    except (requests.RequestException, ValueError) as error:
+        raise OAuthError("The service could not be reached", 502) from error
     if response.status_code >= 400 or not isinstance(body, dict) or not body.get("access_token"):
-        error = str(body.get("error", "")) if isinstance(body, dict) else ""
-        logger.warning("oauth token request refused status=%s error=%s", response.status_code, error[:64])
+        reason = str(body.get("error", "")) if isinstance(body, dict) else ""
+        logger.warning("oauth token request refused status=%s error=%s", response.status_code, reason[:64])
         raise OAuthError("The service refused the sign-in", 502)
     return body
 

@@ -189,18 +189,16 @@ def update_member(db, org_id, user_identifier, data: Mapping[str, Any]) -> dict[
             errors.append(f"{field_name}: the user is a member of another organization")
             continue
         if column == "profile_fields":
-            error = merge_profile_fields(membership, field_value)
-            if error:
-                errors.append(f"{field_name}: {error}")
-                continue
-            db.commit()
-            updated_fields.append(field_name)
-            continue
-        success, message = update_user_field(db, user, column, field_value, org_id)
-        if success:
-            updated_fields.append(field_name)
+            problem = merge_profile_fields(membership, field_value)
+            if not problem:
+                db.commit()
         else:
-            errors.append(f"{field_name}: {message}")
+            ok, message = update_user_field(db, user, column, field_value, org_id)
+            problem = None if ok else message
+        if problem:
+            errors.append(f"{field_name}: {problem}")
+        else:
+            updated_fields.append(field_name)
     return {"user": user, "membership": membership, "updated_fields": updated_fields, "errors": errors}
 
 
@@ -225,27 +223,22 @@ def _find_for_upsert(db, user_data, discord_id, user_identifier):
 def _recover_duplicate_email(db, org_id, email):
     """After a duplicate email error: the user with that email, made an active member of the org, or None."""
     try:
-        existing_user = db.query(User).filter_by(email=email).first()
-        if not existing_user:
+        user = db.query(User).filter_by(email=email).first()
+        if not user:
             return None
         logger.warning("Duplicate email found for %s, returning existing user.", email)
-
-        membership = (
-            db.query(UserOrganizationMembership).filter_by(user_id=existing_user.id, organization_id=org_id).first()
-        )
-        if membership:
-            if hasattr(membership, "is_active") and not membership.is_active:
-                membership.is_active = True
-                db.commit()
-        else:
-            db.add(UserOrganizationMembership(user_id=existing_user.id, organization_id=org_id))
+        membership = db.query(UserOrganizationMembership).filter_by(user_id=user.id, organization_id=org_id).first()
+        if membership is None:
+            db.add(UserOrganizationMembership(user_id=user.id, organization_id=org_id))
             db.commit()
-
-        logger.info("Successfully recovered existing user %s", existing_user.id)
-        return existing_user
-    except Exception as recovery_error:
+        elif not membership.is_active:
+            membership.is_active = True
+            db.commit()
+        logger.info("Successfully recovered existing user %s", user.id)
+        return user
+    except Exception as error:
         db.rollback()
-        logger.error("Failed to recover from IntegrityError: %s", recovery_error)
+        logger.error("Failed to recover from IntegrityError: %s", error)
         return None
 
 
@@ -267,93 +260,98 @@ def manage_user_in_organization(db, org_id, user_data, discord_id=None, user_ide
         user_data = member_input(user_data)
         profile_changes = user_data.pop("profile_fields", None)
         user = _find_for_upsert(db, user_data, discord_id, user_identifier)
+        if user is None:
+            return _create_member(db, org_id, user_data, discord_id, profile_changes)
+        # and it can get worse than a wrong name: an officer could add a member of another club with their own
+        # discord id, and from then on they ARE that person, with all the points.
+        if by_officer and not officer_may_edit(db, user.id, org_id):
+            # this person is also in another club. so we still add them to this one, but what the officer typed
+            # about them is dropped.
+            user_data, discord_id = {}, None
+        return _update_existing(db, org_id, user, user_data, discord_id, profile_changes)
 
-        if user:
-            updated_fields = []
-            # and it can get worse than a wrong name: an officer could add a member of another club with their own
-            # discord id, and from then on they ARE that person, with all the points.
-            if by_officer and not officer_may_edit(db, user.id, org_id):
-                # this person is also in another club. so we still add them to this one, but what the officer typed
-                # about them is dropped.
-                user_data, discord_id = {}, None
-            for field, value in user_data.items():
-                if value is not None and hasattr(user, field):
-                    current_value = getattr(user, field)
-                    if current_value != value:
-                        success, message = update_user_field(db, user, field, value, org_id)
-                        if success:
-                            updated_fields.append(field)
-                        else:
-                            return user, False, message
-
-            if discord_id and not user.discord_id:
-                success, message = update_user_field(db, user, "discord_id", discord_id, org_id)
-                if success:
-                    updated_fields.append("discord_id")
-
-            membership = active_membership(db, user.id, org_id)
-            if not membership:
-                membership = UserOrganizationMembership(user_id=user.id, organization_id=org_id)
-                db.add(membership)
-                db.commit()
-                updated_fields.append("organization_membership")
-                _announce_join(org_id, user)
-
-            if profile_changes is not None:
-                error = merge_profile_fields(membership, profile_changes)
-                if error:
-                    db.rollback()
-                    return user, False, error
-                db.commit()
-                updated_fields.append("profile_fields")
-
-            action = "updated" if updated_fields else "found"
-            message = f"User {action}" + (f" ({', '.join(updated_fields)})" if updated_fields else "")
-            return user, True, message
-
-        student_id = user_data.get("student_id")
-        new_user = User(
-            discord_id=discord_id,
-            username=user_data.get("username"),
-            name=user_data.get("name", "Unknown"),
-            email=user_data.get("email"),
-            student_id=student_id if student_id and student_id != "N/A" else None,
-            class_standing=user_data.get("class_standing", "N/A"),
-            major=user_data.get("major", "N/A"),
-            uuid=str(uuid.uuid4()),
-        )
-
-        db.add(new_user)
-        db.commit()
-        db.refresh(new_user)
-
-        membership = UserOrganizationMembership(user_id=new_user.id, organization_id=org_id)
-        if profile_changes is not None:
-            error = merge_profile_fields(membership, profile_changes)
-            if error:
-                db.rollback()
-                return new_user, False, error
-        db.add(membership)
-        db.commit()
-        _announce_join(org_id, new_user)
-
-        return new_user, True, "User created successfully"
-
-    except IntegrityError as e:
+    except IntegrityError as error:
         db.rollback()
-
         if user_data.get("email"):
             existing_user = _recover_duplicate_email(db, org_id, user_data.get("email"))
             if existing_user:
                 return existing_user, True, "User already existed (recovered from duplicate email error)"
+        logger.error("IntegrityError in manage_user_in_organization: %s", error)
+        return None, False, str(error)
 
-        logger.error("IntegrityError in manage_user_in_organization: %s", e)
-        return None, False, str(e)
-
-    except Exception as e:
+    except Exception as error:
         db.rollback()
-        logger.error("Unexpected error in manage_user_in_organization: %s", e)
-        return None, False, str(e)
+        logger.error("Unexpected error in manage_user_in_organization: %s", error)
+        return None, False, str(error)
+
+
+def _create_member(db, org_id, user_data: dict, discord_id, profile_changes) -> tuple[User, bool, str]:
+    """A new user with a membership in the org. Commits. Returns (user, ok, message)."""
+    student_id = user_data.get("student_id")
+    user = User(
+        discord_id=discord_id,
+        username=user_data.get("username"),
+        name=user_data.get("name", "Unknown"),
+        email=user_data.get("email"),
+        student_id=student_id if student_id and student_id != "N/A" else None,
+        class_standing=user_data.get("class_standing", "N/A"),
+        major=user_data.get("major", "N/A"),
+        uuid=str(uuid.uuid4()),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    membership = UserOrganizationMembership(user_id=user.id, organization_id=org_id)
+    if profile_changes is not None:
+        problem = merge_profile_fields(membership, profile_changes)
+        if problem:
+            db.rollback()
+            return user, False, problem
+    db.add(membership)
+    db.commit()
+    _announce_join(org_id, user)
+    return user, True, "User created successfully"
+
+
+def _update_existing(db, org_id, user: User, user_data: dict, discord_id, profile_changes) -> tuple[User, bool, str]:
+    """Save the changed fields of a known user and make them a member of the org. Commits each step.
+
+    Returns (user, ok, message). The message names what changed.
+    """
+    updated_fields = []
+    for field, value in user_data.items():
+        if value is None or not hasattr(user, field) or getattr(user, field) == value:
+            continue
+        ok, message = update_user_field(db, user, field, value, org_id)
+        if not ok:
+            return user, False, message
+        updated_fields.append(field)
+
+    if discord_id and not user.discord_id:
+        ok, _message = update_user_field(db, user, "discord_id", discord_id, org_id)
+        if ok:
+            updated_fields.append("discord_id")
+
+    membership = active_membership(db, user.id, org_id)
+    if not membership:
+        membership = UserOrganizationMembership(user_id=user.id, organization_id=org_id)
+        db.add(membership)
+        db.commit()
+        updated_fields.append("organization_membership")
+        _announce_join(org_id, user)
+
+    if profile_changes is not None:
+        problem = merge_profile_fields(membership, profile_changes)
+        if problem:
+            db.rollback()
+            return user, False, problem
+        db.commit()
+        updated_fields.append("profile_fields")
+
+    if not updated_fields:
+        return user, True, "User found"
+    return user, True, f"User updated ({', '.join(updated_fields)})"
 
 
 def get_or_create_user(db, discord_id, org_id, username=None):
@@ -368,17 +366,13 @@ def get_or_create_user(db, discord_id, org_id, username=None):
 
 def _name_from_clerk(clerk_user, email: str) -> str:
     """The first and last name on the Clerk user, or the part of the email before the @."""
-    raw_first = getattr(clerk_user, "first_name", None)
-    raw_last = getattr(clerk_user, "last_name", None)
-    first_name = str(raw_first).strip() if raw_first not in (None, "", "None") else ""
-    last_name = str(raw_last).strip() if raw_last not in (None, "", "None") else ""
-    name = f"{first_name} {last_name}".strip()
-    if not name:
-        name = email.split("@")[0]
-        logger.debug("No name from Clerk, using email username: %s", name)
-    else:
-        logger.debug("Extracted name from Clerk: %s", name)
-    return name
+    parts = []
+    for field in ("first_name", "last_name"):
+        value = getattr(clerk_user, field, None)
+        if value not in (None, "", "None"):
+            parts.append(str(value).strip())
+    name = " ".join(parts).strip()
+    return name or email.split("@")[0]
 
 
 def get_or_create_user_from_clerk(db, org_id, clerk_user, email):
@@ -403,13 +397,11 @@ def get_or_create_user_from_clerk(db, org_id, clerk_user, email):
 
     user, success, message = manage_user_in_organization(db, org_id, user_data, user_identifier=email)
 
-    if success:
-        logger.info(
-            f"Clerk auth: {message} - User {user.id if user else 'None'} (name: {user.name if user else 'None'}) for org {org_id}"
-        )
-        return user
-    logger.error("Failed to create/get user from Clerk: %s", message)
-    return None
+    if not success:
+        logger.error("Failed to create/get user from Clerk: %s", message)
+        return None
+    logger.info("Clerk auth: %s, user_id=%s org_id=%s", message, user.id if user else None, org_id)
+    return user
 
 
 # Members from the org's Discord server
@@ -461,11 +453,6 @@ def discord_roles(directory, guild_id) -> list[dict]:
     return [{"id": role["id"], "name": role["name"], "color": role["color"]} for role in roles]
 
 
-def _split_chunks(values: list, size: int = SYNC_CHUNK):
-    for start in range(0, len(values), size):
-        yield values[start : start + size]
-
-
 # a server can have thousands of people, and one query per person would take forever. so load everything first
 # (users, memberships, taken usernames) in chunks of 500, and then the loop only has to look things up in memory.
 def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = False) -> dict:
@@ -478,62 +465,30 @@ def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = F
     wanted = {
         str(entry["id"]): entry for entry in members if str(entry.get("id", "")).isdigit() and not entry.get("bot")
     }
-    ids = list(wanted)
     # round 1: who of them do we know already
-    users: dict[str, User] = {}
-    for chunk in _split_chunks(ids):
-        users |= {str(row.discord_id): row for row in db.query(User).filter(User.discord_id.in_(chunk)).all()}
+    users = _users_by_discord_id(db, list(wanted))
     # round 2: of those we know, who is in this org (or was once)
-    memberships: dict[int, UserOrganizationMembership] = {}
-    user_ids = [int(saved.id) for saved in users.values()]
-    for chunk in _split_chunks(user_ids):
-        rows = (
-            db.query(UserOrganizationMembership)
-            .filter(
-                UserOrganizationMembership.organization_id == org_id,
-                UserOrganizationMembership.user_id.in_(chunk),
-            )
-            .all()
-        )
-        memberships |= {int(row.user_id): row for row in rows}
-    usernames = [
-        str(wanted[missing_id].get("username"))
-        for missing_id in ids
-        if missing_id not in users and wanted[missing_id].get("username")
-    ]
+    memberships = _memberships_by_user(db, org_id, [int(user.id) for user in users.values()])
     # round 3: which usernames are gone already. usernames are unique for us, but someone could have picked theirs
     # here before we ever saw their discord.
-    taken: set[str] = set()
-    for chunk in _split_chunks(usernames):
-        taken |= {str(name) for (name,) in db.query(User.username).filter(User.username.in_(chunk)).all()}
+    new_members = [member for discord_id, member in wanted.items() if discord_id not in users]
+    taken = _taken_usernames(db, [str(member["username"]) for member in new_members if member.get("username")])
 
-    counts = {"matched": len(ids), "new_users": 0, "joined": 0, "already": 0}
-    for discord_id in ids:
-        member = wanted[discord_id]
+    counts = {"matched": len(wanted), "new_users": 0, "joined": 0, "already": 0}
+    for discord_id, member in wanted.items():
         user = users.get(discord_id)
-        if user is None:
-            counts["new_users"] += 1
-            counts["joined"] += 1
-            if dry_run:
-                continue
-            username = member.get("username")
-            if not username or username in taken:
-                username = None
-            else:
-                taken.add(username)
-            user = User(discord_id=discord_id, username=username, name=member.get("name"), uuid=str(uuid.uuid4()))
-            db.add(user)
-            db.flush()
-            db.add(UserOrganizationMembership(user_id=user.id, organization_id=org_id))
-            continue
-        membership = memberships.get(user.id)
+        membership = memberships.get(user.id) if user is not None else None
         # already in, nothing to do. so you can run this sync ten times and nobody is added twice.
         if membership is not None and membership.is_active:
             counts["already"] += 1
             continue
         counts["joined"] += 1
+        if user is None:
+            counts["new_users"] += 1
         if dry_run:
             continue
+        if user is None:
+            user = _add_discord_user(db, discord_id, member, taken)
         if membership is None:
             db.add(UserOrganizationMembership(user_id=user.id, organization_id=org_id))
         else:
@@ -542,3 +497,49 @@ def sync_discord_members(db, org_id: int, members: list[dict], dry_run: bool = F
         db.commit()
     logger.info("discord member sync org=%s dry_run=%s counts=%s", org_id, dry_run, counts)
     return counts
+
+
+def _users_by_discord_id(db, discord_ids: list[str]) -> dict[str, User]:
+    users: dict[str, User] = {}
+    for chunk in _split_chunks(discord_ids):
+        for user in db.query(User).filter(User.discord_id.in_(chunk)):
+            users[str(user.discord_id)] = user
+    return users
+
+
+def _memberships_by_user(db, org_id: int, user_ids: list[int]) -> dict[int, UserOrganizationMembership]:
+    """The membership of each user in the org, active or not, by user id."""
+    memberships: dict[int, UserOrganizationMembership] = {}
+    for chunk in _split_chunks(user_ids):
+        rows = db.query(UserOrganizationMembership).filter(
+            UserOrganizationMembership.organization_id == org_id,
+            UserOrganizationMembership.user_id.in_(chunk),
+        )
+        for membership in rows:
+            memberships[int(membership.user_id)] = membership
+    return memberships
+
+
+def _taken_usernames(db, usernames: list[str]) -> set[str]:
+    taken: set[str] = set()
+    for chunk in _split_chunks(usernames):
+        taken |= {str(name) for (name,) in db.query(User.username).filter(User.username.in_(chunk))}
+    return taken
+
+
+def _add_discord_user(db, discord_id: str, member: dict, taken: set[str]) -> User:
+    """A new user row for the Discord member, with an id. The username is added to taken, or left empty when it is in it."""
+    username = member.get("username")
+    if not username or username in taken:
+        username = None
+    else:
+        taken.add(username)
+    user = User(discord_id=discord_id, username=username, name=member.get("name"), uuid=str(uuid.uuid4()))
+    db.add(user)
+    db.flush()
+    return user
+
+
+def _split_chunks(values: list, size: int = SYNC_CHUNK):
+    for start in range(0, len(values), size):
+        yield values[start : start + size]
