@@ -7,7 +7,8 @@ Keeps the org record (Discord server, URL prefix, officer role, config) and the 
 | File | Holds |
 | --- | --- |
 | `api.py` | Officer routes under `/<org_id>` |
-| `service.py` | `OPTIONAL_MODULES`, `module_enabled`, `set_modules`, `new_org_switches`, `limits` (the org's limits and use, with whether each limit's module is on), `branding`, `set_branding`, `find_by_prefix`, `create_organization`, org secrets and machine tokens; the description and points settings; declares `org:read`, `settings:write`, `secrets:manage` and `tokens:manage` |
+| `service.py` | `OPTIONAL_MODULES`, `module_enabled`, `set_modules`, `new_org_switches`, `limits` (the org's limits and use, with whether each limit's module is on), `branding`, `set_branding`, `find_by_prefix`, `create_organization`; the description and points settings; declares `org:read` and `settings:write` |
+| `credentials.py` | Org secrets and machine tokens: lists, saves, deletes, new tokens and child tokens; declares `secrets:manage` and `tokens:manage` |
 | `config.py` | `OrganizationSettings`, the default config of a new org |
 | `models.py` | Orgs, and the unused org config and officer tables |
 | `tools.py` | The `org.*`, `secrets.*` and `tokens.*` tools |
@@ -37,8 +38,9 @@ Old switch names were renamed by migrations `c4d6e8f0a2b4`, `d7f9b1c3e5a7` (`com
 flowchart LR
   ui[dashboard settings] --> route["/api/organizations/<id>/..." org_id_route] --> svc[service.py]
   svc --> org[(organizations row and config)]
-  svc --> sec[(org secrets)]
-  svc --> tok[(machine_tokens)]
+  route --> cred[credentials.py]
+  cred --> sec[(org secrets)]
+  cred --> tok[(machine_tokens)]
   svc --> audit[audit log]
 ```
 

@@ -127,7 +127,7 @@ def org_id_route(blueprint: Blueprint, rule: str, methods: list[str]):
         @wraps(view)
         def wrapper(org_id, **path_args):
             def find_org(db):
-                return organizations.active_org(db, org_id)
+                return organizations.find_active(db, org_id)
 
             return _run_view(view, find_org, path_args)
 

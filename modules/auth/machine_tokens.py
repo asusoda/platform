@@ -3,7 +3,7 @@
 The token is shown once at creation. The database keeps a SHA-256 hash, so a leaked database
 does not leak usable tokens. No Flask here; routes and the MCP server both call these functions.
 
-A token that another token issued (modules/organizations/service.py issue_child_token) has the parent's actor
+A token that another token issued (modules/organizations/credentials.py issue_child_token) has the parent's actor
 (kind:name#id) in created_by. It works only while each parent, up to MAX_DEPTH levels, is not revoked and not
 expired, and revoke() also revokes it.
 """

@@ -1,4 +1,5 @@
-"""Officer routes for one org by id, under /api/organizations/<org_id>. The logic is in service.py."""
+"""Officer routes for one org by id, under /api/organizations/<org_id>. The logic is in service.py and
+credentials.py."""
 
 from flask import Blueprint, jsonify, request
 
@@ -11,7 +12,7 @@ from modules.auth.decorators import auth_required
 from modules.auth.routes import org_id_route
 from modules.bot.submodules.leetcode import service as leetcode
 from modules.calendar import service as calendar
-from modules.organizations import service
+from modules.organizations import credentials, service
 from modules.organizations.models import Organization
 
 organizations_blueprint = Blueprint("organizations", __name__)
@@ -105,20 +106,20 @@ def get_organization_audit(db, org):
 @org_id_route(organizations_blueprint, "/secrets", ["GET"])
 def list_organization_secrets(db, org):
     """Which secrets this org has saved. Values are never returned."""
-    return service.secret_names(db, org.id)
+    return credentials.list_secrets(db, org.id)
 
 
 @org_id_route(organizations_blueprint, "/secrets/<string:name>", ["PUT"])
 def set_organization_secret(db, org, name):
     """Body: {"value": "..."}."""
     data = json_body()
-    service.save_secret(db, org.id, name, data.get("value"), _caller_id())
+    credentials.save_secret(db, org.id, name, data.get("value"), _caller_id())
     return {"name": name, "set": True}
 
 
 @org_id_route(organizations_blueprint, "/secrets/<string:name>", ["DELETE"])
 def delete_organization_secret(db, org, name):
-    if not service.delete_secret(db, org.id, name):
+    if not credentials.delete_secret(db, org.id, name):
         raise ServiceError("Secret not set", 404)
     return {"name": name, "set": False}
 
@@ -126,17 +127,17 @@ def delete_organization_secret(db, org, name):
 @org_id_route(organizations_blueprint, "/tokens", ["GET"])
 def list_machine_tokens(db, org):
     """Active machine tokens for this org, and the scopes a token can hold."""
-    return service.token_list(db, org.id)
+    return credentials.list_tokens(db, org.id)
 
 
 @org_id_route(organizations_blueprint, "/tokens", ["POST"])
 def create_machine_token(db, org):
     """Body: {"name", "kind": app|agent|cli, "scopes": [...], "expires_days"?}. The value is in this response only."""
-    return service.issue_token(db, org.id, json_body(), _caller_id()), 201
+    return credentials.issue_token(db, org.id, json_body(), _caller_id()), 201
 
 
 @org_id_route(organizations_blueprint, "/tokens/<int:token_id>", ["DELETE"])
 def revoke_machine_token(db, org, token_id):
-    if not service.revoke_token(db, org.id, token_id):
+    if not credentials.revoke_token(db, org.id, token_id):
         raise ServiceError("Token not found", 404)
     return {"message": "Token revoked"}

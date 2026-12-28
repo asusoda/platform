@@ -277,6 +277,7 @@ source_modules = [
     "modules.mcp.runtime",
     "modules.mcp.server",
     "modules.organizations.config",
+    "modules.organizations.credentials",
     "modules.points.submodules.checkins.csv_import",
     "hosting.app_mcp",
     "hosting.shared",

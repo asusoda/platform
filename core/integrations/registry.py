@@ -83,11 +83,6 @@ def use(key: str, module: str) -> None:
         integration.used_by.append(module)
 
 
-def secret_names() -> set[str]:
-    """The org secrets that integrations own."""
-    return {field.name for integration in INTEGRATIONS.values() for field in integration.fields}
-
-
 def status(db, org_id: int) -> list[dict]:
     """Each integration with its fields, whether the org set them, and where the keys come from."""
     saved = {secret["name"]: secret for secret in secrets.list_secrets(db, org_id)}

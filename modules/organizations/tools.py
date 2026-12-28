@@ -3,7 +3,7 @@
 from core import secrets
 from core.tools import ToolError, object_schema, tool
 from modules.auth import machine_tokens, scopes
-from modules.organizations import service
+from modules.organizations import credentials, service
 
 SECRET_NAME = {"type": "string", "minLength": 1, "maxLength": 100}
 
@@ -100,7 +100,7 @@ def org_update_settings(db, org, caller, **changes):
     scope="secrets:manage",
 )
 def secrets_list(db, org, caller):
-    return service.secret_names(db, org.id)
+    return credentials.list_secrets(db, org.id)
 
 
 @tool(
@@ -114,7 +114,7 @@ def secrets_list(db, org, caller):
 )
 def secrets_set(db, org, caller, name: str, value: str):
     try:
-        service.save_secret(db, org.id, name, value, caller.actor)
+        credentials.save_secret(db, org.id, name, value, caller.actor)
     except secrets.SecretsError as error:
         raise ToolError(str(error), 503 if "SECRETS_KEY" in str(error) else 400) from error
     return {"name": name, "set": True}
@@ -129,7 +129,7 @@ def secrets_set(db, org, caller, name: str, value: str):
     ),
 )
 def secrets_delete(db, org, caller, names: list[str]):
-    return service.delete_secrets(db, org.id, names)
+    return credentials.delete_secrets(db, org.id, names)
 
 
 @tool(
@@ -159,7 +159,7 @@ def tokens_list(db, org, caller):
     ),
 )
 def tokens_create(db, org, caller, **data):
-    return service.issue_child_token(db, caller, data)
+    return credentials.issue_child_token(db, caller, data)
 
 
 @tool(
@@ -171,4 +171,4 @@ def tokens_create(db, org, caller, **data):
     ),
 )
 def tokens_revoke(db, org, caller, ids: list[int]):
-    return service.revoke_tokens(db, org.id, ids)
+    return credentials.revoke_tokens(db, org.id, ids)
