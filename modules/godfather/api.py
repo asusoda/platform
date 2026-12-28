@@ -12,6 +12,7 @@ from core import audit, sign_in
 from core.config import config
 from core.db import db_connect
 from core.errors import ServiceError
+from core.http.responses import json_body, raw_json_body
 from core.integrations.discord import DiscordUnavailable
 from core.log import get_logger
 from modules.auth import access
@@ -28,10 +29,6 @@ _NO_MEMBERS_INTENT = (
 )
 CLI = {"package": "godfather-cli", "install": "pip install godfather-cli"}
 _NO_STORE = {"Cache-Control": "no-store"}
-
-
-def _raw_body():
-    return request.get_json(silent=True)
 
 
 _officer_route = functools.partial(officer_route, godfather_blueprint)
@@ -100,7 +97,7 @@ def list_pods(db, org):
 @_officer_route("/pods", ["POST"])
 def create_pod(db, org):
     image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
-    return {"pod": service.create_pod(db, org.id, _raw_body(), _caller_id(), image)}, 201
+    return {"pod": service.create_pod(db, org.id, raw_json_body(), _caller_id(), image)}, 201
 
 
 @_officer_route("/gpu-types", ["GET"])
@@ -115,7 +112,7 @@ def get_settings(db, org):
 
 @_officer_route("/settings", ["PUT"])
 def put_settings(db, org):
-    return {"settings": settings.update_godfather_settings(db, org.id, _raw_body(), config.GODFATHER_POD_IMAGE)}
+    return {"settings": settings.update_godfather_settings(db, org.id, raw_json_body(), config.GODFATHER_POD_IMAGE)}
 
 
 @_officer_route("/pods/<string:pod_id>", ["GET"])
@@ -125,21 +122,18 @@ def get_pod(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>", ["PUT"])
 def update_pod(db, org, pod_id):
-    return {"pod": service.update_pod(db, org.id, pod_id, _raw_body())}
+    return {"pod": service.update_pod(db, org.id, pod_id, raw_json_body())}
 
 
 @_officer_route("/pods/<string:pod_id>/action", ["POST"])
 def pod_action(db, org, pod_id):
-    data = _raw_body()
     image = settings.pod_image(db, org.id, config.GODFATHER_POD_IMAGE)
-    action = data.get("action") if isinstance(data, dict) else None
-    return service.act(db, org.id, pod_id, action, default_image=image)
+    return service.act(db, org.id, pod_id, json_body().get("action"), default_image=image)
 
 
 @_officer_route("/pods/<string:pod_id>/admin", ["PUT"])
 def pod_admin(db, org, pod_id):
-    data = _raw_body()
-    enabled = data.get("enabled") if isinstance(data, dict) else None
+    enabled = json_body().get("enabled")
     caller = _caller_id()
     pod = service.set_pod_admin(db, org.id, pod_id, enabled, caller, bool(caller) and access.is_superadmin(str(caller)))
     return {"pod": _with_owner(pod)}
@@ -240,8 +234,7 @@ def _caller_name(org, discord_id: str) -> str:
 
 @_member_route("/pods/<string:pod_id>/connect", ["POST"])
 def connect(db, org, discord_id, pod_id):
-    data = _raw_body()
-    data = data if isinstance(data, dict) else {}
+    data = json_body()
     return {
         "ssh_info": connections.connect(
             db,
@@ -259,11 +252,6 @@ def connect(db, org, discord_id, pod_id):
 # File manager: officers browse and edit files on a running pod as root.
 
 
-def _json() -> dict:
-    data = request.get_json(silent=True)
-    return data if isinstance(data, dict) else {}
-
-
 def _pod_files(db, org, pod_id):
     return connections.pod_files(db, org.id, pod_id)
 
@@ -277,14 +265,14 @@ def list_files(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/files/read", ["POST"])
 def read_file(db, org, pod_id):
-    path = _json().get("path")
+    path = json_body().get("path")
     with _pod_files(db, org, pod_id) as pod:
         return {"path": files.clean_path(path), "content": pod.read_text(path)}
 
 
 @_officer_route("/pods/<string:pod_id>/files/write", ["POST"])
 def write_file(db, org, pod_id):
-    data = _json()
+    data = json_body()
     with _pod_files(db, org, pod_id) as pod:
         pod.write_text(data.get("path"), data.get("content"))
     return {"path": files.clean_path(data.get("path"))}
@@ -292,7 +280,7 @@ def write_file(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/files/download", ["POST"])
 def download_file(db, org, pod_id):
-    path = files.clean_path(_json().get("path"))
+    path = files.clean_path(json_body().get("path"))
     with _pod_files(db, org, pod_id) as pod:
         content = pod.download(path)
     return send_file(io.BytesIO(content), as_attachment=True, download_name=path.rsplit("/", 1)[-1] or "file"), 200
@@ -311,7 +299,7 @@ def upload_file(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/files/mkdir", ["POST"])
 def make_directory(db, org, pod_id):
-    path = _json().get("path")
+    path = json_body().get("path")
     with _pod_files(db, org, pod_id) as pod:
         pod.mkdir(path)
     return {"path": files.clean_path(path)}
@@ -319,7 +307,7 @@ def make_directory(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/files/rename", ["POST"])
 def rename_file(db, org, pod_id):
-    data = _json()
+    data = json_body()
     with _pod_files(db, org, pod_id) as pod:
         pod.rename(data.get("old_path"), data.get("new_path"))
     return {"path": files.clean_path(data.get("new_path"))}
@@ -327,7 +315,7 @@ def rename_file(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/files/delete", ["POST"])
 def delete_file(db, org, pod_id):
-    path = _json().get("path")
+    path = json_body().get("path")
     with _pod_files(db, org, pod_id) as pod:
         pod.delete(path)
     return {"deleted": files.clean_path(path)}
@@ -343,7 +331,7 @@ def list_sessions(db, org, pod_id):
 
 @_officer_route("/pods/<string:pod_id>/sessions", ["POST"])
 def add_session(db, org, pod_id):
-    return {"session": schedule.add_session(db, org.id, pod_id, _raw_body(), _caller_id())}, 201
+    return {"session": schedule.add_session(db, org.id, pod_id, raw_json_body(), _caller_id())}, 201
 
 
 @_officer_route("/pods/<string:pod_id>/sessions/<int:session_id>", ["DELETE"])
@@ -443,8 +431,7 @@ def cli_callback():
 @godfather_blueprint.route("/<string:org_prefix>/cli/token", methods=["POST"])
 def cli_token(org_prefix):
     """Trade a code from the loopback sign-in and its PKCE verifier for a CLI token."""
-    data = _raw_body()
-    data = data if isinstance(data, dict) else {}
+    data = json_body()
     with db_connect.SessionLocal() as db:
         org = organizations.find_by_prefix(db, org_prefix, active_only=True)
         if org is None:

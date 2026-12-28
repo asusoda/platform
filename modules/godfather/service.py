@@ -46,6 +46,7 @@ scopes.declare(
 
 ACTIONS = ("start", "stop", "restart", "terminate", "recreate")
 PROVISIONING = "PROVISIONING"
+OFFICER_ACTOR = "an officer or a tool"  # who did it, in the alert
 CREATE_RUNS = "A pod for this request is still being created. Wait for it, then list the pods"
 
 PODS_LIMIT = "godfather.pods"
@@ -119,11 +120,12 @@ def _parse_request_id(value: object) -> str | None:
     """The create request's request_id as a lower-case UUID, or None when it sent none. Raises GodfatherError."""
     if value is None:
         return None
+    if not isinstance(value, str):
+        return None
     try:
-        return str(uuid.UUID(str(value))) if isinstance(value, str) else None
-    except ValueError:
-        pass
-    raise GodfatherError("request_id must be a UUID")
+        return str(uuid.UUID(value))
+    except ValueError as error:
+        raise GodfatherError("request_id must be a UUID") from error
 
 
 def create_pod(
@@ -158,16 +160,7 @@ def create_pod(
     row = _build_row(org_id, provider, settings, info)
     row.created_by = creator
     if request_id is not None:
-        # the database does the hard part here: the id is unique, so if two requests come at the same time, only one
-        # insert works and the other one gets the 409.
-        # Saved with no sharing, so members never see the row before the pod exists
-        row.pod_id, row.request_id = f"{base.PENDING_PREFIX}{request_id}", request_id
-        db.add(row)
-        try:
-            db.commit()
-        except IntegrityError as error:
-            db.rollback()
-            raise GodfatherError(CREATE_RUNS, 409) from error
+        _reserve(db, row, request_id)
     try:
         created = _launch(db, org_id, provider, client, body)
     except Exception:
@@ -182,6 +175,20 @@ def create_pod(
     db.commit()
     logger.info("Godfather pod created org=%s pod=%s by=%s", org_id, row.pod_id, creator)
     return _pod_to_dict(row, created)
+
+
+# the database does the hard part here: the id is unique, so if two requests come at the same time, only one insert
+# works and the other one gets the 409.
+def _reserve(db, row: ComputePod, request_id: str) -> None:
+    """Save the row before the provider call. It has no sharing yet, so no member sees it before the pod exists."""
+    row.pod_id = f"{base.PENDING_PREFIX}{request_id}"
+    row.request_id = request_id
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise GodfatherError(CREATE_RUNS, 409) from error
 
 
 def _prepare_create(db, org_id: int, data: dict, default_image: str) -> tuple[dict, dict, ImageInfo | None]:
@@ -275,7 +282,7 @@ def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.H
         if error.status != 404:
             logger.warning("Godfather recreate left the old pod org=%s pod=%s: %s", org_id, pod_id, error.message)
     logger.info("Godfather pod recreated org=%s old=%s new=%s", org_id, pod_id, row.pod_id)
-    base.announce(org_id, row.name, str(row.pod_id), "recreate", "an officer or a tool")
+    base.announce(org_id, row.name, str(row.pod_id), "recreate", OFFICER_ACTOR)
     return {"id": row.pod_id, "replaced": pod_id, "env_not_copied": list(saved.get("env_names") or [])}
 
 
@@ -347,20 +354,23 @@ def act(
         base.call(client.stop_pod, pod_id)
         base.call(client.start_pod, pod_id)
     else:
-        try:
-            client.delete_pod(pod_id)
-        except hosting.HostingError as error:
-            # we wanted it gone, and its gone. so thats a success.
-            # A pod already deleted on the provider is forgotten here too
-            if error.status != 404:
-                raise base.hosting_error(error) from error
-            logger.info("Godfather pod already gone on %s org=%s pod=%s", row.provider, org_id, pod_id)
-        from modules.godfather.schedule import delete_pod_sessions
-
-        delete_pod_sessions(db, org_id, pod_id)
-        db.query(ComputeConnection).filter_by(organization_id=org_id, pod_id=pod_id).delete()
-        db.delete(row)
-        db.commit()
+        _terminate(db, row, client)
     logger.info("Godfather pod %s org=%s pod=%s", action, org_id, pod_id)
-    base.announce(org_id, name, pod_id, str(action), "an officer or a tool")
+    base.announce(org_id, name, pod_id, str(action), OFFICER_ACTOR)
     return {"id": pod_id, "action": action}
+
+
+def _terminate(db, row: ComputePod, client: hosting.HostingClient) -> None:
+    """Delete the pod on its provider, with its sessions, connections and row here. Commits."""
+    org_id, pod_id = row.organization_id, row.pod_id
+    try:
+        client.delete_pod(pod_id)
+    except hosting.HostingError as error:
+        # we wanted it gone, and its gone. so thats a success, and we forget it here too.
+        if error.status != 404:
+            raise base.hosting_error(error) from error
+        logger.info("Godfather pod already gone on %s org=%s pod=%s", row.provider, org_id, pod_id)
+    db.query(ComputeSession).filter_by(organization_id=org_id, pod_id=pod_id).delete()
+    db.query(ComputeConnection).filter_by(organization_id=org_id, pod_id=pod_id).delete()
+    db.delete(row)
+    db.commit()

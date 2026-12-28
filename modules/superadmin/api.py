@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request
 from core import audit, error_log
 from core.db import db_connect
 from core.errors import ServiceError
+from core.http.responses import json_body, raw_json_body
 from core.log import get_logger
 from hosting import deploys, shared
 from hosting import service as apps
@@ -131,7 +132,7 @@ def put_publisher(org_id):
     """Mark or unmark an org as a knowledge publisher. Body: {"publisher": true}."""
     from modules.knowledge import service as knowledge
 
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     return _run(lambda db: {"publishers": knowledge.set_publisher(db, org_id, data.get("publisher"))})
 
 
@@ -149,7 +150,7 @@ def get_errors():
 @superadmin_required
 def change_errors(action):
     """Resolve or reopen errors of any org. Body: {"ids": [1, 2]}."""
-    ids = (request.get_json(silent=True) or {}).get("ids")
+    ids = json_body().get("ids")
     return _run(lambda db: service.change_errors(db, action, ids))
 
 
@@ -173,7 +174,7 @@ def get_server_services():
 @superadmin_required
 def put_server_service(name):
     """Set who owns a service. Body: {"owner": "org", "organization_id": 1}, or {"owner": null} for the labels."""
-    body = request.get_json(silent=True)
+    body = raw_json_body()
     actor = actor_name("superadmin")
     return _run(lambda db: service.set_service_owner(db, name, body, actor))
 
@@ -182,7 +183,7 @@ def put_server_service(name):
 @superadmin_required
 def server_service_action(name):
     """Start, stop or restart a service on the server, if the runner's policy lists it. Body: {"action": "restart"}."""
-    action = (request.get_json(silent=True) or {}).get("action")
+    action = json_body().get("action")
     actor = actor_name("superadmin")
     return _run(lambda db: service.service_action(db, name, action, actor))
 
@@ -215,7 +216,7 @@ def put_org_limits(org_id):
 
     A number sets the limit, null removes the limit, "default" goes back to the default.
     """
-    changes = (request.get_json(silent=True) or {}).get("limits")
+    changes = json_body().get("limits")
     actor = actor_name("superadmin")
     return _run(lambda db: service.set_org_limits(db, service.find_org(db, org_id), changes, actor))
 
@@ -247,7 +248,7 @@ def get_shared_app(name):
 @superadmin_required
 def put_shared_app(name):
     """Register a shared app or replace its manifest. Body: {"manifest": {...}}. It runs on This server."""
-    manifest = (request.get_json(silent=True) or {}).get("manifest")
+    manifest = json_body().get("manifest")
     return _run(lambda db: shared.put_shared(db, name, manifest))
 
 
@@ -262,7 +263,7 @@ def delete_shared_app(name):
 @superadmin_required
 def deploy_shared_app(name):
     """Deploy a tag of a shared app. Body: {"tag": "1.2.3", "dry_run": false}."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     actor = actor_name("superadmin")
     return _run(
         lambda db: (deploys.deploy(db, None, None, name, body.get("tag"), actor, bool(body.get("dry_run"))), 202)
@@ -273,7 +274,7 @@ def deploy_shared_app(name):
 @superadmin_required
 def rollback_shared_app(name):
     """Deploy the last healthy tag before the current one."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     actor = actor_name("superadmin")
     return _run(lambda db: (deploys.rollback(db, None, None, name, actor, bool(body.get("dry_run"))), 202))
 
@@ -289,7 +290,7 @@ def shared_app_pod(name):
 @superadmin_required
 def put_shared_app_secrets(name):
     """Save secrets of a shared app. Body: {"secrets": {"ADMIN_TOKEN": "...", "OLD_KEY": null}}."""
-    values = (request.get_json(silent=True) or {}).get("secrets")
+    values = json_body().get("secrets")
     actor = actor_name("superadmin")
     return _run(lambda db: shared.set_secrets(db, name, values, actor))
 
@@ -298,7 +299,7 @@ def put_shared_app_secrets(name):
 @superadmin_required
 def shared_app_action(name):
     """Start, stop or restart a shared app. Body: {"action": "restart"}."""
-    action = (request.get_json(silent=True) or {}).get("action")
+    action = json_body().get("action")
     return _run(lambda db: apps.app_action(db, None, name, action))
 
 

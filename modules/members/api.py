@@ -1,5 +1,6 @@
-from flask import Blueprint, request
+from flask import Blueprint
 
+from core.http.responses import json_body
 from modules.auth import access
 from modules.auth.routes import officer_route
 from modules.members import service as users
@@ -19,7 +20,7 @@ def discord_roles(db, org):
 @officer_route(users_blueprint, "/discord/sync", ["POST"])
 def discord_sync(db, org):
     """Add the server's members to the org's members. Body: roles (ids; any of them, empty for all), dry_run."""
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     directory = access.discord_directory()
     return users.sync_from_discord(
         db, org.id, org.guild_id, directory, data.get("roles") or [], data.get("dry_run") is True

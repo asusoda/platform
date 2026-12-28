@@ -10,6 +10,7 @@ from flask import Blueprint, jsonify, request
 
 from core.db import db_connect
 from core.http.request_log import bearer_token
+from core.http.responses import raw_json_body
 from core.tools import ToolError
 from modules.auth import machine_tokens
 from modules.mcp import oauth, oauth_discovery, runtime
@@ -40,7 +41,7 @@ def call_tool(name):
         caller = _caller(db)
         if caller is None:
             return jsonify({"error": "A valid machine token is required"}), 401
-        arguments = request.get_json(silent=True)
+        arguments = raw_json_body()
         if arguments is not None and not isinstance(arguments, dict):
             return jsonify({"error": "Body must be a JSON object of arguments"}), 400
         try:

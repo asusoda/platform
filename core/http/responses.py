@@ -18,6 +18,11 @@ def json_body() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def raw_json_body():
+    """The request's JSON of any type, or None. For a service that checks the type and has its own message for it."""
+    return request.get_json(silent=True)
+
+
 def error_response(message: str, status: int, key: str = "error"):
     """A JSON error response: ({key: message}, status)."""
     return jsonify({key: message}), status

@@ -14,3 +14,8 @@ def utcnow() -> datetime.datetime:
 def iso(value: Any) -> str | None:
     """The ISO 8601 text of a datetime or date column value, or None."""
     return value.isoformat() if value else None
+
+
+def iso_utc(value: datetime.datetime) -> str:
+    """The ISO 8601 text of a datetime column value with its +00:00, for a client that shows it in local time."""
+    return value.replace(tzinfo=datetime.UTC).isoformat()

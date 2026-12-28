@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request
 from core import audit
 from core.db import db_connect
 from core.errors import ServiceError
-from core.http.responses import json_body
+from core.http.responses import json_body, raw_json_body
 from modules.auth.access import current_principal, is_superadmin, visible_org_filter
 from modules.auth.decorators import auth_required
 from modules.auth.routes import org_id_route
@@ -43,7 +43,7 @@ def get_organization(db, org):
 def update_organization_settings(db, org):
     """Body: officer_role_id and prefix (superadmin only), config, description."""
     caller = _caller_id()
-    service.update_org(db, org, request.get_json(silent=True), superadmin=bool(caller) and is_superadmin(caller))
+    service.update_org(db, org, raw_json_body(), superadmin=bool(caller) and is_superadmin(caller))
     return {"message": "Settings updated successfully"}
 
 
@@ -67,7 +67,7 @@ def get_organization_modules(db, org):
 @org_id_route(organizations_blueprint, "/modules", ["PUT"])
 def update_organization_modules(db, org):
     """Turn optional modules on or off. Body: {"modules": {"points.store": false}}."""
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     return {"modules": service.set_modules(db, org, data.get("modules"))}
 
 
@@ -86,7 +86,7 @@ def get_organization_leetcode(db, org):
 @org_id_route(organizations_blueprint, "/leetcode", ["PUT"])
 def update_organization_leetcode(db, org):
     """Body: {"channel_id": "...", "role_ping": "...", "daily_time": "09:00"}."""
-    saved = leetcode.save_settings(db, org, request.get_json(silent=True))
+    saved = leetcode.save_settings(db, org, raw_json_body())
     return {"settings": saved, "enabled": service.module_enabled(org, "bot.leetcode")}
 
 
@@ -111,7 +111,7 @@ def list_organization_secrets(db, org):
 @org_id_route(organizations_blueprint, "/secrets/<string:name>", ["PUT"])
 def set_organization_secret(db, org, name):
     """Body: {"value": "..."}."""
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     service.save_secret(db, org.id, name, data.get("value"), _caller_id())
     return {"name": name, "set": True}
 
@@ -132,7 +132,7 @@ def list_machine_tokens(db, org):
 @org_id_route(organizations_blueprint, "/tokens", ["POST"])
 def create_machine_token(db, org):
     """Body: {"name", "kind": app|agent|cli, "scopes": [...], "expires_days"?}. The value is in this response only."""
-    return service.issue_token(db, org.id, request.get_json(silent=True) or {}, _caller_id()), 201
+    return service.issue_token(db, org.id, json_body(), _caller_id()), 201
 
 
 @org_id_route(organizations_blueprint, "/tokens/<int:token_id>", ["DELETE"])

@@ -18,6 +18,7 @@ DEFAULT_CPU_FLAVOR = "cpu3c"
 CLOUD_TYPES = ("COMMUNITY", "SECURE")
 # RunPod v2 gives a GPU pod a persistent volume of at least this size. A CPU pod has none.
 MIN_VOLUME_GB = 10
+MAX_VOLUME_GB = 2000
 MAX_ALLOWED_USERS = 500
 # Member setup: a repo to clone and a script to run in each member's folder. godfather-base 2.4.0 reads it.
 MEMBER_SETUP_VERSION = "2.4.0"
@@ -88,16 +89,8 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
     cloud = _parse_text(data, "cloud_type", "COMMUNITY")
     if cloud not in CLOUD_TYPES:
         raise GodfatherError("cloud_type must be COMMUNITY or SECURE")
-    env = data.get("env", {})
-    if not isinstance(env, dict) or not all(
-        isinstance(name, str) and isinstance(value, str) for name, value in env.items()
-    ):
-        raise GodfatherError("env must map names to text")
-    if any(name.startswith(POD_ENV_PREFIX) for name in env):
-        raise GodfatherError(f"env names starting with {POD_ENV_PREFIX} are reserved")
-    volume = 0 if cpu else _parse_int(data, "volume_in_gb", 0, 0, 2000)
-    if 0 < volume < MIN_VOLUME_GB:
-        raise GodfatherError(f"volume_in_gb must be 0 or from {MIN_VOLUME_GB} to 2000")
+    env = _parse_env(data)
+    volume = 0 if cpu else _parse_volume(data)
     settings = {
         "name": _parse_text(data, "name", f"pod-{random.token_hex(4)}", 100),
         "image_name": _parse_text(data, "image_name", image),
@@ -125,17 +118,47 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
         },
     }
     if cpu:
-        settings["cpu_flavor"] = _parse_text(data, "cpu_flavor", DEFAULT_CPU_FLAVOR, 50)
-        vcpus = _parse_int(data, "vcpu_count", 2, 2, 64)
-        # the bit trick for "is it a power of two": 8 is 1000, 7 is 0111, and them together is 0. for 6 its 110 &
-        # 101 = 100, not 0.
-        if vcpus & (vcpus - 1):
-            raise GodfatherError("vcpu_count must be a power of two")
-        settings["vcpu_count"] = vcpus
-        body["cpu"] = {"id": settings["cpu_flavor"], "vcpuCount": vcpus}
+        _add_cpu(data, body, settings)
     else:
-        settings["gpu_type_id"] = _parse_text(data, "gpu_type_id", DEFAULT_GPU, 100)
-        body["gpu"] = {"id": settings["gpu_type_id"], "count": 1}
-        if settings["volume_in_gb"]:
-            body["mounts"] = {"persistent": {"size": settings["volume_in_gb"], "path": settings["volume_mount_path"]}}
+        _add_gpu(data, body, settings)
     return body, settings
+
+
+def _parse_env(data: dict) -> dict[str, str]:
+    env = data.get("env", {})
+    if not isinstance(env, dict) or not all(
+        isinstance(name, str) and isinstance(value, str) for name, value in env.items()
+    ):
+        raise GodfatherError("env must map names to text")
+    if any(name.startswith(POD_ENV_PREFIX) for name in env):
+        raise GodfatherError(f"env names starting with {POD_ENV_PREFIX} are reserved")
+    return env
+
+
+def _parse_volume(data: dict) -> int:
+    volume = _parse_int(data, "volume_in_gb", 0, 0, MAX_VOLUME_GB)
+    if 0 < volume < MIN_VOLUME_GB:
+        raise GodfatherError(f"volume_in_gb must be 0 or from {MIN_VOLUME_GB} to {MAX_VOLUME_GB}")
+    return volume
+
+
+def _add_cpu(data: dict, body: dict, settings: dict) -> None:
+    """Put the CPU type and the vCPU count in the create body and the settings."""
+    flavor = _parse_text(data, "cpu_flavor", DEFAULT_CPU_FLAVOR, 50)
+    vcpus = _parse_int(data, "vcpu_count", 2, 2, 64)
+    # the bit trick for "is it a power of two": 8 is 1000, 7 is 0111, and them together is 0. for 6 its 110 &
+    # 101 = 100, not 0.
+    if vcpus & (vcpus - 1):
+        raise GodfatherError("vcpu_count must be a power of two")
+    settings["cpu_flavor"] = flavor
+    settings["vcpu_count"] = vcpus
+    body["cpu"] = {"id": flavor, "vcpuCount": vcpus}
+
+
+def _add_gpu(data: dict, body: dict, settings: dict) -> None:
+    """Put the GPU type and the persistent volume in the create body and the settings."""
+    gpu = _parse_text(data, "gpu_type_id", DEFAULT_GPU, 100)
+    settings["gpu_type_id"] = gpu
+    body["gpu"] = {"id": gpu, "count": 1}
+    if settings["volume_in_gb"]:
+        body["mounts"] = {"persistent": {"size": settings["volume_in_gb"], "path": settings["volume_mount_path"]}}

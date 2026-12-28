@@ -8,7 +8,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from core import events, hosting
 from core.errors import ServiceError
 from core.log import get_logger
-from core.time import utcnow
+from core.time import iso_utc, utcnow
 from modules.godfather import base, ssh
 from modules.godfather.models import ComputeConnection, ComputePod
 
@@ -19,9 +19,14 @@ CONNECTION_KEEP_DAYS = 90
 MEMBER_CONNECTIONS = 10
 
 
+def _shared_pods(db, org_id: int, discord_id: str) -> list[ComputePod]:
+    """The rows of the org's pods this member may connect to."""
+    return [pod for pod in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(pod, discord_id)]
+
+
 def accessible_pods(db, org_id: int, discord_id: str, client: hosting.HostingClient | None = None) -> list[dict]:
     """Running pods this member may connect to."""
-    rows = [pod for pod in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(pod, discord_id)]
+    rows = _shared_pods(db, org_id, discord_id)
     if not rows:
         return []
     clients = base.Clients(db, org_id, client)
@@ -35,7 +40,7 @@ def accessible_pods(db, org_id: int, discord_id: str, client: hosting.HostingCli
 
 def member_pods(db, org_id: int, discord_id: str, client: hosting.HostingClient | None = None) -> list[dict]:
     """Every pod this member may connect to, in any state. A provider error gives the pod status UNKNOWN."""
-    rows = [pod for pod in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(pod, discord_id)]
+    rows = _shared_pods(db, org_id, discord_id)
     clients = base.Clients(db, org_id, client)
     pods = []
     for row in sorted(rows, key=lambda pod: pod.name):
@@ -70,7 +75,7 @@ def member_connections(db, org_id: int, discord_id: str) -> list[dict]:
             "pod_id": row.pod_id,
             "pod_name": names.get(row.pod_id),
             "is_admin": bool(row.is_admin),
-            "created_at": cast(datetime.datetime, row.created_at).replace(tzinfo=datetime.UTC).isoformat(),
+            "created_at": iso_utc(row.created_at),
         }
         for row in rows
     ]
@@ -108,21 +113,11 @@ def connect(
     if not ssh.is_valid_public_key(public_key):
         raise base.GodfatherError("A valid SSH public key is required")
     row = base.find_pod(db, org_id, pod_id)
-    if want_admin and not is_officer:
-        raise base.GodfatherError("Only officers can ask for root", 403)
-    if want_admin and not row.admin_enabled:
-        raise base.GodfatherError("The pod owner has not turned on pod admin", 403)
+    _require_access(row, discord_id, is_officer, want_admin)
     # being an officer isnt enough to be root, you have to ask for it. so nobody is root by accident.
     is_admin = want_admin
-    if not is_officer and not base.may_connect(row, discord_id):
-        raise base.GodfatherError("Pod not accessible", 403)
-    if not base.image_current(row):
-        raise base.GodfatherError(base.OLD_IMAGE, 409)
     client = client or base.get_client(db, org_id, row.provider)
-    live = base.call(client.get_pod, pod_id)
-    if base.pod_status(live, row.provider) != "RUNNING":
-        raise base.GodfatherError("Pod is not running", 409)
-    address = base.ssh_address(row, live)
+    address = base.ssh_address(row, base.ensure_running(row, client))
     # do it now and not when the officer saves it, because back then the pod might have been off.
     _send_member_setup(db, org_id, row, address)
     _, ca_private = base.keypair(db, org_id, base.USER_CA_KEY)
@@ -140,6 +135,18 @@ def connect(
         "is_admin": is_admin,
         "certificate": certificate,
     }
+
+
+def _require_access(row: ComputePod, discord_id: str, is_officer: bool, want_admin: bool) -> None:
+    """Raise GodfatherError when the caller may not have the certificate, or the pod image is too old for it."""
+    if want_admin and not is_officer:
+        raise base.GodfatherError("Only officers can ask for root", 403)
+    if want_admin and not row.admin_enabled:
+        raise base.GodfatherError("The pod owner has not turned on pod admin", 403)
+    if not is_officer and not base.may_connect(row, discord_id):
+        raise base.GodfatherError("Pod not accessible", 403)
+    if not base.image_current(row):
+        raise base.GodfatherError(base.OLD_IMAGE, 409)
 
 
 def _send_member_setup(db, org_id: int, row: ComputePod, address: tuple[str, int]) -> None:
@@ -171,10 +178,7 @@ def pod_files(db, org_id: int, pod_id: str, client: hosting.HostingClient | None
 
     row = base.find_pod(db, org_id, pod_id)
     client = client or base.get_client(db, org_id, row.provider)
-    live = base.call(client.get_pod, pod_id)
-    if base.pod_status(live, row.provider) != "RUNNING":
-        raise base.GodfatherError("Pod is not running", 409)
-    address = base.ssh_address(row, live)
+    address = base.ssh_address(row, base.ensure_running(row, client))
     _, backend_private = base.keypair(db, org_id, base.BACKEND_KEY)
     return (opener or PodFiles.open)(address[0], address[1], backend_private)
 

@@ -15,7 +15,7 @@ from typing import Any, cast
 
 from core import hosting
 from core.log import get_logger
-from core.time import utcnow
+from core.time import iso_utc, utcnow
 from modules.godfather import base
 from modules.godfather.models import ComputePod, ComputeSession
 
@@ -25,6 +25,7 @@ START_LEAD = datetime.timedelta(minutes=10)
 MAX_LENGTH = datetime.timedelta(hours=24)
 MAX_UPCOMING = 100
 MEMBER_UPCOMING = 20
+SCHEDULE_ACTOR = "the session schedule"
 
 
 def _parse_time(data: dict, key: str) -> datetime.datetime:
@@ -40,17 +41,13 @@ def _parse_time(data: dict, key: str) -> datetime.datetime:
     return parsed.astimezone(datetime.UTC).replace(tzinfo=None)
 
 
-def _iso(value: Any) -> str:
-    return cast(datetime.datetime, value).replace(tzinfo=datetime.UTC).isoformat()
-
-
 def session_dict(row: ComputeSession) -> dict:
     return {
         "id": row.id,
         "pod_id": row.pod_id,
         "title": row.title,
-        "start_at": _iso(row.start_at),
-        "stop_at": _iso(row.stop_at),
+        "start_at": iso_utc(row.start_at),
+        "stop_at": iso_utc(row.stop_at),
         "started": bool(row.started),
         "finished": bool(row.finished),
         "created_by": row.created_by,
@@ -84,9 +81,9 @@ def member_sessions(db, org_id: int, discord_id: str, now=None) -> list[dict]:
             "pod_id": row.pod_id,
             "pod_name": pods[row.pod_id].name,
             "title": row.title,
-            "start_at": _iso(row.start_at),
-            "stop_at": _iso(row.stop_at),
-            "pod_starts_at": _iso(cast(datetime.datetime, row.start_at) - START_LEAD),
+            "start_at": iso_utc(row.start_at),
+            "stop_at": iso_utc(row.stop_at),
+            "pod_starts_at": iso_utc(row.start_at - START_LEAD),
         }
         for row in rows
     ]
@@ -139,15 +136,10 @@ def delete_session(db, org_id: int, pod_id: str, session_id: int) -> None:
     # cant just delete it, the pod is running right now because of this row. so say "it ends now" and the next run
     # stops the pod like normal.
     if row.started and not row.finished:
-        # Ending it now lets the next run stop the pod
         row.stop_at = utcnow()
     else:
         db.delete(row)
     db.commit()
-
-
-def delete_pod_sessions(db, org_id: int, pod_id: str) -> None:
-    db.query(ComputeSession).filter_by(organization_id=org_id, pod_id=pod_id).delete()
 
 
 def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClient] | None = None) -> dict:
@@ -157,45 +149,20 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
     """
     now = now or utcnow()
     client_for = client_for or base.get_client
-    due = (
-        db.query(ComputeSession)
-        .filter(ComputeSession.finished.is_(False), ComputeSession.start_at <= now + START_LEAD)
-        .order_by(ComputeSession.organization_id, ComputeSession.pod_id)
-        .all()
-    )
-    pods: dict[tuple[int, str], list[ComputeSession]] = {}
-    for row in due:
-        pods.setdefault((row.organization_id, row.pod_id), []).append(row)
     clients: dict[tuple[int, str], hosting.HostingClient] = {}
     result = {"started": [], "stopped": [], "failed": []}
-    # look at all sessions of one pod together. two workshops can overlap, and the end of the first one shouldnt
-    # kill the second.
-    for (org_id, pod_id), rows in pods.items():
-        active = [session for session in rows if session.stop_at > now]
-        ended = [session for session in rows if session.stop_at <= now]
+    for (org_id, pod_id), sessions in _due_by_pod(db, now).items():
+        pod = db.query(ComputePod).filter_by(organization_id=org_id, pod_id=pod_id).first()
+        if pod is None:
+            for session in sessions:
+                session.finished = True
+            db.commit()
+            continue
         try:
-            pod = db.query(ComputePod).filter_by(organization_id=org_id, pod_id=pod_id).first()
-            if pod is None:
-                for r in rows:
-                    r.finished = True
-                continue
-            provider = pod.provider
-            if (org_id, provider) not in clients:
-                clients[(org_id, provider)] = client_for(db, org_id, provider)
-            client = clients[(org_id, provider)]
-            if active and not all(session.started for session in active):
-                if base.pod_status(base.call(client.get_pod, pod_id), provider) != "RUNNING":
-                    base.call(client.start_pod, pod_id)
-                    result["started"].append(pod_id)
-                    base.announce(org_id, pod.name, pod_id, "start", "the session schedule")
-                for r in active:
-                    r.started = True
-            if ended and not active and any(session.started for session in ended):
-                base.call(client.stop_pod, pod_id)
-                result["stopped"].append(pod_id)
-                base.announce(org_id, pod.name, pod_id, "stop", "the session schedule")
-            for r in ended:
-                r.finished = True
+            key = (org_id, pod.provider)
+            if key not in clients:
+                clients[key] = client_for(db, org_id, pod.provider)
+            _apply_sessions(pod, sessions, clients[key], now, result)
         # nothing gets marked as done here, so the next run just tries again.
         except base.GodfatherError as error:
             logger.warning("godfather schedule failed org=%s pod=%s: %s", org_id, pod_id, error.message)
@@ -204,3 +171,40 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
     if result["started"] or result["stopped"]:
         logger.info("godfather schedule started=%s stopped=%s", result["started"], result["stopped"])
     return result
+
+
+def _due_by_pod(db, now: datetime.datetime) -> dict[tuple[int, str], list[ComputeSession]]:
+    """The unfinished sessions that have begun or are about to, by org id and pod id."""
+    due = (
+        db.query(ComputeSession)
+        .filter(ComputeSession.finished.is_(False), ComputeSession.start_at <= now + START_LEAD)
+        .order_by(ComputeSession.organization_id, ComputeSession.pod_id)
+        .all()
+    )
+    by_pod: dict[tuple[int, str], list[ComputeSession]] = {}
+    for session in due:
+        by_pod.setdefault((session.organization_id, session.pod_id), []).append(session)
+    return by_pod
+
+
+# look at all sessions of one pod together. two workshops can overlap, and the end of the first one shouldnt kill
+# the second.
+def _apply_sessions(
+    pod: ComputePod, sessions: list[ComputeSession], client: hosting.HostingClient, now, result: dict[str, list]
+) -> None:
+    """Start or stop one pod for its due sessions, and add it to result. Raises GodfatherError."""
+    active = [session for session in sessions if session.stop_at > now]
+    ended = [session for session in sessions if session.stop_at <= now]
+    if active and not all(session.started for session in active):
+        if base.pod_status(base.call(client.get_pod, pod.pod_id), pod.provider) != "RUNNING":
+            base.call(client.start_pod, pod.pod_id)
+            result["started"].append(pod.pod_id)
+            base.announce(pod.organization_id, pod.name, pod.pod_id, "start", SCHEDULE_ACTOR)
+        for session in active:
+            session.started = True
+    if ended and not active and any(session.started for session in ended):
+        base.call(client.stop_pod, pod.pod_id)
+        result["stopped"].append(pod.pod_id)
+        base.announce(pod.organization_id, pod.name, pod.pod_id, "stop", SCHEDULE_ACTOR)
+    for session in ended:
+        session.finished = True

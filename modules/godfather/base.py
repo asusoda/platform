@@ -28,6 +28,13 @@ USER_CA_KEY = "user_ca"
 OLD_IMAGE = "This pod runs an old image. An officer must recreate it."
 # The pod id of a row whose create request still waits for the provider
 PENDING_PREFIX = "pending-"
+PAST_TENSE = {
+    "start": "started",
+    "stop": "stopped",
+    "restart": "restarted",
+    "terminate": "terminated",
+    "recreate": "recreated",
+}
 
 
 class GodfatherError(ServiceError):
@@ -37,15 +44,8 @@ class GodfatherError(ServiceError):
 def announce(org_id: int, name: str, pod_id: str, action: str, by: str) -> None:
     """Send the pod.started or pod.stopped event for an action on a pod."""
     started = action in ("start", "restart", "recreate")
-    verb = {
-        "start": "started",
-        "stop": "stopped",
-        "restart": "restarted",
-        "terminate": "terminated",
-        "recreate": "recreated",
-    }[action]
     message = events.Message(
-        title=f"Pod {name} {verb}",
+        title=f"Pod {name} {PAST_TENSE[action]}",
         fields=(("Pod", pod_id), ("By", by)),
         color=events.GREEN if started else events.AMBER,
     )
@@ -78,10 +78,10 @@ def get_client(db, org_id: int, provider: str = hosting.DEFAULT) -> hosting.Host
         raise GodfatherError(error.message, error.status) from error
 
 
-def hosting_error(e: hosting.HostingError) -> GodfatherError:
+def hosting_error(error: hosting.HostingError) -> GodfatherError:
     """A GodfatherError for a provider error: 400 when the provider refused the request, 424 when it failed."""
-    status = 400 if e.status is not None and 400 <= e.status < 500 else 424
-    return GodfatherError(e.message, status)
+    refused = error.status is not None and 400 <= error.status < 500
+    return GodfatherError(error.message, 400 if refused else 424)
 
 
 def call(func, *args):
@@ -159,6 +159,14 @@ def find_pod(db, org_id: int, pod_id: str) -> ComputePod:
     if pending(row):
         raise GodfatherError("The pod is still being created. Try again in a minute", 409)
     return row
+
+
+def ensure_running(row: ComputePod, client: hosting.HostingClient) -> dict | None:
+    """The live pod from its provider. Raises GodfatherError 409 when it is not running."""
+    live = call(client.get_pod, row.pod_id)
+    if pod_status(live, row.provider) != "RUNNING":
+        raise GodfatherError("Pod is not running", 409)
+    return live
 
 
 def may_connect(row: ComputePod, discord_id: str) -> bool:
