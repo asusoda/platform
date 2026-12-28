@@ -115,7 +115,7 @@ def targets(db) -> list[Target]:
             )
         )
     for org in db.query(Organization).filter_by(is_active=True).order_by(Organization.id):
-        settings = (org.config or {}).get("leetcode") or {}
+        settings = org.section(service.CONFIG_KEY)
         channel = _parse_id(settings.get("channel_id"), f"org {org.id} leetcode channel_id")
         if channel is None or not organizations.module_enabled(org, "bot.leetcode"):
             continue

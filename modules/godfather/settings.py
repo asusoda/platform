@@ -2,8 +2,6 @@
 
 from typing import cast
 
-from sqlalchemy.orm.attributes import flag_modified
-
 from modules.godfather.base import GodfatherError, checked_image
 from modules.organizations.models import Organization
 
@@ -19,7 +17,7 @@ def _get_org(db, org_id: int) -> Organization:
 
 def godfather_settings(db, org_id: int, deployment_image: str) -> dict:
     """The org's default pod image, or None, and the deployment default it falls back to."""
-    saved = (cast(dict, _get_org(db, org_id).config) or {}).get(CONFIG_KEY) or {}
+    saved = _get_org(db, org_id).section(CONFIG_KEY)
     return {"pod_image": saved.get("pod_image"), "deployment_pod_image": deployment_image}
 
 
@@ -42,10 +40,11 @@ def update_godfather_settings(db, org_id: int, data: object, deployment_image: s
     if value:
         checked_image(value)
     org = _get_org(db, org_id)
-    saved = dict(org.config or {})
-    current = {key: setting for key, setting in (saved.get(CONFIG_KEY) or {}).items() if key != "pod_image"}
-    saved[CONFIG_KEY] = current | ({"pod_image": value} if value else {})
-    org.config = saved
-    flag_modified(org, "config")
+    section = org.section(CONFIG_KEY)
+    if value:
+        section["pod_image"] = value
+    else:
+        section.pop("pod_image", None)
+    org.set_section(CONFIG_KEY, section)
     db.commit()
     return godfather_settings(db, org_id, deployment_image)

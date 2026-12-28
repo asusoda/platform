@@ -47,7 +47,11 @@ FIELD_NAME = 256
 FIELD_VALUE = 1024
 EMBED_FOOTER = 2048
 EMBED_TOTAL = 6000
+
+UNREADABLE_URL = "The URL cannot be read with SECRETS_KEY. Save the URL again."
+# When each message went to ERROR_WEBHOOK_URL in the last hour. _server_lock guards it
 _server_sent: list[float] = []
+_server_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -71,10 +75,10 @@ class Target:
 
 
 def _embed_size(embed: dict) -> int:
-    fields = sum(len(field["name"]) + len(field["value"]) for field in embed.get("fields", []))
-    return (
-        len(embed["title"]) + len(embed.get("description", "")) + fields + len(embed.get("footer", {}).get("text", ""))
-    )
+    size = len(embed["title"]) + len(embed.get("description", "")) + len(embed.get("footer", {}).get("text", ""))
+    for field in embed.get("fields", []):
+        size += len(field["name"]) + len(field["value"])
+    return size
 
 
 # discord refuses the whole message if one part is too long. a message thats cut is better than no message, so cut
@@ -243,9 +247,6 @@ def log_post(
     _log_result(org_id, None, source, ref, error)
 
 
-_server_lock = threading.Lock()
-
-
 # if the server is really broken, it makes thousands of errors. nobody reads thousands of messages. 30 an hour is
 # enough to know something is wrong.
 def _may_send_server() -> bool:
@@ -280,11 +281,12 @@ def send_event(org_id: int | None, event: str, message: events.Message, server: 
         return
     with session() as db:
         org = db.get(Organization, org_id)
-        spec = events.EVENTS.get(event)
-        if org is None or spec is None:
+        declared = events.EVENTS.get(event)
+        if org is None or declared is None:
             return
-        if spec.module is not None and not organizations.module_enabled(org, spec.module):
-            logger.info("event not sent, its module is off org=%s event=%s module=%s", org_id, event, spec.module)
+        module = declared.module
+        if module is not None and not organizations.module_enabled(org, module):
+            logger.info("event not sent, its module is off org=%s event=%s module=%s", org_id, event, module)
             return
         rows = db.query(Destination).filter_by(organization_id=org_id, enabled=True).order_by(Destination.id).all()
         rows = [row for row in rows if event in (row.events or [])]
@@ -296,14 +298,8 @@ def send_event(org_id: int | None, event: str, message: events.Message, server: 
         db.commit()
         for row in rows:
             target = target_of(row)
-            if target is None:
-                _record(
-                    db,
-                    Target(row.kind, "", row.id, org_id),
-                    "event",
-                    event,
-                    message.title,
-                    "The URL cannot be read with SECRETS_KEY. Save the URL again.",
-                )
-                continue
-            deliver(db, target, message, "event", event)
+            if target is not None:
+                deliver(db, target, message, "event", event)
+            else:
+                unreadable = Target(row.kind, "", row.id, org_id)
+                _record(db, unreadable, "event", event, message.title, UNREADABLE_URL)

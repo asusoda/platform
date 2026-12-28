@@ -8,7 +8,6 @@ import re
 import time
 
 import requests
-from sqlalchemy.orm.attributes import flag_modified
 
 from core import secrets
 from core.errors import ServiceError
@@ -44,10 +43,7 @@ def set_repos(db, org: Organization, value: object) -> list[str]:
             raise DashboardError(f"Not an owner/name repository: {repo}")
         if repo not in cleaned:
             cleaned.append(repo)
-    config = dict(org.config or {})
-    config["dashboard"] = {**(config.get("dashboard") or {}), "repos": cleaned}
-    org.config = config
-    flag_modified(org, "config")
+    org.set_section("dashboard", org.section("dashboard") | {"repos": cleaned})
     db.commit()
     return cleaned
 

@@ -57,8 +57,7 @@ register(
 
 def linked_repos(org) -> list[str]:
     """The org's linked repos as owner/name, from the config key dashboard.repos."""
-    config = org.config or {}
-    return list((config.get("dashboard") or {}).get("repos") or [])
+    return list(org.section("dashboard").get("repos") or [])
 
 
 def _get(token: str, path: str, params: dict | None = None) -> dict:

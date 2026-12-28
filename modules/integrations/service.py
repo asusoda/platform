@@ -58,7 +58,7 @@ def clear_cache() -> None:
 
 
 # if the server doesnt say that a tool only reads, we treat it as one that writes. wrong in the safe direction.
-def _read_only(tool: dict) -> bool:
+def _is_read_only(tool: dict) -> bool:
     annotations = tool.get("annotations")
     return isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
 
@@ -72,8 +72,8 @@ def _takes_target(server: RemoteServer, tool: dict) -> bool:
     return server.target(probe) is not None
 
 
-def _is_allowed_target(patterns: list[str], target: str) -> bool:
-    return any(fnmatch.fnmatchcase(target, pattern) for pattern in patterns)
+def _matches_any(value: str, patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatchcase(value, pattern) for pattern in patterns)
 
 
 def _build_spec(server: RemoteServer, tool: dict, write: bool) -> ToolSpec:
@@ -104,11 +104,11 @@ def tools_for(db, org_id: int, caller: MachineCaller) -> list[ToolSpec]:
         name_limits = caller.limit(server.key, "tools")
         target_limits = caller.limit(server.key, server.target_limit) if server.target_limit else None
         for tool in _fetch_tools(db, server, org_id):
-            write = not _read_only(tool)
+            write = not _is_read_only(tool)
             if (write and not can_write) or (not write and not can_read):
                 continue
             name = f"{server.key}.{tool['name']}"
-            if name_limits is not None and not any(fnmatch.fnmatchcase(name, parameter) for parameter in name_limits):
+            if name_limits is not None and not _matches_any(name, name_limits):
                 continue
             if target_limits is not None and not _takes_target(server, tool):
                 continue
@@ -119,7 +119,10 @@ def tools_for(db, org_id: int, caller: MachineCaller) -> list[ToolSpec]:
 def find(db, org_id: int, caller: MachineCaller, name: str) -> ToolSpec | None:
     if "." not in name or name.split(".", 1)[0] not in SERVERS:
         return None
-    return next((spec for spec in tools_for(db, org_id, caller) if spec.name == name), None)
+    for spec in tools_for(db, org_id, caller):
+        if spec.name == name:
+            return spec
+    return None
 
 
 def _result_text(result: dict) -> str:
@@ -146,7 +149,7 @@ def _mask_secrets(value: Any, hidden: list[str]) -> Any:
 def _call(server: RemoteServer, tool_name: str, write: bool, db, org, caller: MachineCaller, **arguments: Any) -> Any:
     target = server.target(arguments)
     target_limits = caller.limit(server.key, server.target_limit) if server.target_limit else None
-    if target_limits is not None and (target is None or not _is_allowed_target(target_limits, target)):
+    if target_limits is not None and (target is None or not _matches_any(target, target_limits)):
         raise ToolError(f"This token may not act on {target or 'that target'}", 403)
     if target_limits is not None and server.target_check is not None:
         reason = server.target_check(arguments, target_limits)

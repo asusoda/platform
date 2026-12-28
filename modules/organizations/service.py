@@ -5,8 +5,6 @@ import re
 from typing import cast
 from urllib.parse import urlparse
 
-from sqlalchemy.orm.attributes import flag_modified
-
 from core import secrets, submodules
 from core.errors import ServiceError
 from modules.auth import machine_tokens, scopes
@@ -116,7 +114,7 @@ def module_enabled(org: Organization, name: str) -> bool:
     when its own switch and the module it names are on.
     """
     # "points.store" -> module points, sub store. "points" -> module points, no sub.
-    settings = (org.config or {}).get("modules") or {}
+    settings = org.section("modules")
     module, _, sub = name.partition(".")
     if sub:
         if settings.get(name) is not True:
@@ -203,10 +201,7 @@ def set_modules(db, org: Organization, changes: object, actor: str | None = None
         sub = submodules.get(key)
         if sub is not None and sub.shared:
             submodules.set_subscription(db, org.id, sub, is_on, actor)
-    config = dict(org.config or {})
-    config["modules"] = {**(config.get("modules") or {}), **mapped}
-    org.config = config
-    flag_modified(org, "config")
+    org.set_section("modules", org.section("modules") | mapped)
     db.commit()
     # only after the commit. the hook can start real work, and that work should see the switch as on.
     for sub in turned_on:
@@ -266,7 +261,7 @@ def create_organization(
 
 def branding(org: Organization) -> dict:
     """The org's logo URL, accent color and website URL from config.branding, each None when unset."""
-    saved = (org.config or {}).get("branding") or {}
+    saved = org.section("branding")
     return {key: saved.get(key) or None for key in BRANDING_KEYS}
 
 
@@ -305,10 +300,7 @@ def set_branding(db, org: Organization, changes: object) -> dict:
             current[field] = _clean_url(field, cast(dict, changes)[field])
     if "accent_color" in changes:
         current["accent_color"] = _clean_accent(cast(dict, changes)["accent_color"])
-    config = dict(org.config or {})
-    config["branding"] = {key: value for key, value in current.items() if value}
-    org.config = config
-    flag_modified(org, "config")
+    org.set_section("branding", {key: value for key, value in current.items() if value})
     db.commit()
     return branding(org)
 

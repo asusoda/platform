@@ -4,7 +4,6 @@ import datetime
 import re
 
 from sqlalchemy import func
-from sqlalchemy.orm.attributes import flag_modified
 
 from core import events
 from core.errors import ServiceError
@@ -15,6 +14,7 @@ logger = get_logger("leetcode.service")
 
 SNOWFLAKE = re.compile(r"^[0-9]{5,25}$")
 HHMM = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+CONFIG_KEY = "leetcode"  # the org config section with the settings
 SETTING_KEYS = ("channel_id", "role_ping", "daily_time")
 
 
@@ -32,7 +32,7 @@ class SettingsError(ServiceError, ValueError):
 
 def settings(org) -> dict:
     """The org's daily post settings: channel_id, role_ping, daily_time. Missing values are None."""
-    saved = (org.config or {}).get("leetcode") or {}
+    saved = org.section(CONFIG_KEY)
     return {key: saved.get(key) for key in SETTING_KEYS}
 
 
@@ -50,11 +50,8 @@ def save_settings(db, org, changes: object) -> dict:
         pattern = HHMM if key == "daily_time" else SNOWFLAKE
         if not pattern.match(value):
             raise SettingsError(f"{key} is not valid" + (" (use HH:MM)" if key == "daily_time" else " (Discord id)"))
-    config = dict(org.config or {})
-    merged = {**(config.get("leetcode") or {}), **changes}
-    config["leetcode"] = {key: value for key, value in merged.items() if value is not None}
-    org.config = config
-    flag_modified(org, "config")
+    merged = org.section(CONFIG_KEY) | changes
+    org.set_section(CONFIG_KEY, {key: value for key, value in merged.items() if value is not None})
     db.commit()
     return settings(org)
 

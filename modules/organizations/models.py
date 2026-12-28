@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm.attributes import flag_modified
 
 from core.db import Base
 from core.time import iso
@@ -45,6 +46,23 @@ class Organization(Base):
     calendar_last_error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     # The Notion properties that the last sync found missing or of another type, such as ["Date (date)"]
     calendar_missing_properties: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+
+    def section(self, name: str) -> dict[str, Any]:
+        """A copy of one part of config, such as "branding". Empty when it is not set."""
+        saved = (self.config or {}).get(name)
+        return dict(saved) if isinstance(saved, dict) else {}
+
+    # sqlalchemy only notices "org.config = something". change a value inside the dict and it thinks nothing
+    # happened, and nothing gets saved. so always put in a new dict and say out loud that it changed.
+    def set_section(self, name: str, values: dict[str, Any] | None) -> None:
+        """Replace one part of config. None removes it. The caller commits."""
+        config = dict(self.config or {})
+        if values is None:
+            config.pop(name, None)
+        else:
+            config[name] = values
+        self.config = config
+        flag_modified(self, "config")
 
     def __repr__(self):
         return f"<Organization(name='{self.name}', guild_id='{self.guild_id}')>"

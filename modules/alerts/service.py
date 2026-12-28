@@ -32,6 +32,8 @@ MAX_NAME = 100
 MAX_DELIVERIES = 100  # rows in one page of the log
 SOURCES = ("event", "feed", "leetcode", "test")
 STATUSES = ("sent", "failed")
+# What the Alerts page shows of a feed
+FEED_KEYS = ("key", "kind", "enabled", "destination_id", "webhook_set", "last_run_at", "last_error")
 
 
 class WebhookError(ServiceError, ValueError):
@@ -56,25 +58,14 @@ def _to_dict(row: Destination) -> dict:
 def event_choices(org: Organization) -> list[dict]:
     """The events an officer can pick: each event whose module is on for the org."""
     return [
-        {"key": choice.key, "label": choice.label, "description": choice.description, "module": choice.module}
-        for choice in events.EVENTS.values()
-        if choice.module is None or organizations.module_enabled(org, choice.module)
+        {"key": event.key, "label": event.label, "description": event.description, "module": event.module}
+        for event in events.EVENTS.values()
+        if event.module is None or organizations.module_enabled(org, event.module)
     ]
 
 
 def _list_feeds(db, org: Organization) -> list[dict]:
-    return [
-        {
-            "key": feed["key"],
-            "kind": feed["kind"],
-            "enabled": feed["enabled"],
-            "destination_id": feed["destination_id"],
-            "webhook_set": feed["webhook_set"],
-            "last_run_at": feed["last_run_at"],
-            "last_error": feed["last_error"],
-        }
-        for feed in feeds.list_feeds(db, org.id)
-    ]
+    return [{key: feed[key] for key in FEED_KEYS} for feed in feeds.list_feeds(db, org.id)]
 
 
 def listing(db, org: Organization) -> dict:
@@ -199,9 +190,9 @@ def send_test(db, org: Organization, webhook_id: int) -> dict:
     row = _find(db, org, webhook_id)
     target = delivery.target_of(row)
     if target is None:
-        return {"ok": False, "message": "The URL cannot be read with SECRETS_KEY. Save the URL again."}
+        return {"ok": False, "message": delivery.UNREADABLE_URL}
     labels = {event.key: event.label for event in events.EVENTS.values()}
-    chosen = ", ".join(labels.get(event, event) for event in row.events or [])
+    chosen = ", ".join(labels.get(key, key) for key in row.events or [])
     message = events.Message(
         title=f"Test from {org.name}",
         text=f"This webhook works. It sends: {chosen}." if chosen else "This webhook works. It gets no events.",

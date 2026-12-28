@@ -18,7 +18,6 @@ import re
 from typing import Any
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm.attributes import flag_modified
 
 from core import limits
 from core.errors import ServiceError
@@ -47,6 +46,7 @@ UPLOADS_LIMIT = "knowledge.uploads_per_day"
 JOBS_LIMIT = "knowledge.jobs_per_day"
 # Org config key for rights only the superadmin sets
 ACCESS_KEY = "access"
+PUBLISHER_KEY = "knowledge_publisher"
 PAGE_CHARS = 200_000
 PAGE_PASSAGES = 500
 MIN_OVERLAP = 40
@@ -109,7 +109,7 @@ def can_publish(db, org_prefix: str) -> bool:
     if org_prefix in env_publishers():
         return True
     org = db.query(Organization).filter_by(prefix=org_prefix).first()
-    return org is not None and bool(((org.config or {}).get(ACCESS_KEY) or {}).get("knowledge_publisher"))
+    return org is not None and bool(org.section(ACCESS_KEY).get(PUBLISHER_KEY))
 
 
 def publishers(db) -> list[dict]:
@@ -118,7 +118,7 @@ def publishers(db) -> list[dict]:
     result = []
     for org in db.query(Organization).order_by(Organization.id).all():
         prefix = org.prefix
-        flagged = bool(((org.config or {}).get(ACCESS_KEY) or {}).get("knowledge_publisher"))
+        flagged = bool(org.section(ACCESS_KEY).get(PUBLISHER_KEY))
         if prefix in listed or flagged:
             result.append({"org_id": org.id, "prefix": prefix, "source": "env" if prefix in listed else "superadmin"})
     return result
@@ -131,11 +131,12 @@ def set_publisher(db, org_id: int, on: object) -> list[dict]:
     org = db.query(Organization).filter_by(id=org_id).first()
     if org is None:
         raise KnowledgeError("No such organization", 404)
-    config = dict(org.config or {})
-    access = {key: value for key, value in (config.get(ACCESS_KEY) or {}).items() if key != "knowledge_publisher"}
-    config[ACCESS_KEY] = access | ({"knowledge_publisher": True} if on else {})
-    org.config = config
-    flag_modified(org, "config")
+    section = org.section(ACCESS_KEY)
+    if on:
+        section[PUBLISHER_KEY] = True
+    else:
+        section.pop(PUBLISHER_KEY, None)
+    org.set_section(ACCESS_KEY, section)
     db.commit()
     return publishers(db)
 

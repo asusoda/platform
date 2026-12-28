@@ -8,8 +8,6 @@ an officer adds it. batch, guide and the modules gateway are always allowed; eac
 
 from typing import Any, cast
 
-from sqlalchemy.orm.attributes import flag_modified
-
 from core.errors import ServiceError
 from core.tools import TOOLS, group
 from modules.integrations.servers import SERVERS
@@ -27,10 +25,8 @@ class ToolGroupError(ServiceError):
 # None is "never touched, so everything". an empty list is "nothing". dont mix them up.
 def allowed(org: Organization) -> set[str] | None:
     """The groups the org allows, or None when it allows every group."""
-    config = org.config if isinstance(org.config, dict) else {}
-    section = config.get(CONFIG_KEY)
-    found = section.get(GROUPS_KEY) if isinstance(section, dict) else None
-    return {str(group) for group in found} if isinstance(found, list) else None
+    saved = org.section(CONFIG_KEY).get(GROUPS_KEY)
+    return {str(group) for group in saved} if isinstance(saved, list) else None
 
 
 def reaches(org: Organization, name: str) -> bool:
@@ -42,7 +38,7 @@ def reaches(org: Organization, name: str) -> bool:
 def known() -> dict[str, dict[str, Any]]:
     """Every group: its layer and how many Platform tools it has. A pass-through service has tools None."""
     found: dict[str, dict[str, Any]] = {}
-    for spec in sorted(TOOLS.values(), key=lambda s: s.name):
+    for spec in sorted(TOOLS.values(), key=lambda spec: spec.name):
         entry = found.setdefault(spec.group, {"key": spec.group, "layer": layers.layer(spec), "tools": 0})
         entry["tools"] += 1
     for key in SERVERS:
@@ -65,17 +61,11 @@ def set_groups(db, org: Organization, groups: object) -> dict:
         unknown = sorted(set(groups) - set(known()))
         if unknown:
             raise ToolGroupError(f"Unknown tool groups: {', '.join(unknown)}")
-    config = dict(org.config or {})
-    section = dict(config.get(CONFIG_KEY) or {})
+    section = org.section(CONFIG_KEY)
     if groups is None:
         section.pop(GROUPS_KEY, None)
     else:
         section[GROUPS_KEY] = sorted(set(cast(list[str], groups)))
-    if section:
-        config[CONFIG_KEY] = section
-    else:
-        config.pop(CONFIG_KEY, None)
-    org.config = config
-    flag_modified(org, "config")
+    org.set_section(CONFIG_KEY, section or None)
     db.commit()
     return listing(org)

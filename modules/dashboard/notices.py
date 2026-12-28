@@ -15,12 +15,11 @@ problem goes away or an event is dropped or deleted, its id is removed at the ne
 import hashlib
 from typing import cast
 
-from sqlalchemy.orm.attributes import flag_modified
-
 from core import events
 from core.errors import ServiceError
 from core.time import iso, utcnow
-from hosting.models import App, AppDeployment
+from hosting.models import App
+from hosting.service import latest_deployment
 from modules.feeds import service as feeds
 from modules.feeds.models import Feed
 from modules.knowledge.models import KnowledgeSource
@@ -28,6 +27,7 @@ from modules.organizations.models import Organization
 
 MAX_KNOWLEDGE = 200
 MAX_EVENTS = 200
+MAX_MESSAGE = 300  # characters of a problem message
 # The page that shows each event, relative to /<org>/
 EVENT_LINKS = {
     "errors": "activity?tab=errors",
@@ -116,21 +116,39 @@ def current(db, org_id: int) -> list[dict]:
 
 def problems(db, org_id: int) -> list[dict]:
     """Every current problem of the org, feeds first, then apps, knowledge and the calendar sync."""
-    found = []
-    on = feeds.kinds_on(db, org_id)
+    return [
+        *_feed_problems(db, org_id),
+        *_app_problems(db, org_id),
+        *_knowledge_problems(db, org_id),
+        *_calendar_problems(db, org_id),
+    ]
+
+
+def _feed_problems(db, org_id: int) -> list[dict]:
+    kinds_on = feeds.kinds_on(db, org_id)
     rows = (
         db.query(Feed)
         .filter_by(organization_id=org_id, enabled=True)
         .filter(Feed.last_error.isnot(None))
         .order_by(Feed.key)
     )
-    for feed in rows:
-        if feed.kind in on:
-            found.append(_build_notice("feeds", feed.key, feed.last_error, FEED_PAGES[feed.kind]))
+    return [
+        _build_notice("feeds", feed.key, feed.last_error, FEED_PAGES[feed.kind])
+        for feed in rows
+        if feed.kind in kinds_on
+    ]
+
+
+def _app_problems(db, org_id: int) -> list[dict]:
+    found = []
     for app in db.query(App).filter_by(organization_id=org_id).order_by(App.name):
-        latest = db.query(AppDeployment).filter_by(app_id=app.id).order_by(AppDeployment.started_at.desc()).first()
+        latest = latest_deployment(db, app)
         if latest and latest.status == "failed":
-            found.append(_build_notice("apps", app.name, cast(str, latest.error or "Deploy failed"), "apps"))
+            found.append(_build_notice("apps", app.name, latest.error or "Deploy failed", "apps"))
+    return found
+
+
+def _knowledge_problems(db, org_id: int) -> list[dict]:
     sources = (
         db.query(KnowledgeSource)
         .filter_by(organization_id=org_id)
@@ -138,22 +156,25 @@ def problems(db, org_id: int) -> list[dict]:
         .order_by(KnowledgeSource.key)
         .limit(MAX_KNOWLEDGE)
     )
-    found += [
-        _build_notice("knowledge", source.key, (source.last_error or "")[:300], "knowledge") for source in sources
+    return [
+        _build_notice("knowledge", source.key, (source.last_error or "")[:MAX_MESSAGE], "knowledge")
+        for source in sources
     ]
+
+
+def _calendar_problems(db, org_id: int) -> list[dict]:
     org = db.get(Organization, org_id)
-    if org is not None and org.calendar_last_error and org.calendar_sync_enabled:
-        missing = list(org.calendar_missing_properties or [])
-        message = str(org.calendar_last_error)
-        if missing and not any(name in message for name in missing):
-            message += f". Missing Notion properties: {', '.join(missing)}"
-        found.append(_build_notice("calendar", "Calendar sync", message[:300], "calendar"))
-    return found
+    if org is None or not org.calendar_last_error or not org.calendar_sync_enabled:
+        return []
+    missing = list(org.calendar_missing_properties or [])
+    message = str(org.calendar_last_error)
+    if missing and not any(name in message for name in missing):
+        message += f". Missing Notion properties: {', '.join(missing)}"
+    return [_build_notice("calendar", "Calendar sync", message[:MAX_MESSAGE], "calendar")]
 
 
 def _resolved_notices(org: Organization) -> dict[str, dict]:
-    config = org.config or {}
-    entries = (config.get("dashboard") or {}).get("resolved") or []
+    entries = org.section("dashboard").get("resolved") or []
     return {entry["id"]: entry for entry in entries if isinstance(entry, dict) and "id" in entry}
 
 
@@ -192,24 +213,21 @@ def _parse_ids(value: object) -> list[str]:
 
 
 # keep only the ids that still exist, otherwise the list of resolved ones grows forever.
-def _save(db, org: Organization, kept: dict[str, dict], ids: set[str]) -> None:
-    config = dict(org.config or {})
-    entries = [entry for notice_id, entry in kept.items() if notice_id in ids]
-    config["dashboard"] = {**(config.get("dashboard") or {}), "resolved": entries}
-    org.config = config
-    flag_modified(org, "config")
+def _save_resolved(db, org: Organization, resolved: dict[str, dict], current_ids: set[str]) -> None:
+    entries = [entry for notice_id, entry in resolved.items() if notice_id in current_ids]
+    org.set_section("dashboard", org.section("dashboard") | {"resolved": entries})
     db.commit()
 
 
 def resolve(db, org: Organization, ids: object, actor: str) -> dict:
     """Mark notifications resolved. Ids that match no current problem are ignored."""
     wanted = set(_parse_ids(ids))
-    ids = {notice["id"] for notice in current(db, org.id)}
-    kept = _resolved_notices(org)
+    current_ids = {notice["id"] for notice in current(db, org.id)}
+    resolved = _resolved_notices(org)
     at = iso(utcnow())
-    for notice_id in wanted & ids:
-        kept.setdefault(notice_id, {"id": notice_id, "by": actor, "at": at})
-    _save(db, org, kept, ids)
+    for notice_id in wanted & current_ids:
+        resolved.setdefault(notice_id, {"id": notice_id, "by": actor, "at": at})
+    _save_resolved(db, org, resolved, current_ids)
     return listing(db, org)
 
 
@@ -231,7 +249,9 @@ def delete(db, org: Organization, ids: object) -> dict:
 def reopen(db, org: Organization, ids: object) -> dict:
     """Mark resolved notifications open again."""
     wanted = set(_parse_ids(ids))
-    ids = {notice["id"] for notice in current(db, org.id)}
-    kept = {notice_id: entry for notice_id, entry in _resolved_notices(org).items() if notice_id not in wanted}
-    _save(db, org, kept, ids)
+    current_ids = {notice["id"] for notice in current(db, org.id)}
+    resolved = _resolved_notices(org)
+    for notice_id in wanted:
+        resolved.pop(notice_id, None)
+    _save_resolved(db, org, resolved, current_ids)
     return listing(db, org)

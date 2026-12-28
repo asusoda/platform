@@ -12,7 +12,8 @@ from core import audit, submodules
 from core import limits as core_limits
 from core.integrations import registry as integrations
 from core.time import iso, utcnow
-from hosting.models import App, AppDeployment
+from hosting.models import App
+from hosting.service import latest_deployment
 from modules.auth import scopes
 from modules.auth.models import MachineToken
 from modules.feeds import service as feed_service
@@ -67,14 +68,20 @@ def overview(db, org: Organization) -> dict:
 def modules(db, org: Organization) -> dict:
     """Each module that is not Core, in category order, with its switch, needs, sub-modules and shared content, and
     the layers such as Hosting. A category that names a sub-module key, such as Discord, has a card for it."""
-    result = [
-        _module_card(db, org, name, category)
-        for category, names in CATEGORIES.items()
-        if category != CORE
-        for name in names
-    ]
-    layers = [_module_card(db, org, name) for name in LAYERS]
-    return {"categories": [name for name in CATEGORIES if name != CORE], "modules": result, "layers": layers}
+    return {
+        "categories": [category for category in CATEGORIES if category != CORE],
+        "modules": [_module_card(db, org, name, category) for name, category in _module_names()],
+        "layers": [_module_card(db, org, name) for name in LAYERS],
+    }
+
+
+def _module_names() -> list[tuple[str, str]]:
+    """The (module, category) of each module that is not Core, in category order."""
+    found = []
+    for category, names in CATEGORIES.items():
+        if category != CORE:
+            found += [(name, category) for name in names]
+    return found
 
 
 def _module_card(db, org: Organization, name: str, category: str | None = None) -> dict:
@@ -132,9 +139,9 @@ def _need_state(db, org_id: int, need: Need) -> dict:
 # the page can say what you get when you connect it.
 def unlocks() -> dict[str, list[str]]:
     """The titles of the modules, sub-modules and layers that each integration key unlocks, from their needs."""
-    names = [name for category, found in CATEGORIES.items() if category != CORE for name in found]
+    names = [name for name, _category in _module_names()] + list(LAYERS)
     found: dict[str, list[str]] = {}
-    for name in [*names, *LAYERS]:
+    for name in names:
         info = manifest_info(name)
         if info is None:
             continue
@@ -226,7 +233,7 @@ def _app_stats(db, org_id: int) -> dict:
     apps = db.query(App).filter_by(organization_id=org_id).order_by(App.name).all()
     result = []
     for app in apps:
-        latest = db.query(AppDeployment).filter_by(app_id=app.id).order_by(AppDeployment.started_at.desc()).first()
+        latest = latest_deployment(db, app)
         result.append(
             {
                 "name": app.name,

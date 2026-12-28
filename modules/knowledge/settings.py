@@ -7,8 +7,6 @@ chunk_chars and max_distance come from KNOWLEDGE_CHUNK_CHARS and KNOWLEDGE_MAX_D
 import os
 from typing import Any, cast
 
-from sqlalchemy.orm.attributes import flag_modified
-
 from core.env import env_int
 from modules.knowledge.service import KnowledgeError
 from modules.organizations.models import Organization
@@ -50,7 +48,7 @@ def _get_org(db, org_id: int) -> Organization:
 def for_org(db, org_id: int | None) -> dict:
     """The org's settings with defaults filled in. None (a shared submodule's source) gives the defaults."""
     org = db.query(Organization).filter_by(id=org_id).first()
-    saved = ((org.config or {}).get(CONFIG_KEY) or {}) if org is not None else {}
+    saved = org.section(CONFIG_KEY) if org is not None else {}
     base = defaults()
     return base | {key: value for key, value in saved.items() if key in base}
 
@@ -77,8 +75,7 @@ def update(db, org_id: int, changes: object) -> dict:
     if not isinstance(changes, dict) or not changes:
         raise KnowledgeError("Send an object with one or more knowledge settings")
     org = _get_org(db, org_id)
-    config = dict(org.config or {})
-    saved = dict(config.get(CONFIG_KEY) or {})
+    saved = org.section(CONFIG_KEY)
     for key, value in cast(dict[str, Any], changes).items():
         if value is None:
             if key not in defaults():
@@ -89,8 +86,6 @@ def update(db, org_id: int, changes: object) -> dict:
     merged = defaults() | saved
     if merged["chunk_overlap"] > merged["chunk_chars"] // 2:
         raise KnowledgeError("chunk_overlap must be at most half of chunk_chars")
-    config[CONFIG_KEY] = saved
-    org.config = config
-    flag_modified(org, "config")
+    org.set_section(CONFIG_KEY, saved)
     db.commit()
     return merged

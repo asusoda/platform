@@ -104,12 +104,12 @@ def deployment_dict(deployment: AppDeployment) -> dict:
     }
 
 
-def _latest(db, app: App) -> AppDeployment | None:
+def latest_deployment(db, app: App) -> AppDeployment | None:
     return db.query(AppDeployment).filter_by(app_id=app.id).order_by(AppDeployment.started_at.desc()).first()
 
 
 def app_dict(db, app: App) -> dict:
-    latest = _latest(db, app)
+    latest = latest_deployment(db, app)
     manifest = base.manifest_of(app)
     return {
         "name": app.name,
