@@ -31,6 +31,10 @@ NPM_DATABASE = "/var/www/nginx-proxy-manager/data/database.sqlite"
 UNITS = {"k": 10**3, "m": 10**6, "g": 10**9, "t": 10**12}
 # A temporary file older than this is left from a run that was killed
 STALE_SECONDS = 600
+# The container id in the cgroup of a podman container's process
+LIBPOD_ID = re.compile(r"libpod-([0-9a-f]{64})")
+
+logger = logging.getLogger("host_agent")
 
 
 def _run(*args: str) -> str:
@@ -74,31 +78,32 @@ def proxy_hosts(path: str) -> dict[int, list[str]]:
     if not os.path.exists(path):
         return {}
     by_port: dict[int, list[str]] = {}
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        rows = db.execute("SELECT domain_names, forward_port FROM proxy_host WHERE enabled = 1 AND is_deleted = 0")
+        rows = connection.execute(
+            "SELECT domain_names, forward_port FROM proxy_host WHERE enabled = 1 AND is_deleted = 0"
+        )
         for names, port in rows:
             by_port.setdefault(int(port), []).extend(json.loads(names or "[]"))
     except sqlite3.Error:
         return {}
     finally:
-        db.close()
+        connection.close()
     return by_port
 
 
 def containers(root: str, total: int | None, domains: dict[int, list[str]]) -> list[dict]:
-    listed = json.loads(_run("podman", "ps", "-a", "--format", "json") or "[]")
-    stats = {
-        entry["name"]: entry for entry in json.loads(_run("podman", "stats", "--no-stream", "--format", "json") or "[]")
-    }
-    found = []
-    for container in listed:
+    """Every container that podman knows, running or stopped. total is the memory of the server."""
+    stats = {entry["name"]: entry for entry in _podman_json("stats", "--no-stream")}
+    rows = []
+    for container in _podman_json("ps", "-a"):
         name = container["Names"][0]
         labels = container.get("Labels") or {}
+        usage = stats.get(name, {})
+        # "85.4MB / 512MB"
+        used, _, limit = usage.get("mem_usage", "").partition("/")
         ports = sorted({int(port["host_port"]) for port in container.get("Ports") or [] if port.get("host_port")})
-        used, _, limit = stats.get(name, {}).get("mem_usage", "").partition("/")
-        limit_bytes = size(limit)
-        found.append(
+        rows.append(
             {
                 "id": container.get("Id"),
                 "name": name,
@@ -107,20 +112,40 @@ def containers(root: str, total: int | None, domains: dict[int, list[str]]) -> l
                 "status": container.get("Status"),
                 "image": container.get("Image"),
                 "project": labels.get("com.docker.compose.project"),
-                # Platform's own compose containers, and the shared apps that the runner starts for the deployment
-                "platform": labels.get("com.docker.compose.project.working_dir") == root
-                or labels.get("platform.shared") == "1",
+                "platform": _is_platform(labels, root),
                 # The org of a container that Platform starts for an app
                 "org": labels.get("platform.org"),
                 "memory_used": size(used),
-                # podman shows the host's memory when the container has no cap
-                "memory_limit": limit_bytes if limit_bytes and total and limit_bytes < total * 0.98 else None,
-                "cpu_percent": percent(stats.get(name, {}).get("cpu_percent", "")),
+                "memory_limit": _memory_cap(size(limit), total),
+                "cpu_percent": percent(usage.get("cpu_percent", "")),
                 "ports": ports,
-                "domains": sorted({domain for port in ports for domain in domains.get(port, [])}),
+                "domains": _domains_of(ports, domains),
             }
         )
-    return found
+    return rows
+
+
+def _podman_json(*args: str) -> list[dict]:
+    return json.loads(_run("podman", *args, "--format", "json") or "[]")
+
+
+def _is_platform(labels: dict, root: str) -> bool:
+    """Platform's own compose containers, and the shared apps that the runner starts for the deployment."""
+    return labels.get("com.docker.compose.project.working_dir") == root or labels.get("platform.shared") == "1"
+
+
+def _memory_cap(limit: int | None, total: int | None) -> int | None:
+    # podman shows the host's memory when the container has no cap
+    if limit and total and limit < total * 0.98:
+        return limit
+    return None
+
+
+def _domains_of(ports: list[int], domains: dict[int, list[str]]) -> list[str]:
+    found = set()
+    for port in ports:
+        found.update(domains.get(port, []))
+    return sorted(found)
 
 
 def _cgroup(pid: str) -> str:
@@ -142,63 +167,72 @@ def _cgroup_number(cgroup: str, name: str) -> int | None:
 # the containers were easy, podman lists them. but some services run straight on the host with no container. how do
 # we find those? go from the port: who listens on it -> pid -> cgroup -> systemd unit. and the unit name is the
 # service name.
-def processes(ports: set[int], found: list[dict], domains: dict[int, list[str]]) -> list[dict]:
+def processes(ports: set[int], container_rows: list[dict], domains: dict[int, list[str]]) -> list[dict]:
     """Host processes that listen on one of the ports, grouped by systemd unit. A port of a container on the host
     network goes on that container."""
-    taken = {bound for other in found for bound in other["ports"]}
-    by_id = {other["id"]: other for other in found if other.get("id")}
-    by_unit: dict[str, dict] = {}
+    known_ports = {port for row in container_rows for port in row["ports"]}
+    container_by_id = {row["id"]: row for row in container_rows if row.get("id")}
+    process_by_name: dict[str, dict] = {}
+    for port, pid in _listeners():
+        if port not in ports or port in known_ports:
+            continue
+        cgroup = _cgroup(pid)
+        container_id = LIBPOD_ID.search(cgroup)
+        row = container_by_id.get(container_id.group(1)) if container_id else None
+        if row is None:
+            process = _process(pid, cgroup)
+            row = process_by_name.setdefault(process["name"], process)
+        _add_port(row, port, domains)
+    return list(process_by_name.values())
+
+
+def _listeners() -> list[tuple[int, str]]:
+    """The (port, pid) of each listening TCP socket whose process ss can name."""
+    found = []
     for line in _run("ss", "-ltnpH").splitlines():
+        # LISTEN 0 511 127.0.0.1:3002 0.0.0.0:* users:(("node",pid=812,fd=20))
         parts = line.split()
         if len(parts) < 6:
             continue
-        port = int(parts[3].rsplit(":", 1)[-1]) if parts[3].rsplit(":", 1)[-1].isdigit() else None
+        port = parts[3].rsplit(":", 1)[-1]
         pid = re.search(r"pid=(\d+)", parts[-1])
-        if port is None or port not in ports or port in taken or pid is None:
-            continue
-        cgroup = _cgroup(pid.group(1))
-        libpod = re.search(r"libpod-([0-9a-f]{64})", cgroup)
-        if libpod and libpod.group(1) in by_id:
-            container = by_id[libpod.group(1)]
-            container["ports"] = sorted({*container["ports"], port})
-            container["domains"] = sorted({*container["domains"], *domains.get(port, [])})
-            continue
-        if not cgroup.endswith(".service"):
-            cgroup = ""
-        name = cgroup.rsplit("/", 1)[-1].removesuffix(".service") if cgroup else f"pid {pid.group(1)}"
-        entry = by_unit.setdefault(
-            name,
-            {
-                "name": name,
-                "kind": "process",
-                "state": "running",
-                "status": f"systemd {name}.service" if cgroup else "not in a systemd unit",
-                "image": None,
-                "project": None,
-                "platform": False,
-                "org": None,
-                "memory_used": _cgroup_number(cgroup, "memory.current") if cgroup else None,
-                "memory_limit": _cgroup_number(cgroup, "memory.max") if cgroup else None,
-                "cpu_percent": None,
-                "ports": [],
-                "domains": [],
-            },
-        )
-        entry["ports"] = sorted({*entry["ports"], port})
-        entry["domains"] = sorted({*entry["domains"], *domains.get(port, [])})
-    return list(by_unit.values())
+        if port.isdigit() and pid:
+            found.append((int(port), pid.group(1)))
+    return found
+
+
+def _process(pid: str, cgroup: str) -> dict:
+    """A host process with no ports yet. Its name is its systemd unit, or its pid when it is in none."""
+    unit = cgroup.rsplit("/", 1)[-1].removesuffix(".service") if cgroup.endswith(".service") else None
+    return {
+        "name": unit or f"pid {pid}",
+        "kind": "process",
+        "state": "running",
+        "status": f"systemd {unit}.service" if unit else "not in a systemd unit",
+        "image": None,
+        "project": None,
+        "platform": False,
+        "org": None,
+        "memory_used": _cgroup_number(cgroup, "memory.current") if unit else None,
+        "memory_limit": _cgroup_number(cgroup, "memory.max") if unit else None,
+        "cpu_percent": None,
+        "ports": [],
+        "domains": [],
+    }
+
+
+def _add_port(row: dict, port: int, domains: dict[int, list[str]]) -> None:
+    row["ports"] = sorted({*row["ports"], port})
+    row["domains"] = sorted({*row["domains"], *domains.get(port, [])})
 
 
 def snapshot(root: str, extra_ports: list[int], npm_database: str) -> dict:
     domains = proxy_hosts(npm_database)
-    found = containers(root, memory_total(), domains)
-    found += processes({*domains, *extra_ports}, found, domains)
-    for service in found:
+    services = containers(root, memory_total(), domains)
+    services += processes({*domains, *extra_ports}, services, domains)
+    for service in services:
         service.pop("id", None)
-    return {"version": VERSION, "generated_at": int(time.time()), "services": found}
-
-
-logger = logging.getLogger("host_agent")
+    return {"version": VERSION, "generated_at": int(time.time()), "services": services}
 
 
 # write to a temp file and then rename. a rename is all or nothing, so the api sees the old file or the new one,
@@ -227,14 +261,13 @@ def write(path: Path, data: dict) -> None:
 
 def remove_stale(folder: Path, now: float | None = None) -> None:
     """Delete the .host-*.json files in folder that are older than STALE_SECONDS. Never follows a symlink."""
-    limit = (time.time() if now is None else now) - STALE_SECONDS
-    for found in folder.glob(".host-*.json"):
+    oldest = (time.time() if now is None else now) - STALE_SECONDS
+    for path in folder.glob(".host-*.json"):
         try:
-            info = found.lstat()
-            if info.st_mtime < limit:
-                found.unlink()
+            if path.lstat().st_mtime < oldest:
+                path.unlink()
         except OSError as error:
-            logger.warning("could not remove %s: %s", found, error)
+            logger.warning("could not remove %s: %s", path, error)
 
 
 def main() -> None:
@@ -245,11 +278,11 @@ def main() -> None:
     parser.add_argument("--npm-database", default=NPM_DATABASE)
     parser.add_argument("--interval", type=int, default=30, help="seconds between snapshots; 0 writes one and stops")
     args = parser.parse_args()
-    out = Path(args.root, "data", "host.json")
-    if out.parent.is_dir():
-        remove_stale(out.parent)
+    path = Path(args.root, "data", "host.json")
+    if path.parent.is_dir():
+        remove_stale(path.parent)
     while True:
-        write(out, snapshot(args.root, args.port, args.npm_database))
+        write(path, snapshot(args.root, args.port, args.npm_database))
         if args.interval <= 0:
             return
         time.sleep(args.interval)
