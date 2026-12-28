@@ -90,6 +90,9 @@ GUIDE_SPEC = ToolSpec(
         "additionalProperties": False,
     },
 )
+TOOL_NAME = {"type": "string", "minLength": 1, "maxLength": 200}
+DOMAIN_NAME = {"type": "string", "minLength": 1, "maxLength": 64}
+CALL_GATEWAYS = ("modules.call",)
 
 
 # why a gateway and not just all tools in the list? an agent reads the whole list before it does anything, and a
@@ -103,8 +106,6 @@ def _gateway(name: str, description: str, properties: dict, required: list[str])
     )
 
 
-TOOL_NAME = {"type": "string", "minLength": 1, "maxLength": 200}
-DOMAIN_NAME = {"type": "string", "minLength": 1, "maxLength": 64}
 GATEWAYS = {
     spec.name: spec
     for spec in [
@@ -135,7 +136,6 @@ GATEWAYS = {
         ),
     ]
 }
-CALL_GATEWAYS = ("modules.call",)
 
 
 def _org(db, caller: MachineCaller) -> Organization:

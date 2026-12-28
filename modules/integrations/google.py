@@ -59,6 +59,9 @@ scopes.declare(
     "gmail:read", "Search and read the Gmail of the account signed in with Google or the Workspace user", "google"
 )
 scopes.declare("gmail:send", "Send mail, write drafts and label mail as that account (with confirm)", "google")
+CALENDAR_ID = {"type": "string", "minLength": 1, "maxLength": 500, "description": "Default primary"}
+TIME = {"type": "string", "minLength": 10, "maxLength": 40, "description": "RFC 3339, or YYYY-MM-DD for all day"}
+ID = {"type": "string", "minLength": 1, "maxLength": 500}
 
 
 def connected(db, org_id: int) -> bool:
@@ -143,11 +146,6 @@ def _event(item: dict) -> dict:
         "description": str(item.get("description") or "")[:2000],
         "link": item.get("htmlLink"),
     }
-
-
-CALENDAR_ID = {"type": "string", "minLength": 1, "maxLength": 500, "description": "Default primary"}
-TIME = {"type": "string", "minLength": 10, "maxLength": 40, "description": "RFC 3339, or YYYY-MM-DD for all day"}
-ID = {"type": "string", "minLength": 1, "maxLength": 500}
 
 
 @tool(

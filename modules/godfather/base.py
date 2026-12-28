@@ -26,6 +26,8 @@ events.declare(
 BACKEND_KEY = "backend"
 USER_CA_KEY = "user_ca"
 OLD_IMAGE = "This pod runs an old image. An officer must recreate it."
+# The pod id of a row whose create request still waits for the provider
+PENDING_PREFIX = "pending-"
 
 
 class GodfatherError(ServiceError):
@@ -143,10 +145,6 @@ def keypair(db, org_id: int, kind: str) -> tuple[str, str]:
     if private is None:
         raise GodfatherError("SECRETS_KEY cannot decrypt this organization's SSH keys", 503)
     return row.public_key, private
-
-
-# The pod id of a row whose create request still waits for the provider
-PENDING_PREFIX = "pending-"
 
 
 def pending(row: ComputePod) -> bool:

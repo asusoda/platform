@@ -8,6 +8,7 @@ from modules.knowledge.content.text import page_text
 from modules.knowledge.content.types import Fetched, Source
 
 _TIME_MARKS = ("a.m.", "p.m.", "noon", "midnight")
+_PDFS = "https://sundevilhospitality.asu.edu/sites/g/files/litvpz701/files"
 
 
 # the pdf has two columns, and as text they come one after the other: first all the days, then all the hours. so
@@ -47,8 +48,6 @@ def _is_hours(line: str) -> bool:
     lower = line.lower()
     return lower == "closed" or any(mark in lower for mark in _TIME_MARKS)
 
-
-_PDFS = "https://sundevilhospitality.asu.edu/sites/g/files/litvpz701/files"
 
 #: One source per campus. The PDF path changes each term; the campus page under
 #: sundevilhospitality.asu.edu/hours-locations links the current one.

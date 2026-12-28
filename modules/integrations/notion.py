@@ -33,6 +33,16 @@ scopes.declare(
     "notion:read", "Search and read the Notion pages and databases shared with the org's integration", "notion"
 )
 scopes.declare("notion:write", "Create Notion pages and database rows (with confirm)", "notion")
+PREFIX = {
+    "heading_1": "# ",
+    "heading_2": "## ",
+    "heading_3": "### ",
+    "bulleted_list_item": "- ",
+    "numbered_list_item": "1. ",
+    "quote": "> ",
+    "callout": "> ",
+}
+ID = {"type": "string", "minLength": 1, "maxLength": 100}
 
 
 def connected(db, org_id: int) -> bool:
@@ -113,17 +123,6 @@ def _summary(item: dict) -> dict:
     }
 
 
-PREFIX = {
-    "heading_1": "# ",
-    "heading_2": "## ",
-    "heading_3": "### ",
-    "bulleted_list_item": "- ",
-    "numbered_list_item": "1. ",
-    "quote": "> ",
-    "callout": "> ",
-}
-
-
 def _line(block: dict) -> str | None:
     kind = str(block.get("type"))
     found = block.get(kind)
@@ -161,9 +160,6 @@ def _blocks(db, org, block_id: str, depth: int, lines: list[str]) -> None:
         cursor = found.get("next_cursor")
         if not found.get("has_more") or not cursor:
             return
-
-
-ID = {"type": "string", "minLength": 1, "maxLength": 100}
 
 
 @tool(

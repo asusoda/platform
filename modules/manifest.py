@@ -47,6 +47,75 @@ SUBMODULES = {
 }
 
 CORE = "Core"
+# The modules that a new org starts with, in addition to Core. Each other module that an org can switch off starts off.
+NEW_ORG_MODULES: tuple[str, ...] = ()
+# sounds weird that an import does something. but every model registers itself when python reads the class, so a
+# file nobody imports is a table nobody knows about. same thing for jobs and tools below.
+# Importing these puts every table in Base.metadata (alembic/env.py, tests/conftest.py)
+MODEL_MODULES = [
+    "core.audit",
+    "core.error_log",
+    "core.limits",
+    "core.secrets",
+    "core.submodules",
+    "core.events",
+    "modules.alerts.models",
+    "modules.feeds.models",
+    "modules.auth.models",
+    "modules.bot.submodules.games.models",
+    "modules.bot.submodules.leetcode.models",
+    "modules.knowledge.models",
+    "modules.mcp.models",
+    "modules.calendar.models",
+    "modules.godfather.models",
+    "modules.organizations.models",
+    "modules.points.models",
+    "hosting.models",
+    "modules.points.submodules.store.models",
+    "modules.superadmin.models",
+    "modules.uptime.models",
+    "modules.members.models",
+]
+# Importing a jobs module registers its jobs with core.jobs
+JOB_MODULES = [
+    "core.audit",
+    "core.error_log",
+    "core.limits",
+    "core.events",
+    "modules.alerts.jobs",
+    "modules.auth.jobs",
+    "modules.points.submodules.checkins.jobs",
+    "modules.calendar.jobs",
+    "hosting.jobs",
+    "modules.knowledge.jobs",
+    "modules.bot.submodules.leetcode.jobs",
+    "modules.godfather.jobs",
+    "modules.feeds.jobs",
+    "modules.uptime.jobs",
+    "modules.mcp.jobs",
+]
+# Importing a tools module registers its tools with core.tools
+TOOL_MODULES = [
+    "modules.organizations.tools",
+    "modules.calendar.tools",
+    "modules.points.tools",
+    "modules.points.submodules.checkins.tools",
+    "modules.points.submodules.leaderboard.tools",
+    "modules.knowledge.tools",
+    "hosting.tools",
+    "modules.knowledge.submodules.web.tools",
+    "modules.dashboard.tools",
+    "modules.alerts.tools",
+    "modules.feeds.tools",
+    "modules.godfather.tools",
+    "modules.integrations.tools",
+    "modules.uptime.tools",
+    "modules.members.tools",
+    "modules.bot.tools",
+    "modules.points.submodules.store.tools",
+    "modules.bot.submodules.leetcode.tools",
+    "modules.superadmin.tools",
+]
 
 
 @dataclass(frozen=True)
@@ -142,81 +211,6 @@ def info(name: str) -> ModuleInfo | None:
         parent = CATALOG.get(sub.module)
         return ModuleInfo(sub.title, sub.description, parent.needs if parent else ())
     return CATALOG.get(name) or LAYERS.get(name)
-
-
-# The modules that a new org starts with, in addition to Core. Each other module that an org can switch off starts off.
-NEW_ORG_MODULES: tuple[str, ...] = ()
-
-
-# sounds weird that an import does something. but every model registers itself when python reads the class, so a
-# file nobody imports is a table nobody knows about. same thing for jobs and tools below.
-# Importing these puts every table in Base.metadata (alembic/env.py, tests/conftest.py)
-MODEL_MODULES = [
-    "core.audit",
-    "core.error_log",
-    "core.limits",
-    "core.secrets",
-    "core.submodules",
-    "core.events",
-    "modules.alerts.models",
-    "modules.feeds.models",
-    "modules.auth.models",
-    "modules.bot.submodules.games.models",
-    "modules.bot.submodules.leetcode.models",
-    "modules.knowledge.models",
-    "modules.mcp.models",
-    "modules.calendar.models",
-    "modules.godfather.models",
-    "modules.organizations.models",
-    "modules.points.models",
-    "hosting.models",
-    "modules.points.submodules.store.models",
-    "modules.superadmin.models",
-    "modules.uptime.models",
-    "modules.members.models",
-]
-
-# Importing a jobs module registers its jobs with core.jobs
-JOB_MODULES = [
-    "core.audit",
-    "core.error_log",
-    "core.limits",
-    "core.events",
-    "modules.alerts.jobs",
-    "modules.auth.jobs",
-    "modules.points.submodules.checkins.jobs",
-    "modules.calendar.jobs",
-    "hosting.jobs",
-    "modules.knowledge.jobs",
-    "modules.bot.submodules.leetcode.jobs",
-    "modules.godfather.jobs",
-    "modules.feeds.jobs",
-    "modules.uptime.jobs",
-    "modules.mcp.jobs",
-]
-
-# Importing a tools module registers its tools with core.tools
-TOOL_MODULES = [
-    "modules.organizations.tools",
-    "modules.calendar.tools",
-    "modules.points.tools",
-    "modules.points.submodules.checkins.tools",
-    "modules.points.submodules.leaderboard.tools",
-    "modules.knowledge.tools",
-    "hosting.tools",
-    "modules.knowledge.submodules.web.tools",
-    "modules.dashboard.tools",
-    "modules.alerts.tools",
-    "modules.feeds.tools",
-    "modules.godfather.tools",
-    "modules.integrations.tools",
-    "modules.uptime.tools",
-    "modules.members.tools",
-    "modules.bot.tools",
-    "modules.points.submodules.store.tools",
-    "modules.bot.submodules.leetcode.tools",
-    "modules.superadmin.tools",
-]
 
 
 def _load(names: list[str]) -> None:

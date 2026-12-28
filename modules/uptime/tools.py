@@ -4,21 +4,6 @@ from core.tools import tool
 
 from . import service
 
-
-@tool(
-    "uptime.list",
-    description=(
-        "The org's uptime monitors: target, state (up, down or null before the first check), "
-        "percent up over 24 hours and 7 days, and the last check with its status code, latency and error."
-    ),
-    scope="uptime:read",
-    module="uptime",
-)
-def uptime_list(db, org, caller):
-    monitors = service.list_monitors(db, org.id)
-    return {"monitors": [{key: value for key, value in monitor.items() if key != "recent"} for monitor in monitors]}
-
-
 ID = {"type": "integer", "minimum": 1}
 FIELDS = {
     "name": {"type": "string", "minLength": 1, "maxLength": service.MAX_NAME},
@@ -33,6 +18,20 @@ FIELDS = {
     },
     "enabled": {"type": "boolean"},
 }
+
+
+@tool(
+    "uptime.list",
+    description=(
+        "The org's uptime monitors: target, state (up, down or null before the first check), "
+        "percent up over 24 hours and 7 days, and the last check with its status code, latency and error."
+    ),
+    scope="uptime:read",
+    module="uptime",
+)
+def uptime_list(db, org, caller):
+    monitors = service.list_monitors(db, org.id)
+    return {"monitors": [{key: value for key, value in monitor.items() if key != "recent"} for monitor in monitors]}
 
 
 @tool(

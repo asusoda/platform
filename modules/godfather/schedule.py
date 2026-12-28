@@ -24,6 +24,7 @@ logger = get_logger("godfather.schedule")
 START_LEAD = datetime.timedelta(minutes=10)
 MAX_LENGTH = datetime.timedelta(hours=24)
 MAX_UPCOMING = 100
+MEMBER_UPCOMING = 20
 
 
 def _time(data: dict, key: str) -> datetime.datetime:
@@ -54,9 +55,6 @@ def session_dict(row: ComputeSession) -> dict:
         "finished": bool(row.finished),
         "created_by": row.created_by,
     }
-
-
-MEMBER_UPCOMING = 20
 
 
 def member_sessions(db, org_id: int, discord_id: str, now=None) -> list[dict]:

@@ -12,6 +12,10 @@ ARIZONA = ZoneInfo("America/Phoenix")
 
 # ASU term codes are 2 plus the two-digit calendar year plus the session digit; Fall 2026 is 2267.
 _TERM_DIGIT = {"spring": "1", "summer": "4", "fall": "7"}
+_SEASONS = ("spring", "summer", "fall")
+_OPEN = ("open seat", "open section", "seats left", "still open", "spots left", "space left")
+# Short names students use for campus places, spelled as the campus map names them.
+PLACE_ALIASES = {"mu": "Memorial Union", "sdfc": "Sun Devil Fitness Complex"}
 
 
 # Fall 2026 -> "2" + "26" + "7" = 2267
@@ -40,7 +44,6 @@ def clock(moment: datetime.datetime) -> str:
 
 # Plain queries about a course, read into the class search and catalog parameters.
 
-_SEASONS = ("spring", "summer", "fall")
 
 # Words a student writes around a course, which the catalog keyword box cannot match.
 # "when does cse 340 meet and who teaches it" -> the search box of the catalog would look for the word "teaches" and
@@ -52,7 +55,6 @@ _INTENT = frozenset(
     "syllabus take teaches this time times what when where which who".split()
 )
 _CONNECTIVES = frozenset("a an and for in of the to with".split())
-_OPEN = ("open seat", "open section", "seats left", "still open", "spots left", "space left")
 
 
 def term_for(date: datetime.date) -> str:
@@ -158,10 +160,6 @@ def topic(query: str) -> str:
         if "".join(character for character in word if character.isalnum()).lower() not in _FILLER
     ]
     return " ".join(word.strip("?!.,") for word in kept if _matchable(word))
-
-
-# Short names students use for campus places, spelled as the campus map names them.
-PLACE_ALIASES = {"mu": "Memorial Union", "sdfc": "Sun Devil Fitness Complex"}
 
 
 def place(query: str) -> str:

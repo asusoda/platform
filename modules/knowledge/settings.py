@@ -15,6 +15,8 @@ from modules.organizations.models import Organization
 
 MODES = ("hybrid", "text", "vector")
 CONFIG_KEY = "knowledge"
+# Integer settings: (low, high)
+_INTS = {"chunk_chars": (100, 4000), "chunk_overlap": (0, 2000), "top_k": (1, 50), "window": (0, 5), "rrf_k": (1, 200)}
 
 
 def _env_distance() -> float:
@@ -36,10 +38,6 @@ def defaults() -> dict:
         "max_distance": _env_distance(),
         "rrf_k": 60,
     }
-
-
-# Integer settings: (low, high)
-_INTS = {"chunk_chars": (100, 4000), "chunk_overlap": (0, 2000), "top_k": (1, 50), "window": (0, 5), "rrf_k": (1, 200)}
 
 
 def _org(db, org_id: int) -> Organization:

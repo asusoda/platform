@@ -9,6 +9,15 @@ import re
 from modules.knowledge.content.types import QueryError, QueryParam, QuerySource
 
 _DATE = re.compile(r"(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])")
+_WEEKDAYS = (
+    ("monday", "mon"),
+    ("tuesday", "tue", "tues"),
+    ("wednesday", "wed"),
+    ("thursday", "thu", "thur", "thurs"),
+    ("friday", "fri"),
+    ("saturday",),
+    ("sunday",),
+)
 
 
 # is it a word on its own? "art" is inside "start", and that doesnt count.
@@ -40,17 +49,6 @@ def named(query: str, choices: tuple[str, ...]) -> list[str]:
         taken.append((*span, choice))
     picked = {choice for _, _, choice in taken}
     return [option for option in choices if option in picked]
-
-
-_WEEKDAYS = (
-    ("monday", "mon"),
-    ("tuesday", "tue", "tues"),
-    ("wednesday", "wed"),
-    ("thursday", "thu", "thur", "thurs"),
-    ("friday", "fri"),
-    ("saturday",),
-    ("sunday",),
-)
 
 
 def dated(query: str, today: datetime.date | None = None) -> str | None:

@@ -41,6 +41,15 @@ MAX_CHUNKS = 5000
 MAX_CHUNK_CHARS = 20000
 MAX_LEVEL = 10
 KEY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}$")
+SOURCES_LIMIT = "knowledge.sources"
+PASSAGES_LIMIT = "knowledge.passages"
+UPLOADS_LIMIT = "knowledge.uploads_per_day"
+JOBS_LIMIT = "knowledge.jobs_per_day"
+# Org config key for rights only the superadmin sets
+ACCESS_KEY = "access"
+PAGE_CHARS = 200_000
+PAGE_PASSAGES = 500
+MIN_OVERLAP = 40
 
 
 class KnowledgeError(ServiceError, ValueError):
@@ -62,10 +71,6 @@ def passage_count(db, org_id: int) -> int:
     return int(total or 0)
 
 
-SOURCES_LIMIT = "knowledge.sources"
-PASSAGES_LIMIT = "knowledge.passages"
-UPLOADS_LIMIT = "knowledge.uploads_per_day"
-JOBS_LIMIT = "knowledge.jobs_per_day"
 limits.declare(SOURCES_LIMIT, "knowledge", "Sources", 1000, unit="sources", usage=source_count)
 limits.declare(PASSAGES_LIMIT, "knowledge", "Passages", 250_000, unit="passages", usage=passage_count)
 limits.declare(UPLOADS_LIMIT, "knowledge", "Files uploaded a day", 500, window="day", unit="files")
@@ -90,10 +95,6 @@ def new_source(db, org_id: int, **fields) -> KnowledgeSource:
     db.add(source)
     db.flush()
     return source
-
-
-# Org config key for rights only the superadmin sets
-ACCESS_KEY = "access"
 
 
 def env_publishers() -> set[str]:
@@ -372,10 +373,6 @@ def delete_source(db, org_id: int, key: str) -> None:
 
 
 # Reading a source in full
-
-PAGE_CHARS = 200_000
-PAGE_PASSAGES = 500
-MIN_OVERLAP = 40
 
 
 def _readable(db, org_id: int, key: str, chunk_id: str | None) -> KnowledgeSource:

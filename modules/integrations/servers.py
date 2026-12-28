@@ -19,6 +19,10 @@ from core.integrations import github
 from modules.auth import machine_tokens, scopes
 from modules.integrations import github_guard, oauth
 
+MAX_ITEMS = 50
+# The GitHub toolsets an agent gets. actions gives workflow runs and job logs
+GITHUB_TOOLSETS = "context,repos,issues,pull_requests,users,actions"
+
 
 @dataclass(frozen=True)
 class RemoteServer:
@@ -60,16 +64,11 @@ TOOL_PATTERN = re.compile(r"^[a-z0-9_.*?-]{1,100}$")
 # A GitHub account name and a repo name: one path segment each, never . or ..
 OWNER_NAME = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-MAX_ITEMS = 50
 
 scopes.declare("github:read", "Read the org's GitHub repos, issues, pull requests and Actions runs", "github")
 scopes.declare(
     "github:write", "Create and change issues, pull requests, comments and files on GitHub (with confirm)", "github"
 )
-
-
-# The GitHub toolsets an agent gets. actions gives workflow runs and job logs
-GITHUB_TOOLSETS = "context,repos,issues,pull_requests,users,actions"
 
 
 def _github_headers(db, org_id: int) -> dict[str, str] | None:

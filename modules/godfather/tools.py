@@ -5,6 +5,14 @@ from core.tools import tool
 
 from . import connections, files, members, pod_spec, schedule, service, settings
 
+POD_ID = {"type": "string", "minLength": 1, "maxLength": 64}
+PATH = {"type": "string", "minLength": 1, "maxLength": 1000}
+DISCORD_IDS = {
+    "type": "array",
+    "items": {"type": "string", "pattern": "^[0-9]{5,25}$"},
+    "maxItems": pod_spec.MAX_ALLOWED_USERS,
+}
+
 
 @tool(
     "godfather.pods",
@@ -56,15 +64,6 @@ def godfather_pod_action(db, org, caller, pod_id: str, action: str):
 )
 def godfather_pod_members(db, org, caller, pod_id: str):
     return members.pod_members(db, org.id, pod_id)
-
-
-POD_ID = {"type": "string", "minLength": 1, "maxLength": 64}
-PATH = {"type": "string", "minLength": 1, "maxLength": 1000}
-DISCORD_IDS = {
-    "type": "array",
-    "items": {"type": "string", "pattern": "^[0-9]{5,25}$"},
-    "maxItems": pod_spec.MAX_ALLOWED_USERS,
-}
 
 
 def _object(properties: dict, required: tuple[str, ...] = (), **extra) -> dict:

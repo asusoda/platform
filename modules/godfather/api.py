@@ -22,6 +22,12 @@ from . import cli_login, connections, files, gpu_stock, members, pod_spec, sched
 
 godfather_blueprint = Blueprint("godfather", __name__)
 logger = get_logger(__name__)
+_NO_MEMBERS_INTENT = (
+    "Discord refused the member list. Turn on Server Members Intent for the bot in the Discord Developer Portal "
+    "(Bot > Privileged Gateway Intents), or search by name."
+)
+CLI = {"package": "godfather-cli", "install": "pip install godfather-cli"}
+_NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _body():
@@ -194,15 +200,6 @@ def find_members(db, org):
         if "403" in str(error) and not query:
             return {"error": _NO_MEMBERS_INTENT}, 503
         return {"error": "Discord did not answer the member search. Enter Discord ids."}, 503
-
-
-_NO_MEMBERS_INTENT = (
-    "Discord refused the member list. Turn on Server Members Intent for the bot in the Discord Developer Portal "
-    "(Bot > Privileged Gateway Intents), or search by name."
-)
-
-
-CLI = {"package": "godfather-cli", "install": "pip install godfather-cli"}
 
 
 @_member_route("", ["GET"])
@@ -441,9 +438,6 @@ def cli_callback():
         actor_id=discord_id,
     )
     return _page(f"Signed in to {org_name}.", token)
-
-
-_NO_STORE = {"Cache-Control": "no-store"}
 
 
 @godfather_blueprint.route("/<string:org_prefix>/cli/token", methods=["POST"])

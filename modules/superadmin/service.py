@@ -25,14 +25,19 @@ from modules.organizations.models import Organization
 from modules.superadmin.models import ServiceOwner
 
 logger = get_logger(__name__)
+ORG_HAS_PODS = "The org has apps or pods on a hosting provider. Delete them first, then delete the org"
+ERROR_ACTIONS = ("resolve", "reopen")
+MAX_ERROR_IDS = 200
+# A limit is near when the org uses this share of it or more
+NEAR = 0.8
+OWNERS = ("platform", "infrastructure", "org")
+MAX_SERVICE_NAME = 128
+SERVICE_ACTIONS = ("start", "stop", "restart")
 
 
 def is_superadmin(discord_id: object) -> bool:
     """Whether the Discord id is one of the ids in SYS_ADMIN."""
     return str(discord_id) in superadmin_ids()
-
-
-ORG_HAS_PODS = "The org has apps or pods on a hosting provider. Delete them first, then delete the org"
 
 
 # how do you delete EVERYTHING of an org without a list of all tables? you ask the tables. every table says what it
@@ -198,10 +203,6 @@ def set_officer_role(db, directory, org_id: int, data: Any) -> dict:
     return {"message": f"Officer role updated successfully for {org.name}", "organization": org.to_dict()}
 
 
-ERROR_ACTIONS = ("resolve", "reopen")
-MAX_ERROR_IDS = 200
-
-
 def change_errors(db, action: str, ids: Any) -> dict:
     """Resolve or reopen error groups of any org. Raises ServiceError: 404 for another action, 400 for bad ids."""
     if action not in ERROR_ACTIONS:
@@ -250,10 +251,6 @@ def add_organization(db, guild: dict) -> Organization:
     db.commit()
     logger.info("org added id=%s prefix=%s guild=%s", org.id, org.prefix, org.guild_id)
     return org
-
-
-# A limit is near when the org uses this share of it or more
-NEAR = 0.8
 
 
 # three small group by queries and then dict lookups, instead of asking three times for each org. with 50 orgs thats
@@ -341,10 +338,6 @@ def set_org_limits(db, org: Organization, changes: object, actor: str | None) ->
     return org_limits(db, org)
 
 
-OWNERS = ("platform", "infrastructure", "org")
-MAX_SERVICE_NAME = 128
-
-
 class ServerError(ServiceError):
     """A bad request about the server's services."""
 
@@ -427,9 +420,6 @@ def set_service_owner(db, name: str, body: Any, actor: str | None) -> dict:
     db.commit()
     logger.info("service owner set name=%s owner=%s org=%s actor=%s", name, owner, org_id, actor)
     return {"name": name, "owner": owner, "organization_id": org_id}
-
-
-SERVICE_ACTIONS = ("start", "stop", "restart")
 
 
 # one list in the dashboard, but behind it are three different things: our own apps, other containers, and systemd

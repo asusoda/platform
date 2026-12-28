@@ -47,6 +47,8 @@ logger = get_logger("knowledge.crawl")
 MAX_EVERY_HOURS = 24 * 30
 QUALITY_FLOOR_RATIO = 0.5
 QUALITY_FLOOR_MIN_CHARS = 500
+# An org id, None for the sources of shared submodules, or "all" for every source
+Owner = int | None | Literal["all"]
 
 
 def schedule(db, org_id: int, org_prefix: str, key: str, data: dict) -> dict:
@@ -219,10 +221,6 @@ def index_text(
     _write_version(db, source, rows, content_hash, model, text_chars=len(text))
     db.commit()
     return {"key": source.key, "changed": True, "chunks": len(rows)}
-
-
-# An org id, None for the sources of shared submodules, or "all" for every source
-Owner = int | None | Literal["all"]
 
 
 # who is next? the never tried ones first, then the oldest. but take one from each org in turn, otherwise the org

@@ -47,6 +47,7 @@ FIELD_NAME = 256
 FIELD_VALUE = 1024
 EMBED_FOOTER = 2048
 EMBED_TOTAL = 6000
+_server_sent: list[float] = []
 
 
 @dataclass(frozen=True)
@@ -240,7 +241,6 @@ def log_post(
     _log(org_id, None, source, ref, error)
 
 
-_server_sent: list[float] = []
 _server_lock = threading.Lock()
 
 

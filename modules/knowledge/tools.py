@@ -8,6 +8,14 @@ from modules.knowledge.content import catalog, find
 
 # Every tool here needs the knowledge module on for the caller's org
 tool = partial(_tool, module="knowledge")
+KEY = {"type": "string", "minLength": 1, "maxLength": 255}
+NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
+NAME = {
+    "type": "object",
+    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64}},
+    "required": ["name"],
+    "additionalProperties": False,
+}
 
 
 @tool(
@@ -41,10 +49,6 @@ def knowledge_search(
         window=window,
         embedder=embedder.for_org(db, org.id),
     )
-
-
-KEY = {"type": "string", "minLength": 1, "maxLength": 255}
-NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
 
 
 @tool(
@@ -321,14 +325,6 @@ _SOURCE_HELP = " ".join(f"{key}: {query.description}" for key, (_, query) in fin
 )
 def search_anything(db, org, caller, query: str, source: str | None = None):
     return find.find(db, org.id, org.prefix, query, source)
-
-
-NAME = {
-    "type": "object",
-    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64}},
-    "required": ["name"],
-    "additionalProperties": False,
-}
 
 
 @_tool(

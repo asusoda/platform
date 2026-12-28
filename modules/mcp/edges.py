@@ -36,6 +36,29 @@ logger = get_logger(__name__)
 
 # A body larger than this is not read for the step-up check; the SDK refuses it later
 MAX_CHECKED_BODY = 4 * 1024 * 1024
+# The registration fields whose values RefusalLog writes. The other fields get their names only
+LOGGED_FIELDS = (
+    "client_name",
+    "redirect_uris",
+    "token_endpoint_auth_method",
+    "grant_types",
+    "response_types",
+    "application_type",
+    "scope",
+    "client_uri",
+    "software_id",
+)
+MAX_LOGGED_BODY = 64 * 1024
+# The form fields of /token and /revoke whose values RefusalLog writes. The others get "present" only
+LOGGED_FORM_FIELDS = (
+    "grant_type",
+    "client_id",
+    "redirect_uri",
+    "scope",
+    "resource",
+    "token_type_hint",
+    "client_assertion_type",
+)
 
 
 def _header(scope, name: bytes) -> str | None:
@@ -258,19 +281,6 @@ class IssuerOnErrors:
         return await self.app(scope, receive, with_iss)
 
 
-# The registration fields whose values RefusalLog writes. The other fields get their names only
-LOGGED_FIELDS = (
-    "client_name",
-    "redirect_uris",
-    "token_endpoint_auth_method",
-    "grant_types",
-    "response_types",
-    "application_type",
-    "scope",
-    "client_uri",
-    "software_id",
-)
-MAX_LOGGED_BODY = 64 * 1024
 # A URL in a log line: a scheme, then anything up to a space, quote or bracket. It runs through
 # backslashes, so an escaped character cannot end a URL early and leave its query behind
 URL_IN_TEXT = re.compile(r"""\b[A-Za-z][A-Za-z0-9+.\-]*:/[^\s"'<>]*""")
@@ -326,18 +336,6 @@ def registration_summary(body: bytes) -> str:
     others = sorted(str(field) for field in fields if field not in LOGGED_FIELDS)
     # json.dumps escapes newlines and other control characters, so a field name cannot forge a log line
     return redact_urls(f"{json.dumps(shown, default=str)[:1000]} other fields: {json.dumps(others)[:500]}")
-
-
-# The form fields of /token and /revoke whose values RefusalLog writes. The others get "present" only
-LOGGED_FORM_FIELDS = (
-    "grant_type",
-    "client_id",
-    "redirect_uri",
-    "scope",
-    "resource",
-    "token_type_hint",
-    "client_assertion_type",
-)
 
 
 def form_summary(body: bytes, authorization: str | None) -> str:

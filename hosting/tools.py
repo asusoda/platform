@@ -9,6 +9,7 @@ from hosting import app_mcp, deploys, service, shared, templates
 
 # Every tool here needs the runpod module on for the caller's org
 tool = partial(_tool, module="hosting")
+NAME = {"type": "string", "minLength": 1, "maxLength": 64}
 
 
 @tool(
@@ -19,9 +20,6 @@ tool = partial(_tool, module="hosting")
 def apps_list(db, org, caller):
     apps = service.list_apps(db, org.id)
     return {"apps": [{key: value for key, value in app.items() if key != "manifest"} for app in apps]}
-
-
-NAME = {"type": "string", "minLength": 1, "maxLength": 64}
 
 
 @tool(

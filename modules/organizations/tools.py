@@ -5,6 +5,8 @@ from core.tools import ToolError, tool
 from modules.auth import machine_tokens, scopes
 from modules.organizations import service
 
+SECRET_NAME = {"type": "string", "minLength": 1, "maxLength": 100}
+
 
 @tool(
     "org.info", description="The organization's name, prefix, description and which modules are on.", scope="org:read"
@@ -96,9 +98,6 @@ def org_settings(db, org, caller):
 )
 def org_update_settings(db, org, caller, **changes):
     return service.set_settings(db, org, changes)
-
-
-SECRET_NAME = {"type": "string", "minLength": 1, "maxLength": 100}
 
 
 @tool(

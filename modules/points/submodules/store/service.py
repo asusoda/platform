@@ -28,6 +28,7 @@ scopes.declare("store:write", "Add, change and delete products, and change the s
 
 ORDER_STATUSES = ["pending", "processing", "shipped", "delivered", "cancelled"]
 MAX_IDS = 100
+PRICES_CHANGED = "Prices have changed. Reload the store and try again."
 
 
 class StoreError(ServiceError):
@@ -496,8 +497,6 @@ def delete_orders(db, org_id, ids: list[int]) -> dict:
 
 
 # Bodies of the store routes
-
-PRICES_CHANGED = "Prices have changed. Reload the store and try again."
 
 
 def _iso(value) -> str | None:

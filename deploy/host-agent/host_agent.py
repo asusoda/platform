@@ -29,6 +29,8 @@ from pathlib import Path
 VERSION = 1
 NPM_DATABASE = "/var/www/nginx-proxy-manager/data/database.sqlite"
 UNITS = {"k": 10**3, "m": 10**6, "g": 10**9, "t": 10**12}
+# A temporary file older than this is left from a run that was killed
+STALE_SECONDS = 600
 
 
 def _run(*args: str) -> str:
@@ -197,8 +199,6 @@ def snapshot(root: str, extra_ports: list[int], npm_database: str) -> dict:
 
 
 logger = logging.getLogger("host_agent")
-# A temporary file older than this is left from a run that was killed
-STALE_SECONDS = 600
 
 
 # write to a temp file and then rename. a rename is all or nothing, so the api sees the old file or the new one,

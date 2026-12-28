@@ -51,6 +51,9 @@ WORKERS = 8  # checks that run at the same time
 # A check is due this much before its interval ends, so that a monitor with a 1 minute interval runs on each tick
 DUE_EARLY = datetime.timedelta(seconds=15)
 RETENTION_DAYS = int(os.environ.get("UPTIME_RETENTION_DAYS", "30"))
+# A check: ("url", url, error) for an HTTP probe, or ("app", provider, pod_id, port, check) for the app's own
+# health check through its provider
+Job = tuple
 
 
 class UptimeError(ServiceError):
@@ -331,11 +334,6 @@ def _app_url(app: App) -> tuple[str | None, str | None]:
     if manifest.get("url"):
         return str(manifest["url"]), None
     return None, f"The app {app.name} has no pod and no url yet"
-
-
-# A check: ("url", url, error) for an HTTP probe, or ("app", provider, pod_id, port, check) for the app's own
-# health check through its provider
-Job = tuple
 
 
 def _target(db, monitor: UptimeMonitor) -> Job:

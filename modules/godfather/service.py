@@ -57,6 +57,19 @@ limits.declare(
     unit="pods",
     usage=lambda db, org_id: db.query(ComputePod).filter_by(organization_id=org_id).count(),
 )
+# The settings of a pod that a recreate sends again. Env values are not stored, so env is not copied.
+RECREATE_KEYS = (
+    "name",
+    "cloud_type",
+    "use_cpu_only",
+    "volume_in_gb",
+    "container_disk_in_gb",
+    "volume_mount_path",
+    "cpu_flavor",
+    "vcpu_count",
+    "gpu_type_id",
+    "member_setup",
+)
 
 
 def _pod_dict(row: ComputePod, live: dict | None) -> dict:
@@ -225,21 +238,6 @@ def _row(org_id: int, provider: hosting.HostingProvider, settings: dict, info: I
         image_digest=info.digest if info else None,
         image_version=info.version if info else None,
     )
-
-
-# The settings of a pod that a recreate sends again. Env values are not stored, so env is not copied.
-RECREATE_KEYS = (
-    "name",
-    "cloud_type",
-    "use_cpu_only",
-    "volume_in_gb",
-    "container_disk_in_gb",
-    "volume_mount_path",
-    "cpu_flavor",
-    "vcpu_count",
-    "gpu_type_id",
-    "member_setup",
-)
 
 
 # order matters: make the new one first, and only delete the old one when the new one is there and saved. if it

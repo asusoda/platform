@@ -52,6 +52,15 @@ LEGACY_SWITCHES = {
 # search tool belonged to integrations before knowledge.web, and an org with integrations on and knowledge off
 # keeps it.
 LEGACY_PARENTS = {"knowledge.web": "integrations"}
+BRANDING_KEYS = ("logo_url", "accent_color", "website_url")
+MAX_URL = 500
+MAX_DESCRIPTION = 500
+SETTING_KEYS = ("description",)
+# Org config keys that their own routes write. PUT settings keeps their stored values.
+# this route takes the config from the request body. and once it took all of it, so an officer could just write
+# access.knowledge_publisher in there and give their own org the right to publish for everyone. so now these keys
+# always keep what is stored, no matter what the body says.
+OWN_ROUTE_KEYS = ("modules", "leetcode", "knowledge", "branding", "dashboard", "godfather", "access")
 
 
 def switch_keys() -> list[str]:
@@ -81,8 +90,6 @@ PREFIX_PATTERN = re.compile(r"^(?!.*--)[a-z0-9_-]{2,20}$")
 # First path parts of the dashboard that are not an org, so no org may take them as its prefix
 RESERVED_PREFIXES = frozenset({"admin", "auth", "login", "store", "godfather"})
 ACCENT_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
-BRANDING_KEYS = ("logo_url", "accent_color", "website_url")
-MAX_URL = 500
 
 
 def find_by_prefix(db, prefix: str | None, *, active_only: bool = False) -> Organization | None:
@@ -306,10 +313,6 @@ def set_branding(db, org: Organization, changes: object) -> dict:
     return branding(org)
 
 
-MAX_DESCRIPTION = 500
-SETTING_KEYS = ("description",)
-
-
 def settings(org: Organization) -> dict:
     """The org's name, prefix and description."""
     return {"name": org.name, "prefix": org.prefix, "description": org.description}
@@ -325,13 +328,6 @@ def set_settings(db, org: Organization, changes: object) -> dict:
     org.description = value.strip() if value else None
     db.commit()
     return settings(org)
-
-
-# Org config keys that their own routes write. PUT settings keeps their stored values.
-# this route takes the config from the request body. and once it took all of it, so an officer could just write
-# access.knowledge_publisher in there and give their own org the right to publish for everyone. so now these keys
-# always keep what is stored, no matter what the body says.
-OWN_ROUTE_KEYS = ("modules", "leetcode", "knowledge", "branding", "dashboard", "godfather", "access")
 
 
 def _check_new_prefix(db, org: Organization, prefix: object) -> str:

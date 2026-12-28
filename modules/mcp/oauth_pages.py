@@ -121,6 +121,8 @@ HEADERS = {
     ),
     "Referrer-Policy": "no-referrer",
 }
+AGAIN = "Connect again from your MCP client."
+WARNING = 'style="padding: 0.75rem; border: 1px solid #b26a00; background: #fff4e5"'
 
 
 def login_url(key: str) -> str:
@@ -148,9 +150,6 @@ def _page(title: str, body: str, status: int = 200, width: str = "36rem") -> HTM
 
 def _message(message: str, status: int) -> HTMLResponse:
     return _page("Platform sign-in", f"<p>{html.escape(message)}</p>", status)
-
-
-AGAIN = "Connect again from your MCP client."
 
 
 def _with_cookie(response: Response, value: str | None) -> Response:
@@ -225,9 +224,6 @@ def _limit_inputs(texts: dict[str, str]) -> str:
         "<code>github.*issue*</code> for tools.</p>"
         f"{''.join(groups)}</fieldset>"
     )
-
-
-WARNING = 'style="padding: 0.75rem; border: 1px solid #b26a00; background: #fff4e5"'
 
 
 # anybody can register a client and call it "Claude". so we have to be honest on this page about what we really

@@ -46,6 +46,8 @@ limits.declare(
 )
 SERVER_APPS_LIMIT = "runpod.server_apps"
 SERVER_MEMORY_LIMIT = "runpod.server_memory_mb"
+ACTIONS = ("start", "stop", "restart")
+MAX_LOG_LINES = 1000
 
 
 def _server_apps(db, org_id: int) -> list[App]:
@@ -252,10 +254,6 @@ def pod(db, org_id: int | None, name: str) -> dict | None:
         return base.client_for(db, org_id, app.provider).get_pod(str(app.pod_id))
     except hosting.HostingError as error:
         raise AppError(error.message, 502) from error
-
-
-ACTIONS = ("start", "stop", "restart")
-MAX_LOG_LINES = 1000
 
 
 def _deployed(db, org_id: int | None, name: str) -> tuple[App, hosting.HostingClient]:

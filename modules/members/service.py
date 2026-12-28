@@ -23,6 +23,12 @@ logger = get_logger(__name__)
 
 scopes.declare("members:read", "Read the org's members with emails, student IDs, profile fields and points history")
 scopes.declare("members:write", "Add and change the org's members, and add the members of its Discord server")
+SYNC_CHUNK = 500
+NO_DIRECTORY = "Discord is not set up on the API, so the server cannot be read."
+NO_MEMBERS_INTENT = (
+    "Discord refused the member list. Turn on Server Members Intent for the bot in the Discord Developer Portal "
+    "(Bot > Privileged Gateway Intents)."
+)
 
 
 class MemberError(ServiceError):
@@ -406,13 +412,6 @@ def get_or_create_user_from_clerk(db, org_id, clerk_user, email):
 
 
 # Members from the org's Discord server
-
-SYNC_CHUNK = 500
-NO_DIRECTORY = "Discord is not set up on the API, so the server cannot be read."
-NO_MEMBERS_INTENT = (
-    "Discord refused the member list. Turn on Server Members Intent for the bot in the Discord Developer Portal "
-    "(Bot > Privileged Gateway Intents)."
-)
 
 
 # one for the whole process, so everybody shares the same discord cache.

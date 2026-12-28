@@ -38,6 +38,10 @@ TIMEOUT_SECONDS = 30
 MAX_BYTES = 10_000_000
 MAX_REDIRECTS = 5
 ROBOTS_CACHE_SECONDS = 3600
+#: Pages of a fetched PDF that are read. Hours sheets and flyers are a few pages.
+MAX_PDF_PAGES = 50
+FIRECRAWL_URL_SECRET = "firecrawl_url"  # nosec B105 - the name of an org secret, not its value
+FIRECRAWL_KEY_SECRET = "firecrawl_api_key"  # nosec B105 - the name of an org secret, not its value
 
 
 # two kinds of "no". this one means try again later, the other one (FetchRejected) means dont bother.
@@ -144,10 +148,6 @@ def fetch_http(url: str, headers: dict[str, str] | None = None) -> Fetched:
     return Fetched(url=response.url, body=response.body, content_type=response.content_type, text=pdf_text(response))
 
 
-#: Pages of a fetched PDF that are read. Hours sheets and flyers are a few pages.
-MAX_PDF_PAGES = 50
-
-
 def pdf_text(response: _Response) -> str | None:
     """The text of a PDF response, or None when it is not a PDF or cannot be read."""
     if "pdf" not in response.content_type.lower() and not response.body.startswith(b"%PDF"):
@@ -183,10 +183,6 @@ def parse_firecrawl(url: str, payload: Any) -> Fetched:
         title=title if isinstance(title, str) else None,
         text=markdown,
     )
-
-
-FIRECRAWL_URL_SECRET = "firecrawl_url"  # nosec B105 - the name of an org secret, not its value
-FIRECRAWL_KEY_SECRET = "firecrawl_api_key"  # nosec B105 - the name of an org secret, not its value
 
 
 @dataclass(frozen=True)
