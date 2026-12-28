@@ -76,10 +76,10 @@ export function superadminRoutes(at: At) {
       memory: { total: 7.75 * GB, available: 4.9 * GB },
       disk: { total: 96 * GB, used: 48 * GB, free: 48 * GB },
       database_bytes: 1.1 * 1024 ** 2,
-      database: 'sqlite',
+      database: 'postgresql',
       container: { memory_used: 0.29 * GB, memory_limit: 1.5 * GB, cpu_limit: 1.5, process_uptime_seconds: 5 * 3600 + 12 * 60 },
       bot_ready: true,
-      jobs: { backend: 'inline', queue: null },
+      jobs: { backend: 'procrastinate', queue: { todo: 2, doing: 1 } },
     },
     '/api/superadmin/server/services': { agent: { age_seconds: 12, stale: false }, services: buildServices(org) },
     '/api/superadmin/server/services/crm_server/logs': {

@@ -27,7 +27,7 @@ function buildProducts(at: At) {
   });
   return [
     product(1, 'Club hoodie', 'Apparel', 250, 14, -3 * DAY),
-    product(2, 'Rover sticker submodule', 'Stickers', 20, 120, -12 * DAY),
+    product(2, 'Rover sticker pack', 'Stickers', 20, 120, -12 * DAY),
     product(3, 'Arduino starter kit', 'Hardware', 180, 0, -1 * DAY),
     product(4, 'Competition T-shirt', 'Apparel', 120, 32, -20 * DAY),
     product(5, 'Servo motor', 'Hardware', 40, 25, -6 * DAY),
