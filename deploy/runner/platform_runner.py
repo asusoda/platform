@@ -55,10 +55,19 @@ ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 CONTAINER_PATH = re.compile(r"^/[A-Za-z0-9_./-]{0,250}$")
 # A container or systemd unit that the policy lets the superadmin control
 HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+CONTROL_ACTIONS = ("start", "stop", "restart")
+LABEL = "platform.managed"
 MAX_LOG_LINES = 1000
+MAX_LOG_CHARACTERS = 200_000
 MAX_BODY = 200_000
 MAX_ENV_VALUE = 20_000
-LABEL = "platform.managed"
+MAX_ARGUMENTS = 32
+MAX_ARGUMENT = 500
+MIN_MEMORY_MB = 16
+MIN_CPUS = 0.05
+PIDS_LIMIT = "512"
+PULL_TIMEOUT_SECONDS = 900
+HEALTH_TIMEOUT_SECONDS = 5
 MAX_COMMAND_OUTPUT = 20_000
 COMMAND_TIMEOUT_SECONDS = 600
 MAX_SHELL_COMMAND = 4000
@@ -82,10 +91,16 @@ class Refused(Exception):
 # podman
 
 
-def podman(*args: str, check: bool = True, timeout: int = 300) -> str:
-    path = shutil.which("podman")
+def _require_program(name: str) -> str:
+    """The path of a program, or Refused when the server does not have it."""
+    path = shutil.which(name)
     if path is None:
-        raise Refused("podman is not installed on this server", 500)
+        raise Refused(f"{name} is not installed on this server", 500)
+    return path
+
+
+def podman(*args: str, check: bool = True, timeout: int = 300) -> str:
+    path = _require_program("podman")
     result = subprocess.run(  # nosec B603 - fixed command, arguments checked against the policy
         [path, *args], capture_output=True, text=True, timeout=timeout, check=False
     )
@@ -96,9 +111,7 @@ def podman(*args: str, check: bool = True, timeout: int = 300) -> str:
 
 def exists(*args: str) -> bool:
     """Whether a podman exists check (image exists, network exists) answers yes."""
-    path = shutil.which("podman")
-    if path is None:
-        raise Refused("podman is not installed on this server", 500)
+    path = _require_program("podman")
     result = subprocess.run([path, *args], capture_output=True, timeout=60, check=False)  # nosec B603 - fixed command
     return result.returncode == 0
 
@@ -114,30 +127,32 @@ def _inspect(name: str) -> dict | None:
 
 def managed() -> list[dict]:
     """Every container the runner made, as podman inspect shows it."""
-    names = [
-        name for name in podman("ps", "-a", "--filter", f"label={LABEL}=1", "--format", "{{.Names}}").split() if name
-    ]
-    return [info for info in (_inspect(name) for name in names) if info]
+    return _list_containers(f"label={LABEL}=1")
 
 
 def _network_members(network: str) -> list[dict]:
     """The containers on a network, running or stopped, as podman inspect shows them."""
-    names = [
-        name for name in podman("ps", "-a", "--filter", f"network={network}", "--format", "{{.Names}}").split() if name
-    ]
-    return [info for info in (_inspect(name) for name in names) if info]
+    return _list_containers(f"network={network}")
+
+
+def _list_containers(podman_filter: str) -> list[dict]:
+    found = []
+    for name in podman("ps", "-a", "--filter", podman_filter, "--format", "{{.Names}}").split():
+        info = _inspect(name)
+        # it can be gone again between the list and the inspect
+        if info:
+            found.append(info)
+    return found
 
 
 def _output(*args: str) -> str:
     """stdout and stderr of a read-only command, such as podman logs, which writes the container's stderr to its
     own."""
-    path = shutil.which(args[0])
-    if path is None:
-        raise Refused(f"{args[0]} is not installed on this server", 500)
+    path = _require_program(args[0])
     result = subprocess.run(  # nosec B603 - fixed command, checked names
         [path, *args[1:]], capture_output=True, text=True, timeout=30, check=False
     )
-    return (result.stdout + result.stderr)[-200_000:]
+    return (result.stdout + result.stderr)[-MAX_LOG_CHARACTERS:]
 
 
 # The policy
@@ -172,7 +187,7 @@ def _section(policy: dict, org: str | None) -> dict:
 
 # realpath first, then compare. /data/../etc looks like its inside /data, and a symlink can point anywhere. so
 # follow it to where it really ends and check that.
-def _allowed_host_path(policy: dict, org: str | None, path: str) -> bool:
+def _is_allowed_host_path(policy: dict, org: str | None, path: str) -> bool:
     real = os.path.realpath(path)
     for allowed in _section(policy, org).get("host_paths") or []:
         base = os.path.realpath(allowed)
@@ -205,6 +220,10 @@ def network_name(org: str | None, group: str | None) -> str:
 def legacy_network(org: str | None, group: str | None) -> str:
     """The network name of an earlier runner. Another org's network can have this name too."""
     return f"platform-{org or 'shared'}" + (f"-{group}" if group else "")
+
+
+def _owner_label(org: str | None) -> str:
+    return "platform.shared=1" if org is None else f"platform.org={org}"
 
 
 def _labels(info: dict) -> dict:
@@ -246,21 +265,25 @@ def find(org: str | None, app: str) -> dict | None:
 # Containers as the API sees them
 
 
+def _networks(info: dict) -> dict[str, dict]:
+    """The networks of a container by name, each with the container's address on it."""
+    return (info.get("NetworkSettings") or {}).get("Networks") or {}
+
+
 def _memory_mb(info: dict) -> int:
     return int((info.get("HostConfig") or {}).get("Memory") or 0) // (1024 * 1024)
 
 
 def _published(info: dict) -> list[tuple[int, int]]:
     """The (container port, host port) pairs of a container."""
-    bindings = (info.get("HostConfig") or {}).get("PortBindings") or {}
-    return sorted(
-        {
-            (int(key.split("/")[0]), int(bind["HostPort"]))
-            for key, binds in bindings.items()
-            for bind in binds or []
-            if bind.get("HostPort")
-        }
-    )
+    pairs = set()
+    # podman gives {"80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "20001"}, ...]}, one entry for each address
+    for key, bindings in ((info.get("HostConfig") or {}).get("PortBindings") or {}).items():
+        container_port = int(key.split("/")[0])
+        for binding in bindings or []:
+            if binding.get("HostPort"):
+                pairs.add((container_port, int(binding["HostPort"])))
+    return sorted(pairs)
 
 
 def describe(info: dict) -> dict:
@@ -286,97 +309,146 @@ def describe(info: dict) -> dict:
 # The checks of a run request
 
 
-def check(policy: dict, org: str | None, app: str, body: dict) -> dict:
+# one function for each part of the request. each one gives back the clean value or refuses, and what comes out of
+# here is the only thing that ever gets near a podman command.
+def validate_request(policy: dict, org: str | None, app: str, body: dict) -> dict:
     """The run request after the policy checks, with each volume's host path. org None is a shared app. Raises
     Refused."""
     if (org is not None and not ORG.match(org)) or not APP.match(app):
         raise Refused("org is an org prefix, and app is lowercase letters, digits and single dashes")
-    image = body.get("image")
-    if not isinstance(image, str) or not IMAGE.match(image):
-        raise Refused("image must be a name with a tag or a sha256 digest")
-    if not any(image.startswith(prefix) for prefix in policy["registries"]):
-        raise Refused(f"image must come from one of: {', '.join(policy['registries'])}")
-
-    env = body.get("env") or {}
-    if not isinstance(env, dict) or not all(
-        isinstance(name, str) and ENV_KEY.match(name) and isinstance(value, str) and len(value) <= MAX_ENV_VALUE
-        for name, value in env.items()
-    ):
-        raise Refused("env must map variable names to text")
-
-    memory = body.get("memory_mb")
-    if not isinstance(memory, int) or isinstance(memory, bool) or not 16 <= memory <= policy["memory_mb_max"]:
-        raise Refused(f"memory_mb must be a whole number from 16 to {policy['memory_mb_max']}")
-    _within_memory(policy, org, app, memory)
-    cpus = body.get("cpus", 0.5)
-    if not isinstance(cpus, (int, float)) or isinstance(cpus, bool) or not 0.05 <= cpus <= policy["cpus_max"]:
-        raise Refused(f"cpus must be from 0.05 to {policy['cpus_max']}")
-
-    org_ports = set(_section(policy, org).get("host_ports") or [])
-    low, high = policy["port_range"]
-    ports = []
-    for port in body.get("ports") or []:
-        if not isinstance(port, dict) or not isinstance(port.get("container"), int):
-            raise Refused("each port needs a container port number")
-        host = port.get("host")
-        if host is not None and (not isinstance(host, int) or not (host in org_ports or low <= host <= high)):
-            raise Refused(f"host port {host} is not allowed for {org}: use {low} to {high}")
-        if not 1 <= port["container"] <= 65535:
-            raise Refused("a container port is from 1 to 65535")
-        public = host is not None and host in set(_section(policy, org).get("public_ports") or [])
-        ports.append({"container": port["container"], "host": host, "public": public})
-
-    volumes = []
-    for volume in body.get("volumes") or []:
-        if not isinstance(volume, dict) or not isinstance(volume.get("path"), str):
-            raise Refused("each volume needs a path in the container")
-        if not CONTAINER_PATH.match(volume["path"]) or ".." in volume["path"]:
-            raise Refused("a volume path must be an absolute path in the container")
-        if volume.get("name"):
-            if not NAME.match(str(volume["name"])):
-                raise Refused("a volume name is lowercase letters, digits and dashes")
-            # .shared cannot be an org prefix, which has no dots
-            host = str(Path(policy["data_root"], org or ".shared", app, str(volume["name"])))
-        elif volume.get("host"):
-            host = str(volume["host"])
-            if not _allowed_host_path(policy, org, host):
-                raise Refused(f"the host path {host} is not allowed for {org}", 403)
-        else:
-            raise Refused("a volume needs a name or an allowed host path")
-        volumes.append({"host": host, "path": volume["path"], "read_only": bool(volume.get("read_only"))})
-    command = body.get("command") or []
-    if (
-        not isinstance(command, list)
-        or len(command) > 32
-        or not all(isinstance(argument, str) and len(argument) <= 500 for argument in command)
-    ):
-        raise Refused("command must be a list of up to 32 arguments")
-    workdir = body.get("workdir")
-    if workdir is not None and (not isinstance(workdir, str) or not CONTAINER_PATH.match(workdir) or ".." in workdir):
-        raise Refused("workdir must be an absolute path in the container")
-    group, alias = body.get("group"), body.get("alias")
-    if group is not None and (not isinstance(group, str) or not APP.match(group)):
-        raise Refused("group is lowercase letters, digits and single dashes")
-    if alias is not None and (not isinstance(alias, str) or not NAME.match(alias)):
-        raise Refused("alias is lowercase letters, digits and dashes")
     # Postgres and Redis drop to their own user with gosu, which no-new-privileges stops on this kernel
-    no_new_privileges = app not in (_section(policy, org).get("no_new_privileges_off") or [])
+    may_change_user = app in (_section(policy, org).get("no_new_privileges_off") or [])
     return {
-        "image": image,
-        "no_new_privileges": no_new_privileges,
-        "env": env,
-        "memory_mb": memory,
-        "cpus": float(cpus),
-        "ports": ports,
-        "volumes": volumes,
-        "command": command,
-        "workdir": workdir,
-        "group": group,
-        "alias": alias,
+        "image": _validate_image(policy, body.get("image")),
+        "no_new_privileges": not may_change_user,
+        "env": _validate_env(body.get("env") or {}),
+        "memory_mb": _validate_memory(policy, org, app, body.get("memory_mb")),
+        "cpus": _validate_cpus(policy, body.get("cpus", 0.5)),
+        "ports": [_validate_port(policy, org, port) for port in body.get("ports") or []],
+        "volumes": [_validate_volume(policy, org, app, volume) for volume in body.get("volumes") or []],
+        "command": _validate_command(body.get("command") or []),
+        "workdir": _validate_workdir(body.get("workdir")),
+        "group": _validate_name(body.get("group"), APP, "group is lowercase letters, digits and single dashes"),
+        "alias": _validate_name(body.get("alias"), NAME, "alias is lowercase letters, digits and dashes"),
     }
 
 
-def _within_memory(policy: dict, org: str | None, app: str, memory: int) -> None:
+def _validate_image(policy: dict, image: object) -> str:
+    if not isinstance(image, str) or not IMAGE.match(image):
+        raise Refused("image must be a name with a tag or a sha256 digest")
+    if not image.startswith(tuple(policy["registries"])):
+        raise Refused(f"image must come from one of: {', '.join(policy['registries'])}")
+    return image
+
+
+def _validate_env(env: object) -> dict[str, str]:
+    refused = Refused("env must map variable names to text")
+    if not isinstance(env, dict):
+        raise refused
+    for name, value in env.items():
+        if not isinstance(name, str) or not ENV_KEY.match(name):
+            raise refused
+        if not isinstance(value, str) or len(value) > MAX_ENV_VALUE:
+            raise refused
+    return env
+
+
+def _validate_memory(policy: dict, org: str | None, app: str, memory: object) -> int:
+    # isinstance(True, int) is true in python, so the bool has to be sorted out by hand.
+    if (
+        not isinstance(memory, int)
+        or isinstance(memory, bool)
+        or not MIN_MEMORY_MB <= memory <= policy["memory_mb_max"]
+    ):
+        raise Refused(f"memory_mb must be a whole number from {MIN_MEMORY_MB} to {policy['memory_mb_max']}")
+    _ensure_memory_left(policy, org, app, memory)
+    return memory
+
+
+def _validate_cpus(policy: dict, cpus: object) -> float:
+    if not isinstance(cpus, (int, float)) or isinstance(cpus, bool) or not MIN_CPUS <= cpus <= policy["cpus_max"]:
+        raise Refused(f"cpus must be from {MIN_CPUS} to {policy['cpus_max']}")
+    return float(cpus)
+
+
+def _validate_port(policy: dict, org: str | None, port: object) -> dict:
+    """The container port, the host port that publishes it (None for no publishing), and whether that is public."""
+    if not isinstance(port, dict) or not isinstance(port.get("container"), int):
+        raise Refused("each port needs a container port number")
+    host = port.get("host")
+    if host is not None and not _may_publish(policy, org, host):
+        low, high = policy["port_range"]
+        raise Refused(f"host port {host} is not allowed for {org}: use {low} to {high}")
+    if not 1 <= port["container"] <= 65535:
+        raise Refused("a container port is from 1 to 65535")
+    public = host is not None and host in (_section(policy, org).get("public_ports") or [])
+    return {"container": port["container"], "host": host, "public": public}
+
+
+def _may_publish(policy: dict, org: str | None, host: object) -> bool:
+    """Whether the org may use this host port: one of its own ports, or one in the policy's range."""
+    if not isinstance(host, int):
+        return False
+    low, high = policy["port_range"]
+    return low <= host <= high or host in (_section(policy, org).get("host_ports") or [])
+
+
+def _validate_volume(policy: dict, org: str | None, app: str, volume: object) -> dict:
+    """The host path, the path in the container, and whether the container may only read it."""
+    if not isinstance(volume, dict) or not isinstance(volume.get("path"), str):
+        raise Refused("each volume needs a path in the container")
+    if not _is_container_path(volume["path"]):
+        raise Refused("a volume path must be an absolute path in the container")
+    host = _volume_host_path(policy, org, app, volume)
+    return {"host": host, "path": volume["path"], "read_only": bool(volume.get("read_only"))}
+
+
+def _volume_host_path(policy: dict, org: str | None, app: str, volume: dict) -> str:
+    """The folder of a named volume under data_root, or a host path that the policy allows for the org."""
+    if volume.get("name"):
+        if not NAME.match(str(volume["name"])):
+            raise Refused("a volume name is lowercase letters, digits and dashes")
+        # .shared cannot be an org prefix, which has no dots
+        return str(Path(policy["data_root"], org or ".shared", app, str(volume["name"])))
+    if volume.get("host"):
+        host = str(volume["host"])
+        if not _is_allowed_host_path(policy, org, host):
+            raise Refused(f"the host path {host} is not allowed for {org}", 403)
+        return host
+    raise Refused("a volume needs a name or an allowed host path")
+
+
+def _validate_command(command: object) -> list[str]:
+    refused = Refused(f"command must be a list of up to {MAX_ARGUMENTS} arguments")
+    if not isinstance(command, list) or len(command) > MAX_ARGUMENTS:
+        raise refused
+    for argument in command:
+        if not isinstance(argument, str) or len(argument) > MAX_ARGUMENT:
+            raise refused
+    return command
+
+
+def _validate_workdir(workdir: object) -> str | None:
+    if workdir is None:
+        return None
+    if not isinstance(workdir, str) or not _is_container_path(workdir):
+        raise Refused("workdir must be an absolute path in the container")
+    return workdir
+
+
+def _validate_name(name: object, pattern: re.Pattern, message: str) -> str | None:
+    if name is None:
+        return None
+    if not isinstance(name, str) or not pattern.match(name):
+        raise Refused(message)
+    return name
+
+
+def _is_container_path(path: str) -> bool:
+    return bool(CONTAINER_PATH.match(path)) and ".." not in path
+
+
+def _ensure_memory_left(policy: dict, org: str | None, app: str, memory: int) -> None:
     """Raise Refused when the app would put the server over memory_mb_total. The app's own container does not count."""
     others = sum(_memory_mb(info) for info in managed() if not owns(info, org, app))
     if others + memory > policy["memory_mb_total"]:
@@ -387,7 +459,7 @@ def _within_memory(policy: dict, org: str | None, app: str, memory: int) -> None
 
 
 # a stopped container counts too. it wants its port back the moment it starts again.
-def _ports_free(org: str | None, ports: list[dict]) -> None:
+def _ensure_ports_free(org: str | None, ports: list[dict]) -> None:
     """Raise Refused when a container of another org, running or stopped, publishes one of the host ports."""
     wanted = {port["host"] for port in ports if port["host"] is not None}
     for info in managed():
@@ -409,28 +481,14 @@ def ensure_bridge(policy: dict) -> None:
     if exists("container", "exists", BRIDGE):
         podman("start", BRIDGE, check=False)
         return
-    podman(
-        "run",
-        "-d",
-        "--name",
-        BRIDGE,
-        "--network",
-        "podman",
-        "--restart",
-        "always",
-        "--memory",
-        "16m",
-        "--entrypoint",
-        "sleep",
-        policy["bridge_image"],
-        "infinity",
-    )
+    options = ["-d", "--name", BRIDGE, "--network", "podman", "--restart", "always", "--memory", "16m"]
+    podman("run", *options, "--entrypoint", "sleep", policy["bridge_image"], "infinity")
 
 
 def _ensure_network(network: str, org: str | None, group: str | None) -> None:
     if exists("network", "exists", network):
         return
-    labels = ["--label", f"{LABEL}=1", "--label", f"platform.org={org}" if org is not None else "platform.shared=1"]
+    labels = ["--label", f"{LABEL}=1", "--label", _owner_label(org)]
     if group:
         labels += ["--label", f"platform.group={group}"]
     podman("network", "create", *labels, network)
@@ -446,11 +504,12 @@ def _join_legacy_network(org: str | None, group: str | None, network: str, name:
     old = legacy_network(org, group)
     if not exists("network", "exists", old):
         return
-    members = [m for m in _network_members(old) if m["Name"].lstrip("/") != name]
-    if not all(_in_group(other, org, group) for other in members):
+    members = [member for member in _network_members(old) if member["Name"].lstrip("/") != name]
+    if not all(_in_group(member, org, group) for member in members):
         return
-    if any(network not in ((other.get("NetworkSettings") or {}).get("Networks") or {}) for other in members):
-        podman("network", "connect", *(["--alias", alias] if alias else []), old, name, check=False)
+    if not all(network in _networks(member) for member in members):
+        alias_option = ["--alias", alias] if alias else []
+        podman("network", "connect", *alias_option, old, name, check=False)
         return
     for member in members:
         podman("network", "disconnect", old, str(member["Id"]), check=False)
@@ -461,7 +520,7 @@ def run(policy: dict, org: str | None, app: str, body: dict) -> dict:
     """Pull the image, then replace the app's container with one from the request. Returns the new container.
 
     A container of the app under its legacy name is removed before the new one starts, as --replace does."""
-    request = check(policy, org, app, body)
+    request = validate_request(policy, org, app, body)
     name = container_name(org, app)
     ensure_bridge(policy)
     # The apps of one group (the parts of one app) share a network, where each part answers to its alias
@@ -469,67 +528,20 @@ def run(policy: dict, org: str | None, app: str, body: dict) -> dict:
     # check, then create. if two deploys do that at the same time, both see enough free memory and both start. so
     # one at a time from here.
     with _lock:
-        # check() does not hold _lock, so count the cap again before the container is created
-        _within_memory(policy, org, app, request["memory_mb"])
-        _ports_free(org, request["ports"])
-        current = _inspect(name)
-        if current is not None and not owns(current, org, app):
-            raise Refused(f"The container {name} is not this app's. The server operator must remove it", 409)
-        old_name = legacy_name(org, app)
-        legacy = _inspect(old_name) if old_name else None
-        if legacy is not None and not owns(legacy, org, app):
-            legacy = None
+        # validate_request() does not hold _lock, so count the cap again before the container is created
+        _ensure_memory_left(policy, org, app, request["memory_mb"])
+        _ensure_ports_free(org, request["ports"])
+        _ensure_name_free(name, org, app)
+        legacy = _find_legacy_container(org, app)
         if not exists("image", "exists", request["image"]):
-            podman("pull", "--quiet", request["image"], timeout=900)
+            podman("pull", "--quiet", request["image"], timeout=PULL_TIMEOUT_SECONDS)
         _ensure_network(network, org, request["group"])
-        for volume in request["volumes"]:
-            if volume["host"].startswith(policy["data_root"].rstrip("/") + "/"):
-                Path(volume["host"]).mkdir(parents=True, exist_ok=True, mode=0o750)
+        _create_volume_folders(policy, request["volumes"])
         if legacy is not None:
             # The old container holds the host ports and volumes of the app
             podman("rm", "--force", str(legacy["Id"]))
-        args = [
-            "run",
-            "-d",
-            "--replace",
-            "--name",
-            name,
-            "--network",
-            network,
-            "--restart",
-            "always",
-            "--memory",
-            f"{request['memory_mb']}m",
-            "--cpus",
-            str(request["cpus"]),
-            "--pids-limit",
-            "512",
-            "--label",
-            f"{LABEL}=1",
-            "--label",
-            f"platform.org={org}" if org is not None else "platform.shared=1",
-            "--label",
-            f"platform.app={app}",
-        ]
-        if request["no_new_privileges"]:
-            args += ["--security-opt", "no-new-privileges"]
-        if request["group"]:
-            args += ["--label", f"platform.group={request['group']}"]
-        if request["alias"]:
-            args += ["--label", f"platform.alias={request['alias']}", "--network-alias", request["alias"]]
-        if request["workdir"]:
-            args += ["--workdir", request["workdir"]]
-        for key, value in sorted(request["env"].items()):
-            args += ["--env", f"{key}={value}"]
-        for port in request["ports"]:
-            if port["host"] is None:
-                continue
-            # A public port binds every address, as a service that clients reach by the server's IP needs
-            for ip in ["0.0.0.0"] if port["public"] else policy["bind_ips"]:  # nosec B104 - only the policy's public_ports
-                args += ["--publish", f"{ip}:{port['host']}:{port['container']}"]
-        for volume in request["volumes"]:
-            args += ["--volume", f"{volume['host']}:{volume['path']}:{'ro' if volume['read_only'] else 'rw'}"]
-        podman(*args, request["image"], *request["command"])
+        options = _run_options(policy, org, app, network, request)
+        podman("run", *options, request["image"], *request["command"])
         _join_legacy_network(org, request["group"], network, name, request["alias"])
         info = _inspect(name)
     if info is None:
@@ -537,20 +549,77 @@ def run(policy: dict, org: str | None, app: str, body: dict) -> dict:
     return describe(info)
 
 
+def _ensure_name_free(name: str, org: str | None, app: str) -> None:
+    current = _inspect(name)
+    if current is not None and not owns(current, org, app):
+        raise Refused(f"The container {name} is not this app's. The server operator must remove it", 409)
+
+
+def _find_legacy_container(org: str | None, app: str) -> dict | None:
+    """The app's container under the name of an earlier runner. Another org's container of that name is None."""
+    name = legacy_name(org, app)
+    info = _inspect(name) if name else None
+    if info is None or not owns(info, org, app):
+        return None
+    return info
+
+
+def _create_volume_folders(policy: dict, volumes: list[dict]) -> None:
+    """Make the folder of each named volume. A host path of the policy must exist already."""
+    data_root = policy["data_root"].rstrip("/") + "/"
+    for volume in volumes:
+        if volume["host"].startswith(data_root):
+            Path(volume["host"]).mkdir(parents=True, exist_ok=True, mode=0o750)
+
+
+def _run_options(policy: dict, org: str | None, app: str, network: str, request: dict) -> list[str]:
+    """The options of podman run for a checked request: name, network, caps, labels, env, ports and volumes."""
+    options = ["-d", "--replace", "--name", container_name(org, app), "--network", network, "--restart", "always"]
+    options += ["--memory", f"{request['memory_mb']}m", "--cpus", str(request["cpus"]), "--pids-limit", PIDS_LIMIT]
+    options += ["--label", f"{LABEL}=1", "--label", _owner_label(org), "--label", f"platform.app={app}"]
+    if request["no_new_privileges"]:
+        options += ["--security-opt", "no-new-privileges"]
+    if request["group"]:
+        options += ["--label", f"platform.group={request['group']}"]
+    if request["alias"]:
+        options += ["--label", f"platform.alias={request['alias']}", "--network-alias", request["alias"]]
+    if request["workdir"]:
+        options += ["--workdir", request["workdir"]]
+    for key, value in sorted(request["env"].items()):
+        options += ["--env", f"{key}={value}"]
+    for port in request["ports"]:
+        if port["host"] is not None:
+            options += _publish_options(policy, port)
+    for volume in request["volumes"]:
+        access = "ro" if volume["read_only"] else "rw"
+        options += ["--volume", f"{volume['host']}:{volume['path']}:{access}"]
+    return options
+
+
+def _publish_options(policy: dict, port: dict) -> list[str]:
+    # A public port binds every address, as a service that clients reach by the server's IP needs
+    addresses = ["0.0.0.0"] if port["public"] else policy["bind_ips"]  # nosec B104 - only the policy's public_ports
+    options = []
+    for address in addresses:
+        options += ["--publish", f"{address}:{port['host']}:{port['container']}"]
+    return options
+
+
 # Logs and host control
 
 
-def _lines(query: dict) -> str:
+def _parse_lines(query: dict) -> str:
+    """The number of log lines that the request asks for, as an argument for podman or journalctl."""
     lines = int((query.get("lines") or ["200"])[0])
     return str(max(1, min(lines, MAX_LOG_LINES)))
 
 
 def app_logs(info: dict, query: dict) -> dict:
     """The last lines of the container's logs. podman takes its own id, so no name from a request reaches it."""
-    return {"logs": _output("podman", "logs", "--tail", _lines(query), str(info["Id"]))}
+    return {"logs": _output("podman", "logs", "--tail", _parse_lines(query), str(info["Id"]))}
 
 
-def _controlled(policy: dict, kind: str, name: str) -> bool:
+def _may_control(policy: dict, kind: str, name: str) -> bool:
     """Whether the policy lets the superadmin control this container (names may use * patterns) or unit."""
     patterns = (policy.get("host_control") or {}).get(kind) or []
     return bool(HOST_NAME.match(name)) and any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
@@ -558,33 +627,43 @@ def _controlled(policy: dict, kind: str, name: str) -> bool:
 
 # small trick: we never put the text from the request on the command line, not even after checking it. we find the
 # same name in the policy and use THAT string.
-def _policy_unit(policy: dict, name: str) -> str | None:
+def _find_unit(policy: dict, name: str) -> str | None:
     """The unit as the policy writes it. Units are exact names, so the command line takes the policy's text."""
-    return next((unit for unit in (policy.get("host_control") or {}).get("units") or [] if unit == name), None)
+    for unit in (policy.get("host_control") or {}).get("units") or []:
+        if unit == name:
+            return unit
+    return None
 
 
 def host_control(policy: dict, kind: str, name: str, action: str, query: dict) -> dict:
     """Start, stop, restart or read the logs of a container or systemd unit that the policy lists."""
-    if kind == "containers" and _controlled(policy, kind, name):
-        info = _inspect(name)
-        if info is None:
-            raise Refused(f"No container named {name}", 404)
-        if _labels(info).get(LABEL) == "1":
-            raise Refused("This is an app container. Control it through its app", 409)
-        container = str(info["Id"])
-        if action == "logs":
-            return {"logs": _output("podman", "logs", "--tail", _lines(query), container)}
-        podman(action, container)
-        return {"name": name, "state": str(((_inspect(container) or {}).get("State") or {}).get("Status"))}
-    known = _policy_unit(policy, name) if kind == "units" else None
-    if known is None:
+    if kind == "containers" and _may_control(policy, kind, name):
+        return _control_container(name, action, query)
+    unit = _find_unit(policy, name) if kind == "units" else None
+    if unit is None:
         raise Refused(f"{name} is not in the host_control list of the policy", 403)
-    unit = f"{known}.service"
+    return _control_unit(unit, action, query)
+
+
+def _control_container(name: str, action: str, query: dict) -> dict:
+    info = _inspect(name)
+    if info is None:
+        raise Refused(f"No container named {name}", 404)
+    if _labels(info).get(LABEL) == "1":
+        raise Refused("This is an app container. Control it through its app", 409)
+    container = str(info["Id"])
     if action == "logs":
-        return {"logs": _output("journalctl", "-u", unit, "-n", _lines(query), "--no-pager", "-o", "short-iso")}
-    path = shutil.which("systemctl")
-    if path is None:
-        raise Refused("systemctl is not installed on this server", 500)
+        return {"logs": _output("podman", "logs", "--tail", _parse_lines(query), container)}
+    podman(action, container)
+    state = (_inspect(container) or {}).get("State") or {}
+    return {"name": name, "state": str(state.get("Status"))}
+
+
+def _control_unit(name: str, action: str, query: dict) -> dict:
+    unit = f"{name}.service"
+    if action == "logs":
+        return {"logs": _output("journalctl", "-u", unit, "-n", _parse_lines(query), "--no-pager", "-o", "short-iso")}
+    path = _require_program("systemctl")
     subprocess.run([path, action, unit], capture_output=True, timeout=60, check=False)  # nosec B603 - checked name
     state = _output("systemctl", "is-active", unit).strip()
     return {"name": name, "state": state}
@@ -593,7 +672,7 @@ def host_control(policy: dict, kind: str, name: str, action: str, query: dict) -
 # Policy commands and the shell
 
 
-def _command(policy: dict, name: str) -> dict:
+def _get_command(policy: dict, name: str) -> dict:
     """The policy's command of this name: argv (a list of strings), optional cwd, timeout and description."""
     entry = (policy.get("commands") or {}).get(name) if HOST_NAME.match(name) else None
     if not isinstance(entry, dict) or not isinstance(entry.get("argv"), list) or not entry["argv"]:
@@ -605,40 +684,40 @@ def _command(policy: dict, name: str) -> dict:
 
 def list_commands(policy: dict) -> dict:
     """The name and description of each command of the policy."""
-    commands = policy.get("commands") or {}
-    return {
-        "commands": [
-            {"name": name, "description": str(entry.get("description") or "")}
-            for name, entry in sorted(commands.items())
-            if isinstance(entry, dict)
-        ]
-    }
+    rows = []
+    for name, entry in sorted((policy.get("commands") or {}).items()):
+        if isinstance(entry, dict):
+            rows.append({"name": name, "description": str(entry.get("description") or "")})
+    return {"commands": rows}
 
 
 # the caller sends a name and thats all. what really runs is written in the policy file on the server.
 def run_command(policy: dict, name: str) -> dict:
     """Run one command of the policy with its fixed argv. Nothing from the request reaches the command line."""
-    entry = _command(policy, name)
-    argv = [str(argument) for argument in entry["argv"]]
-    path = shutil.which(argv[0])
-    if path is None:
-        raise Refused(f"{argv[0]} is not installed on this server", 500)
+    entry = _get_command(policy, name)
+    program, *arguments = entry["argv"]
+    path = _require_program(program)
     timeout = min(int(entry.get("timeout") or COMMAND_TIMEOUT_SECONDS), COMMAND_TIMEOUT_SECONDS)
     cwd = entry.get("cwd") if isinstance(entry.get("cwd"), str) else None
     started = time.monotonic()
     try:
         result = subprocess.run(  # nosec B603 - argv comes from the policy file, not the request
-            [path, *argv[1:]], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
+            [path, *arguments], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
         )
-        output, code, timed_out = (result.stdout or "") + (result.stderr or ""), result.returncode, False
+        output = (result.stdout or "") + (result.stderr or "")
+        exit_code = result.returncode
     except subprocess.TimeoutExpired as error:
         raw = error.output or b""
         output = raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
-        code, timed_out = None, True
+        exit_code = None
+    return {"name": name, **_command_result(started, exit_code, output)}
+
+
+def _command_result(started: float, exit_code: int | None, output: str) -> dict:
+    """What a command answers. exit_code None is a command that a timeout stopped."""
     return {
-        "name": name,
-        "exit_code": code,
-        "timed_out": timed_out,
+        "exit_code": exit_code,
+        "timed_out": exit_code is None,
         "seconds": round(time.monotonic() - started, 1),
         "output": output[-MAX_COMMAND_OUTPUT:],
         "truncated": len(output) > MAX_COMMAND_OUTPUT,
@@ -693,20 +772,13 @@ def run_shell(policy: dict, body: dict) -> dict:
     )
     try:
         raw, _ = process.communicate(timeout=timeout)
-        code, timed_out = process.returncode, False
+        exit_code = process.returncode
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, 9)
         raw, _ = process.communicate()
-        code, timed_out = None, True
+        exit_code = None
     output = (raw or b"").decode(errors="replace")
-    return {
-        "user": account.pw_name,
-        "exit_code": code,
-        "timed_out": timed_out,
-        "seconds": round(time.monotonic() - started, 1),
-        "output": output[-MAX_COMMAND_OUTPUT:],
-        "truncated": len(output) > MAX_COMMAND_OUTPUT,
-    }
+    return {"user": account.pw_name, **_command_result(started, exit_code, output)}
 
 
 # Health
@@ -720,35 +792,57 @@ def health(org: str | None, app: str, port: int, path: str | None) -> dict:
         return {"ok": False, "error": "No container"}
     if path is not None and not CONTAINER_PATH.match(path):
         return {"ok": False, "error": "The path is not valid"}
-    published = next(
-        (binding["host"] for binding in describe(info)["ports"] if binding["container"] == int(port)), None
-    )
-    networks = ((info.get("NetworkSettings") or {}).get("Networks") or {}).values()
-    ip = next((network.get("IPAddress") for network in networks if network.get("IPAddress")), None)
-    targets = ([("127.0.0.1", published)] if published else []) + ([(ip, int(port))] if ip else [])
-    if not targets:
-        return {"ok": False, "error": "The container has no address"}
-    error = "No answer"
-    for address, target_port in targets:
-        if path is None:
-            try:
-                with socket.create_connection((address, target_port), timeout=5):
-                    return {"ok": True}
-            except OSError as e:
-                error = type(e).__name__
-            continue
+    error = "The container has no address"
+    for host, host_port in _addresses(info, port):
         try:
-            url = f"http://{address}:{target_port}{path}"
-            with urllib.request.urlopen(url, timeout=5) as response:  # nosec B310 - http to a container
-                return {"ok": response.status < 400, "status": response.status}
-        except urllib.error.HTTPError as e:
-            return {"ok": False, "status": e.code}
-        except (OSError, ValueError) as e:
-            error = type(e).__name__
+            if path is None:
+                return _probe_tcp(host, host_port)
+            return _probe_http(f"http://{host}:{host_port}{path}")
+        except (OSError, ValueError) as failure:
+            # no answer on this address. there can be a second one, so try that before we say its down.
+            error = type(failure).__name__
     return {"ok": False, "error": error}
 
 
+def _addresses(info: dict, port: int) -> list[tuple[str, int]]:
+    """Where the host reaches the container's port: the published port on 127.0.0.1, then its own address."""
+    addresses = []
+    for container_port, host_port in _published(info):
+        if container_port == port:
+            addresses.append(("127.0.0.1", host_port))
+            break
+    for network in _networks(info).values():
+        if network.get("IPAddress"):
+            addresses.append((network["IPAddress"], port))
+            break
+    return addresses
+
+
+def _probe_tcp(host: str, port: int) -> dict:
+    with socket.create_connection((host, port), timeout=HEALTH_TIMEOUT_SECONDS):
+        return {"ok": True}
+
+
+def _probe_http(url: str) -> dict:
+    try:
+        with urllib.request.urlopen(url, timeout=HEALTH_TIMEOUT_SECONDS) as response:  # nosec B310 - http to a container
+            return {"ok": response.status < 400, "status": response.status}
+    except urllib.error.HTTPError as error:
+        return {"ok": False, "status": error.code}
+
+
 # The socket server
+
+
+def _parse_app_path(parts: list[str]) -> tuple[str | None, str, str | None]:
+    """The org, app and action of /apps/<org>/<app>[/<action>], or of /shared/<app>[/<action>] with org None."""
+    if len(parts) >= 3 and parts[0] == "apps" and "--" in parts[1]:
+        raise Refused("An org prefix with two dashes in a row cannot have apps on this server")
+    if len(parts) >= 2 and parts[0] == "shared" and APP.match(parts[1]):
+        return None, parts[1], parts[2] if len(parts) > 2 else None
+    if len(parts) >= 3 and parts[0] == "apps" and ORG.match(parts[1]) and APP.match(parts[2]):
+        return parts[1], parts[2], parts[3] if len(parts) > 3 else None
+    raise Refused("Not found", 404)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -779,66 +873,69 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def _route(self, method: str) -> None:
+        """Answer the request: 200 with the result, or the status of a Refused."""
         url = urlparse(self.path)
         parts = [part for part in url.path.split("/") if part]
+        query = parse_qs(url.query)
         try:
-            if method == "GET" and parts == ["health"]:
-                used = sum(_memory_mb(i) for i in managed())
-                return self._answer(
-                    200, {"ok": True, "memory_mb_total": self.policy["memory_mb_total"], "memory_mb_used": used}
-                )
-            if method == "GET" and parts == ["apps"]:
-                return self._answer(200, {"apps": [describe(i) for i in managed()]})
-            if method == "GET" and parts == ["host", "commands"]:
-                return self._answer(200, list_commands(self.policy))
-            if method == "POST" and len(parts) == 3 and parts[:2] == ["host", "commands"]:
-                return self._answer(200, run_command(self.policy, parts[2]))
-            if method == "POST" and parts == ["host", "shell"]:
-                return self._answer(200, run_shell(self.policy, self._body()))
-            if len(parts) == 4 and parts[0] == "host":
-                kind, host_name, action = parts[1], parts[2], parts[3]
-                allowed = (method == "GET" and action == "logs") or (
-                    method == "POST" and action in ("start", "stop", "restart")
-                )
-                if not allowed:
-                    return self._answer(404, {"error": "Not found"})
-                result = host_control(self.policy, kind, host_name, action, parse_qs(url.query))
-                return self._answer(200, result)
-            if len(parts) >= 3 and parts[0] == "apps" and "--" in parts[1]:
-                raise Refused("An org prefix with two dashes in a row cannot have apps on this server")
-            if len(parts) >= 2 and parts[0] == "shared" and APP.match(parts[1]):
-                org, app, action = None, parts[1], (parts[2] if len(parts) > 2 else None)
-            elif len(parts) >= 3 and parts[0] == "apps" and ORG.match(parts[1]) and APP.match(parts[2]):
-                org, app, action = parts[1], parts[2], (parts[3] if len(parts) > 3 else None)
-            else:
-                return self._answer(404, {"error": "Not found"})
-            if method == "PUT" and action is None:
-                return self._answer(200, run(self.policy, org, app, self._body()))
-            if method == "GET" and action == "health":
-                query = parse_qs(url.query)
-                port = int((query.get("port") or ["0"])[0])
-                path = None if query.get("tcp") else (query.get("path") or ["/"])[0]
-                return self._answer(200, health(org, app, port, path))
-            # Only a container whose labels name this org and app
-            info = find(org, app)
-            if info is None:
-                return self._answer(404, {"error": "No app container"})
-            container = str(info["Id"])
-            if method == "GET" and action is None:
-                return self._answer(200, describe(info))
-            if method == "GET" and action == "logs":
-                return self._answer(200, app_logs(info, parse_qs(url.query)))
-            if method == "POST" and action in ("start", "stop", "restart"):
-                podman(action, container)
-                return self._answer(200, describe(_inspect(container) or info))
-            if method == "DELETE" and action is None:
-                podman("rm", "--force", container)
-                return self._answer(200, {"deleted": describe(info)["id"]})
-            return self._answer(404, {"error": "Not found"})
+            result = self._result(method, parts, query)
         except Refused as error:
             return self._answer(error.status, {"error": error.message})
         except (ValueError, subprocess.SubprocessError) as error:
             return self._answer(400, {"error": f"Bad request: {type(error).__name__}"})
+        return self._answer(200, result)
+
+    def _result(self, method: str, parts: list[str], query: dict) -> dict:
+        """Run the request. The first part of the path is health, apps, host or shared."""
+        if method == "GET" and parts == ["health"]:
+            used = sum(_memory_mb(info) for info in managed())
+            return {"ok": True, "memory_mb_total": self.policy["memory_mb_total"], "memory_mb_used": used}
+        if method == "GET" and parts == ["apps"]:
+            return {"apps": [describe(info) for info in managed()]}
+        if parts[:1] == ["host"]:
+            return self._host_result(method, parts[1:], query)
+        org, app, action = _parse_app_path(parts)
+        return self._app_result(method, org, app, action, query)
+
+    def _host_result(self, method: str, parts: list[str], query: dict) -> dict:
+        """/host/commands, /host/commands/<name>, /host/shell and /host/<kind>/<name>/<action>."""
+        if method == "GET" and parts == ["commands"]:
+            return list_commands(self.policy)
+        if method == "POST" and len(parts) == 2 and parts[0] == "commands":
+            return run_command(self.policy, parts[1])
+        if method == "POST" and parts == ["shell"]:
+            return run_shell(self.policy, self._body())
+        if len(parts) == 3:
+            kind, name, action = parts
+            if (method == "GET" and action == "logs") or (method == "POST" and action in CONTROL_ACTIONS):
+                return host_control(self.policy, kind, name, action, query)
+        raise Refused("Not found", 404)
+
+    def _app_result(self, method: str, org: str | None, app: str, action: str | None, query: dict) -> dict:
+        """One app container: run it (PUT), read it, its health and its logs, control it, or delete it."""
+        if method == "PUT" and action is None:
+            return run(self.policy, org, app, self._body())
+        if method == "GET" and action == "health":
+            port = int((query.get("port") or ["0"])[0])
+            path = None if query.get("tcp") else (query.get("path") or ["/"])[0]
+            return health(org, app, port, path)
+
+        # Only a container whose labels name this org and app
+        info = find(org, app)
+        if info is None:
+            raise Refused("No app container", 404)
+        container = str(info["Id"])
+        if method == "GET" and action is None:
+            return describe(info)
+        if method == "GET" and action == "logs":
+            return app_logs(info, query)
+        if method == "POST" and action in CONTROL_ACTIONS:
+            podman(action, container)
+            return describe(_inspect(container) or info)
+        if method == "DELETE" and action is None:
+            podman("rm", "--force", container)
+            return {"deleted": describe(info)["id"]}
+        raise Refused("Not found", 404)
 
     def do_GET(self):
         self._route("GET")
@@ -875,11 +972,11 @@ def bind(path: str, gid: int) -> Server:
     """
     # why not create the socket and then chmod it? because in between the two, for a tiny moment, anyone could
     # connect. with the umask its born with the right permissions.
-    old = os.umask(0o117)
+    previous_umask = os.umask(0o117)
     try:
         server = Server(path, Handler)
     finally:
-        os.umask(old)
+        os.umask(previous_umask)
     if os.geteuid() == 0:
         os.lchown(path, 0, gid)
     return server

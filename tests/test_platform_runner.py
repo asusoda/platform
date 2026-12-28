@@ -16,7 +16,7 @@ def policy(monkeypatch, tmp_path):
 
 def _refused(policy, org="soda", app="web", **change) -> str:
     with pytest.raises(runner.Refused) as refused:
-        runner.check(policy, org, app, {**BODY, **change})
+        runner.validate_request(policy, org, app, {**BODY, **change})
     return refused.value.message
 
 
@@ -24,14 +24,14 @@ def test_a_host_path_must_be_allowed_for_the_org_also_through_dot_dot(policy):
     escape = "/var/www/vaultwarden/data/../../soda-internal-api"
     assert "not allowed" in _refused(policy, volumes=[{"host": escape, "path": "/x"}])
     assert "not allowed" in _refused(policy, org="ais", volumes=[{"host": "/var/www/vaultwarden/data", "path": "/d"}])
-    allowed = runner.check(
+    allowed = runner.validate_request(
         policy, "soda", "vault", {**BODY, "volumes": [{"host": "/var/www/vaultwarden/data", "path": "/data"}]}
     )
     assert allowed["volumes"][0]["host"] == "/var/www/vaultwarden/data"
 
 
 def test_a_named_volume_lives_under_the_app_folder(policy, tmp_path):
-    checked = runner.check(policy, "soda", "web", {**BODY, "volumes": [{"name": "data", "path": "/data"}]})
+    checked = runner.validate_request(policy, "soda", "web", {**BODY, "volumes": [{"name": "data", "path": "/data"}]})
     assert checked["volumes"][0]["host"] == str(tmp_path / "soda" / "web" / "data")
     assert "absolute path" in _refused(policy, volumes=[{"name": "data", "path": "/a/../../etc"}])
 
@@ -53,11 +53,11 @@ def test_a_shared_app_uses_the_shared_section_and_no_org_can(policy, tmp_path):
         "volumes": [{"host": "/srv/shared/vault", "path": "/data"}],
         "ports": [{"container": 80, "host": 8082}],
     }
-    checked = runner.check(policy, None, "vault", shared_vault)
+    checked = runner.validate_request(policy, None, "vault", shared_vault)
     assert checked["volumes"][0]["host"] == "/srv/shared/vault"
     assert "not allowed" in _refused(policy, org="soda", volumes=[{"host": "/srv/shared/vault", "path": "/d"}])
     assert "host port 8082" in _refused(policy, org="soda", ports=[{"container": 80, "host": 8082}])
-    named = runner.check(policy, None, "vault", {**BODY, "volumes": [{"name": "data", "path": "/data"}]})
+    named = runner.validate_request(policy, None, "vault", {**BODY, "volumes": [{"name": "data", "path": "/data"}]})
     assert named["volumes"][0]["host"] == str(tmp_path / ".shared" / "vault" / "data")
     assert runner.container_name(None, "vault") == "shared-vault"
 
@@ -65,7 +65,7 @@ def test_a_shared_app_uses_the_shared_section_and_no_org_can(policy, tmp_path):
 def test_only_a_public_port_of_the_policy_binds_every_address(policy):
     policy["orgs"]["soda"]["host_ports"] = [8081, 8080]
     policy["orgs"]["soda"]["public_ports"] = [8080]
-    checked = runner.check(
+    checked = runner.validate_request(
         policy, "soda", "web", {**BODY, "ports": [{"container": 80, "host": 8080}, {"container": 81, "host": 8081}]}
     )
     assert [(p["host"], p["public"]) for p in checked["ports"]] == [(8080, True), (8081, False)]
@@ -92,9 +92,9 @@ def test_a_tcp_health_check_only_needs_the_port_to_accept(monkeypatch):
 
 def test_only_a_listed_database_runs_without_no_new_privileges(policy):
     policy["orgs"]["soda"]["no_new_privileges_off"] = ["crm-db"]
-    assert runner.check(policy, "soda", "crm-db", BODY)["no_new_privileges"] is False
-    assert runner.check(policy, "soda", "crm-server", BODY)["no_new_privileges"] is True
-    assert runner.check(policy, "ais", "crm-db", BODY)["no_new_privileges"] is True
+    assert runner.validate_request(policy, "soda", "crm-db", BODY)["no_new_privileges"] is False
+    assert runner.validate_request(policy, "soda", "crm-server", BODY)["no_new_privileges"] is True
+    assert runner.validate_request(policy, "ais", "crm-db", BODY)["no_new_privileges"] is True
 
 
 def test_a_deploy_counts_memory_again_under_the_lock(policy, monkeypatch):
@@ -205,7 +205,7 @@ def test_two_dashes_in_a_row_are_refused_in_an_org_an_app_and_a_group(policy):
     assert "org" in _refused(policy, org="acm--w")
     assert "app" in _refused(policy, app="w--site")
     assert "group" in _refused(policy, group="a--b")
-    assert runner.check(policy, "a_b", "w-site", {**BODY, "alias": "db"})["alias"] == "db"
+    assert runner.validate_request(policy, "a_b", "w-site", {**BODY, "alias": "db"})["alias"] == "db"
 
 
 def test_the_group_moves_from_its_legacy_network_part_by_part(podman, policy, monkeypatch):
