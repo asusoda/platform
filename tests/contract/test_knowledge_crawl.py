@@ -173,7 +173,7 @@ def _resolve_to(monkeypatch, address):
 def test_private_addresses_are_refused(monkeypatch, address):
     _resolve_to(monkeypatch, address)
     with pytest.raises(fetch.FetchRejected):
-        fetch.check_url("https://internal.example/")
+        fetch.ensure_public("https://internal.example/")
 
 
 def test_redirect_to_a_private_address_is_refused(monkeypatch):
@@ -195,12 +195,12 @@ def test_redirect_to_a_private_address_is_refused(monkeypatch):
 
 
 def test_robots_rules():
-    rules = fetch.robots_rules(200, "User-agent: *\nDisallow: /private")
+    rules = fetch.parse_robots(200, "User-agent: *\nDisallow: /private")
     assert not rules.can_fetch(fetch.USER_AGENT, "https://example.edu/private/x")
     assert rules.can_fetch(fetch.USER_AGENT, "https://example.edu/public")
-    assert fetch.robots_rules(404, "").can_fetch(fetch.USER_AGENT, "https://example.edu/private")
+    assert fetch.parse_robots(404, "").can_fetch(fetch.USER_AGENT, "https://example.edu/private")
     with pytest.raises(fetch.FetchError):
-        fetch.robots_rules(503, "")
+        fetch.parse_robots(503, "")
 
 
 def test_chunking_and_pacing():

@@ -54,8 +54,8 @@ def clean_limits(app):
 def web(monkeypatch):
     """The plain GET serves served["page"]; render.render records its calls and returns RENDERED."""
     served: dict[str, Any] = {"page": THIN, "renders": []}
-    monkeypatch.setattr(fetch, "check_url", lambda url: None)
-    monkeypatch.setattr(fetch, "robots_allowed", lambda url: True)
+    monkeypatch.setattr(fetch, "ensure_public", lambda url: None)
+    monkeypatch.setattr(fetch, "is_allowed_by_robots", lambda url: True)
     monkeypatch.setattr(fetch, "fetch_http", lambda url: served["page"])
 
     def fake_render(url, server):

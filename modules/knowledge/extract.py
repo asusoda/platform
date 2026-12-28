@@ -78,9 +78,9 @@ def chunk_text(text: str, *, max_chars: int = 1200, overlap_chars: int = 200) ->
         raise ValueError("max_chars must be positive")
     overlap_chars = max(0, min(overlap_chars, max_chars // 2))
     pieces: list[str] = []
-    for paragraph in (line.strip() for line in text.split("\n")):
-        if paragraph:
-            pieces.extend(_split_long(paragraph, max_chars))
+    for line in text.split("\n"):
+        if line.strip():
+            pieces.extend(_split_long(line.strip(), max_chars))
 
     chunks: list[str] = []
     current = ""
@@ -106,7 +106,7 @@ def chunk_text(text: str, *, max_chars: int = 1200, overlap_chars: int = 200) ->
 def _split_long(paragraph: str, max_chars: int) -> list[str]:
     if len(paragraph) <= max_chars:
         return [paragraph]
-    out: list[str] = []
+    pieces: list[str] = []
     start = 0
     while start < len(paragraph):
         end = min(start + max_chars, len(paragraph))
@@ -119,9 +119,11 @@ def _split_long(paragraph: str, max_chars: int) -> list[str]:
             # cut at the end of a sentence if there is one. but not if that throws away more than half of the chunk.
             if cut > start + max_chars // 2:
                 end = cut + 1
-        out.append(paragraph[start:end].strip())
+        piece = paragraph[start:end].strip()
+        if piece:
+            pieces.append(piece)
         start = end
-    return [other for other in out if other]
+    return pieces
 
 
 # whole lines only, starting from the bottom.

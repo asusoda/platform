@@ -30,13 +30,13 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
     blocks = []
     for key in accounts:
         name, channel = _ACCOUNTS[key]
-        posts = posts_of(get_xml(_FEED + channel), keywords)
+        posts = list_posts(get_xml(_FEED + channel), keywords)
         blocks.append("\n".join([f"{name} on YouTube:", *(posts or ["No matching posts."])]))
     first = _ACCOUNTS[accounts[0]][1]
     return f"https://www.youtube.com/channel/{first}", "\n\n".join(blocks)
 
 
-def posts_of(feed: ET.Element, keywords: str) -> list[str]:
+def list_posts(feed: ET.Element, keywords: str) -> list[str]:
     """The newest posts of a channel feed, narrowed to the keywords."""
     lines = []
     for entry in feed.findall("a:entry", _NS):

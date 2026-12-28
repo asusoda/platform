@@ -20,15 +20,6 @@ def extract_dining_hours(fetched: Fetched) -> str:
     days: list[str] = []
     hours: list[str] = []
 
-    def flush() -> None:
-        if name is None:
-            return
-        if not days:
-            out.append(name)
-            return
-        pairs = "; ".join(f"{day} {time}" for day, time in zip(days, hours, strict=False))
-        out.append(f"{name}: {pairs}")
-
     for raw in page_text(fetched).splitlines():
         line = " ".join(html.unescape(raw).split())
         if not line or line == "*":
@@ -38,10 +29,19 @@ def extract_dining_hours(fetched: Fetched) -> str:
         elif days and _is_hours(line):
             hours.append(line)
         else:
-            flush()
+            if name is not None:
+                out.append(_venue_line(name, days, hours))
             name, days, hours = line, [], []
-    flush()
+    if name is not None:
+        out.append(_venue_line(name, days, hours))
     return "\n".join(out).strip()
+
+
+def _venue_line(name: str, days: list[str], hours: list[str]) -> str:
+    if not days:
+        return name
+    pairs = "; ".join(f"{day} {time}" for day, time in zip(days, hours, strict=False))
+    return f"{name}: {pairs}"
 
 
 def _is_hours(line: str) -> bool:

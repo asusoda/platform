@@ -12,6 +12,7 @@ fetches one page or API with parameters, answers the caller, and then indexes wh
 # page 20 times and 20 times the embedding bill. so crawl it once, and an org just subscribes.
 
 import hashlib
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
@@ -26,7 +27,7 @@ from modules.auth import scopes
 from modules.knowledge import crawl, fetch
 from modules.knowledge.content import catalog, queries, signins
 from modules.knowledge.content.search import query_scope, settings
-from modules.knowledge.content.types import Content, QueryError
+from modules.knowledge.content.types import Content, QueryError, QuerySource
 from modules.knowledge.embedder import Embedder
 from modules.knowledge.models import KnowledgeSource, KnowledgeVersion
 from modules.knowledge.service import KnowledgeError, can_publish, new_source
@@ -40,13 +41,16 @@ scopes.declare("submodules:manage", "Turn the org's shared sub-modules on or off
 
 # Names from before the sub-modules, which clients still send: careers held both feeds sub-modules
 OLD_NAMES = {"careers": ("feeds.jobs", "feeds.hackathons")}
+MAX_PARAM_CHARS = 500
+MAX_FAILING_SHOWN = 50
 
 
 def resolve(name: object) -> list[Submodule]:
     """The shared sub-modules a name stands for: a key such as knowledge.asu, a short name such as asu, or careers."""
     found = [submodule for submodule in submodules.shared() if name in (submodule.key, submodule.name)]
     if not found and isinstance(name, str):
-        found = [s for key in OLD_NAMES.get(name, ()) if (s := submodules.get(key)) is not None]
+        old = [submodules.get(key) for key in OLD_NAMES.get(name, ())]
+        found = [submodule for submodule in old if submodule is not None]
     if not found:
         raise KnowledgeError(f"No shared content named {name}", 404)
     return found
@@ -79,21 +83,20 @@ def _list_parts(submodule: Submodule, content: Content | None) -> list[dict]:
 
 def list_submodules(db, org_id: int) -> list[dict]:
     """Every shared sub-module, whether the org subscribes, how many orgs do, its shared pages and its last crawl."""
-    rows = {r.key: r for r in db.query(SharedContent).all()}
+    rows = {row.key: row for row in db.query(SharedContent).all()}
     mine = subscribed_keys(db, org_id)
     result = []
     for submodule in submodules.shared():
         content = catalog.of(submodule)
         row = rows.get(submodule.key)
-        stats = (0, None)
-        subscribers = 0
+        source_count, last_crawl, subscribers = 0, None, 0
         if row is not None:
-            stats = (
+            source_count, last_crawl = (
                 db.query(func.count(KnowledgeSource.id), func.max(KnowledgeSource.last_attempt_at))
                 .filter(KnowledgeSource.submodule_id == row.id, KnowledgeSource.enabled.is_(True))
                 .one()
             )
-            subscribers = db.query(SubmoduleSubscription).filter_by(submodule_id=row.id).count()
+            subscribers = _count_subscribers(db, row)
         result.append(
             {
                 "name": submodule.name,
@@ -104,8 +107,8 @@ def list_submodules(db, org_id: int) -> list[dict]:
                 "pages": len(content.sources) if content else 0,
                 "queries": [query.key for query in content.queries] if content else [],
                 "feeds": [feed.key for feed in submodules.attribute(submodule.key, "FEEDS", ())],
-                "sources": int(stats[0] or 0),
-                "last_crawl": iso(stats[1]),
+                "sources": int(source_count or 0),
+                "last_crawl": iso(last_crawl),
                 "subscribed": submodule.key in mine,
                 "subscribers": subscribers,
                 "modules": [submodule.module],
@@ -115,12 +118,18 @@ def list_submodules(db, org_id: int) -> list[dict]:
     return result
 
 
+def _count_subscribers(db, row: SharedContent) -> int:
+    return db.query(SubmoduleSubscription).filter_by(submodule_id=row.id).count()
+
+
 # the page list lives in the code, the sources live in the database. this makes the second match the first: new ones
 # get added, changed ones updated. and the ones no longer on the list are switched off, not deleted.
 def sync_shared(db, submodule: Submodule, content: Content) -> dict:
     """Make the sub-module's shared crawled sources match its page list. Retired ones are disabled. Flushes."""
     row = row_for(db, submodule)
-    existing = {known.key: known for known in db.query(KnowledgeSource).filter(KnowledgeSource.submodule_id == row.id)}
+    existing = {
+        source.key: source for source in db.query(KnowledgeSource).filter(KnowledgeSource.submodule_id == row.id)
+    }
     counts = {"added": 0, "updated": 0, "retired": 0}
     for spec in content.sources:
         key = content.key_prefix + spec.key
@@ -158,7 +167,7 @@ def subscribe(db, org: Organization, name: object, actor: str | None = None) -> 
         content = catalog.of(submodule)
         if content is not None:
             counts = sync_shared(db, submodule, content)
-    organizations.set_modules(db, org, dict.fromkeys((source.key for source in found), True), actor=actor)
+    organizations.set_modules(db, org, {submodule.key: True for submodule in found}, actor=actor)
     logger.info("shared sub-module on org=%s name=%s %s", org.id, name, counts)
     return counts | {"subscribed": True}
 
@@ -166,7 +175,7 @@ def subscribe(db, org: Organization, name: object, actor: str | None = None) -> 
 def unsubscribe(db, org: Organization, name: object) -> dict:
     """Turn the shared sub-modules of name off. The shared sources stay for the other subscribers. Commits."""
     found = resolve(name)
-    organizations.set_modules(db, org, dict.fromkeys((source.key for source in found), False))
+    organizations.set_modules(db, org, {submodule.key: False for submodule in found})
     return {"subscribed": False}
 
 
@@ -197,16 +206,17 @@ def overview(db) -> list[dict]:
                 "title": row.title,
                 "origin": row.origin,
                 "status": row.status,
-                "subscribers": db.query(SubmoduleSubscription).filter_by(submodule_id=row.id).count(),
+                "subscribers": _count_subscribers(db, row),
                 "sources": sources.filter(KnowledgeSource.enabled.is_(True)).count(),
                 "passages": int(passages or 0),
-                "failing": failing[:50],
+                "failing": failing[:MAX_FAILING_SHOWN],
             }
         )
     return result
 
 
 def query_sources(name: object) -> list[dict]:
+    """The live queries of the content and the parameters each one takes."""
     return [
         {
             "key": query.key,
@@ -232,14 +242,14 @@ def _parse_params(value: Any) -> dict[str, str]:
         return {}
     if not isinstance(value, dict) or not all(isinstance(name, str) for name in value):
         raise KnowledgeError("params must be an object of strings")
-    out = {}
+    params = {}
     for name, item in value.items():
         if isinstance(item, list):
-            item = ",".join(str(item) for item in item)
-        if not isinstance(item, str | int | float) or isinstance(item, bool) or len(str(item)) > 500:
-            raise KnowledgeError(f"params.{name} must be a string of at most 500 characters")
-        out[name] = str(item)
-    return out
+            item = ",".join(str(part) for part in item)
+        if not isinstance(item, str | int | float) or isinstance(item, bool) or len(str(item)) > MAX_PARAM_CHARS:
+            raise KnowledgeError(f"params.{name} must be a string of at most {MAX_PARAM_CHARS} characters")
+        params[name] = str(item)
+    return params
 
 
 # not everything can be crawled ahead of time, like "seats left in CSE 340". so for those we go and look when
@@ -247,17 +257,10 @@ def _parse_params(value: Any) -> dict[str, str]:
 def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, params: Any) -> dict:
     """Run a live query and return the cited URL and text. Queues indexing of the result when allowed."""
     content = _get_content(name)
-    source = next((known for known in content.queries if known.key == source_key), None)
+    source = next((live for live in content.queries if live.key == source_key), None)
     if source is None:
         raise KnowledgeError(f"The shared content {content.name} has no live source named {source_key}", 404)
-    read = None
-    if source.signin is not None:
-        signin = signins.SIGNINS.get(source.signin)
-        if signin is None or not signin.usable(db, org_id):
-            raise KnowledgeError(
-                f"{source.key} needs the org's {source.signin} sign-in. An officer signs in on Explore, Shared", 409
-            )
-        read = partial(signin.read, db, org_id, org_prefix)
+    read = _signed_in_reader(db, org_id, org_prefix, source)
     try:
         with query_scope(db, org_id):
             if source.needs_search and not settings().search.base_url:
@@ -286,6 +289,18 @@ def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, param
     return {"submodule": content.name, "source": source.key, "url": url, "text": text}
 
 
+def _signed_in_reader(db, org_id: int, org_prefix: str, source: QuerySource) -> Callable | None:
+    """The reader that loads pages with the org's sign-in, or None when the source needs no sign-in."""
+    if source.signin is None:
+        return None
+    signin = signins.SIGNINS.get(source.signin)
+    if signin is None or not signin.usable(db, org_id):
+        raise KnowledgeError(
+            f"{source.key} needs the org's {source.signin} sign-in. An officer signs in on Explore, Shared", 409
+        )
+    return partial(signin.read, db, org_id, org_prefix)
+
+
 def index_result(
     db, org_id: int, org_prefix: str, submodule: str, query_key: str, url: str, text: str, embedder: Embedder | None
 ) -> dict:
@@ -293,13 +308,13 @@ def index_result(
 
     It never writes into a shared crawled source, which other orgs read.
     """
-    owner = _get_content(submodule)
+    content = _get_content(submodule)
     # same url -> same key. so asking the same thing tomorrow updates the source instead of making a second one.
     digest = hashlib.sha256(url.encode()).hexdigest()[:10]
-    key = f"{owner.live_prefix}{query_key}-{digest}"
+    key = f"{content.live_prefix}{query_key}-{digest}"
     source = db.query(KnowledgeSource).filter_by(organization_id=org_id, key=key).first()
     if source is None:
-        category = next((query.category for query in owner.queries if query.key == query_key), "live")
+        category = next((query.category for query in content.queries if query.key == query_key), "live")
         source = new_source(db, org_id, key=key, url=url, category=category, public=can_publish(db, org_prefix))
     content_hash = hashlib.sha256(text.encode()).hexdigest()
     previous = db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first()

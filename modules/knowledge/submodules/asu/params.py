@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 from zoneinfo import ZoneInfo
 
 from modules.knowledge.content.types import QueryError
@@ -57,17 +58,25 @@ _INTENT = frozenset(
 _CONNECTIVES = frozenset("a an and for in of the to with".split())
 
 
+def _strip_signs(word: str) -> str:
+    """The word in lower case, without question marks, commas and other signs."""
+    return "".join(character for character in word if character.isalnum()).lower()
+
+
 def term_for(date: datetime.date) -> str:
     """The term running on date: spring through April, summer through July, fall after it."""
-    season = "Spring" if date.month <= 4 else "Summer" if date.month <= 7 else "Fall"
-    return f"{season} {date.year}"
+    if date.month <= 4:
+        return f"Spring {date.year}"
+    if date.month <= 7:
+        return f"Summer {date.year}"
+    return f"Fall {date.year}"
 
 
 def term_in(query: str) -> str | None:
     """The term query names, as the catalog spells it, such as Fall 2026."""
     words = query.split()
     for first, second in zip(words, words[1:], strict=False):
-        season = "".join(character for character in first if character.isalnum()).lower()
+        season = _strip_signs(first)
         year = "".join(character for character in second if character.isdigit())
         if season in _SEASONS and len(year) == 4:
             return f"{season.capitalize()} {year}"
@@ -81,24 +90,18 @@ def _is_subject(word: str) -> bool:
 
 
 def _is_course_number(word: str) -> bool:
-    digits = word.rstrip("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    return len(digits) == 3 and digits.isdigit() and len(word) - len(digits) <= 1
+    return re.fullmatch(r"\d{3}[A-Za-z]?", word) is not None
 
 
 # two ways people write it: CSE340 and CSE 340. first look for the glued one, then for two words next to each other.
 def code_in(query: str) -> str | None:
     """The course code query names, like CSE 310, written as the catalog spells it."""
-    words = [
-        piece
-        for piece in "".join(
-            character if character.isascii() and character.isalnum() else " " for character in query
-        ).split()
-        if piece
-    ]
+    words = re.sub(r"[^A-Za-z0-9]+", " ", query).split()
     for word in words:
-        split = next((position for position, character in enumerate(word) if character.isdigit()), None)
-        if split and _is_subject(word[:split]) and _is_course_number(word[split:]):
-            return f"{word[:split].upper()} {word[split:]}"
+        subject = re.split(r"\d", word, maxsplit=1)[0]
+        number = word[len(subject) :]
+        if _is_subject(subject) and _is_course_number(number):
+            return f"{subject.upper()} {number}"
     for first, second in zip(words, words[1:], strict=False):
         if _is_subject(first) and first.lower() not in _INTENT | _CONNECTIVES and _is_course_number(second):
             return f"{first.upper()} {second}"
@@ -106,7 +109,7 @@ def code_in(query: str) -> str | None:
 
 
 def _is_searchable(word: str) -> bool:
-    bare = "".join(character for character in word if character.isalnum()).lower()
+    bare = _strip_signs(word)
     if not bare or bare in _INTENT or bare in _SEASONS:
         return False
     # A four digit number is a year, which the term parameter carries.
@@ -124,10 +127,10 @@ def class_keywords(query: str) -> str:
 
 def class_terms(query: str, today: datetime.date) -> dict[str, str]:
     """The term the query names or the one running today, and open_only when it asks for room."""
-    out = {"term": term_in(query) or term_for(today)}
+    terms = {"term": term_in(query) or term_for(today)}
     if any(phrase in query.lower() for phrase in _OPEN):
-        out["open_only"] = "true"
-    return out
+        terms["open_only"] = "true"
+    return terms
 
 
 def catalog_keywords(query: str) -> str:
@@ -154,11 +157,7 @@ _FILLER = (
 
 def topic(query: str) -> str:
     """The words of query that name its topic, without question words, time words and source nouns."""
-    kept = [
-        word
-        for word in query.split()
-        if "".join(character for character in word if character.isalnum()).lower() not in _FILLER
-    ]
+    kept = [word for word in query.split() if _strip_signs(word) not in _FILLER]
     return " ".join(word.strip("?!.,") for word in kept if _is_searchable(word))
 
 

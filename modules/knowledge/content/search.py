@@ -15,6 +15,7 @@ from typing import Any
 import requests
 
 from core import net
+from core.env import env_int
 from core.integrations.registry import Field, Integration, IntegrationError, org_values, register, use
 from modules.knowledge import fetch, render
 
@@ -22,13 +23,6 @@ URL_SECRET = "searxng_url"  # nosec B105 - the name of an org secret, not its va
 ENGINES_SECRET = "searxng_engines"  # nosec B105 - the name of an org secret, not its value
 DEFAULT_ENGINES = "google,brave,bing"
 TIMEOUT_SECONDS = 20
-
-
-def _int(name: str, default: int) -> int:
-    try:
-        return int(os.environ.get(name, default))
-    except ValueError:
-        return default
 
 
 def _deployment_search() -> SimpleNamespace:
@@ -66,9 +60,12 @@ def query_scope(db, org_id: int) -> Generator[None]:
 
 
 def settings() -> SimpleNamespace:
+    """The scraper and web search settings of the live query that runs now."""
     search = _SEARCH.get() or _deployment_search()
     return SimpleNamespace(
-        scraper=SimpleNamespace(query_max_chars=_int("SUBMODULE_QUERY_MAX_CHARS", _int("ASU_QUERY_MAX_CHARS", 30_000))),
+        scraper=SimpleNamespace(
+            query_max_chars=env_int("SUBMODULE_QUERY_MAX_CHARS", env_int("ASU_QUERY_MAX_CHARS", 30_000))
+        ),
         search=SimpleNamespace(
             base_url=search.base_url,
             engines=search.engines,
@@ -98,12 +95,12 @@ def search_json(url: str, public_only: bool) -> dict[str, Any]:
     if response.status_code != 200:
         raise fetch.FetchError(f"SearXNG returned {response.status_code}")
     try:
-        found = response.json()
+        results = response.json()
     except ValueError as error:
         raise fetch.FetchError("SearXNG did not return JSON. Turn on the json format in its settings.yml") from error
-    if not isinstance(found, dict):
+    if not isinstance(results, dict):
         raise fetch.FetchError("SearXNG sent an answer that is not an object")
-    return found
+    return results
 
 
 def _test(db, org_id: int) -> str:

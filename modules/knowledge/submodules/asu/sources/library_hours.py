@@ -17,19 +17,20 @@ def extract_hours(fetched: Fetched) -> str:
         locations = json.loads(fetched.body)["locations"]
     except (ValueError, KeyError, TypeError):
         return page_text(fetched)
-    names = {loc.get("lid"): loc.get("name", "") for loc in locations}
+    names = {location.get("lid"): location.get("name", "") for location in locations}
     out: list[str] = []
-    for loc in locations:
-        weeks = loc.get("weeks") or [{}]
+    for location in locations:
+        weeks = location.get("weeks") or [{}]
         days = weeks[0]
         if not out and days:
             dates = [day.get("date", "") for day in days.values()]
             out.append(f"ASU Library hours for {dates[0]} to {dates[-1]}, Arizona time.")
         pairs = [
-            f"{name} {day.get('date', '')} {day.get('rendered') or 'no hours listed'}" for name, day in days.items()
+            f"{weekday} {day.get('date', '')} {day.get('rendered') or 'no hours listed'}"
+            for weekday, day in days.items()
         ]
-        name = loc.get("name", "")
-        parent = names.get(loc.get("parent_lid"))
+        name = location.get("name", "")
+        parent = names.get(location.get("parent_lid"))
         label = f"{parent} > {name}" if parent else name
         if pairs:
             # every line carries its own library name and dates. so if search finds only this one line, it still

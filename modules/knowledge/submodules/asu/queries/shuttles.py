@@ -29,11 +29,11 @@ _ROUTES = {
 # they change it we are broken. so read it fresh every time.
 def answer(params: dict[str, str]) -> tuple[str, str]:
     """Reads the tracker API: its key from the tracker page, then routes, stops and ETAs."""
-    found = _API.search(get_text(TRACKER))
+    api = _API.search(get_text(TRACKER))
     agency = _AGENCY.search(get_text(_CONFIG))
-    if found is None or agency is None:
+    if api is None or agency is None:
         raise QueryError("the shuttle tracker no longer publishes its API; try again later")
-    base = f"{found.group(1)}&agencyID={agency.group(1)}"
+    base = f"{api.group(1)}&agencyID={agency.group(1)}"
     routes = get_json(f"{base}&controller=route2&action=list").get("routes", [])
     stops = get_json(f"{base}&controller=stop2&action=list").get("stop", [])
     etas = get_json(f"{base}&controller=eta&action=list").get("stop", [])
@@ -63,7 +63,7 @@ def render(
         if not upcoming:
             lines.append("No bus is scheduled on this route now.")
         for eta in upcoming:
-            times = [_epoch_to_clock(eta.get(k)) for k in ("ETA1", "ETA2")]
+            times = [_epoch_to_clock(eta.get(field)) for field in ("ETA1", "ETA2")]
             shown = ", then ".join(time for time in times if time) or "no bus scheduled"
             lines.append(f"{names.get(eta.get('stopID'), 'Unnamed stop')}: next {shown}")
     if len(lines) == 1:

@@ -1,4 +1,4 @@
-"""Helpers that map query parameters to URL values, after queries.check has validated them."""
+"""Helpers that map query parameters to URL values, after queries.validate_params has validated them."""
 
 from __future__ import annotations
 

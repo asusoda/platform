@@ -38,13 +38,11 @@ def course_line(course: dict[str, Any]) -> str:
     """One course: code, title, credit hours, prerequisites, and description."""
     head = f"{course.get('SUBJECT', '')} {course.get('CATALOGNBR', '')}: {course.get('COURSETITLELONG', '')}"
     parts = [head.strip(), f"{course.get('HOURS') or '?'} credit hours"]
-    colleges = course.get("COLLEGEMAP") or []
-    needs = next(
-        (college.get("INFO", {}).get("ENROLLREQ") for college in colleges if college.get("INFO", {}).get("ENROLLREQ")),
-        "",
-    )
-    if needs:
-        parts.append(needs)
+    for college in course.get("COLLEGEMAP") or []:
+        needs = college.get("INFO", {}).get("ENROLLREQ")
+        if needs:
+            parts.append(needs)
+            break
     if course.get("DESCRLONG"):
         parts.append(http.plain(course["DESCRLONG"], 600))
     return " | ".join(parts)

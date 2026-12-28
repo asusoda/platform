@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-import re
-
-from modules.knowledge.content.text import blocks, labeled, page_text, plain
+from modules.knowledge.content.text import DATE, blocks, labeled, page_text, plain
 from modules.knowledge.content.types import Fetched, Source
 
-_MONTHS = (
-    "January|February|March|April|May|June|July|August|September|October|November|December"
-    "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
-)
-_DATE = re.compile(rf"\b(?:{_MONTHS})\b\.?\s+\d{{1,2}}|\b\d{{1,2}}/\d{{1,2}}/\d{{2,4}}\b")
 _DATE_LABELS = ("date", "published", "posted")
 _MAX_DATE_CHARS = 60
 
@@ -46,7 +39,7 @@ def _story_lines(headline: str, body: list[str]) -> list[str]:
 
 
 def _is_date(line: str) -> bool:
-    return len(line) <= _MAX_DATE_CHARS and bool(_DATE.search(line))
+    return len(line) <= _MAX_DATE_CHARS and bool(DATE.search(line))
 
 
 SOURCE = Source(

@@ -8,15 +8,9 @@ from __future__ import annotations
 
 import re
 
-from modules.knowledge.content.text import page_text, plain
+from modules.knowledge.content.text import DATE, page_text, plain
 from modules.knowledge.content.types import Fetched, Source
 
-_MONTHS = (
-    "January|February|March|April|May|June|July|August|September|October|November|December"
-    "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
-)
-#: A month and day, or a numeric date, as event listings write them.
-DATE = re.compile(rf"\b(?:{_MONTHS})\b\.?\s+\d{{1,2}}|\b\d{{1,2}}/\d{{1,2}}/\d{{2,4}}\b")
 _TIME = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)", re.IGNORECASE)
 _HEADING = re.compile(r"^\s*#{1,6}\s")
 _LINK_ONLY = re.compile(r"^\s*[-*+]?\s*\[[^\]]+\]\([^)]*\)\s*$")

@@ -49,8 +49,8 @@ _SESSIONS = {"a": "A", "b": "B", "c": "C", "other": "DYN"}
 def filters(params: dict[str, str]) -> list[tuple[str, str]]:
     """The class search filters. Only term is required; everything else narrows."""
     keywords = text(params, "keywords")
-    found = code_in(keywords)
-    subject, number = found.split() if found else ("", "")
+    course = code_in(keywords)
+    subject, number = course.split() if course else ("", "")
     return [
         ("campusOrOnlineSelection", "A"),
         ("honors", "F"),
@@ -58,7 +58,7 @@ def filters(params: dict[str, str]) -> list[tuple[str, str]]:
         ("term", term_code(text(params, "term"))),
         ("subject", subject),
         ("catalogNbr", number),
-        ("keywords", "" if found else keywords),
+        ("keywords", "" if course else keywords),
         ("level", ",".join(codes(params, "level", _LEVELS))),
         ("daysOfWeek", ",".join(codes(params, "days", _DAYS))),
         ("session", code(params, "session", _SESSIONS)),
@@ -71,11 +71,9 @@ def section_line(row: dict[str, Any]) -> str:
     seats = row.get("seatInfo") or {}
     capacity, taken = seats.get("ENRL_CAP", section.get("ENRLCAP")), seats.get("ENRL_TOT", section.get("ENRLTOT"))
     days = " ".join(day for day in row.get("DAYLIST") or [] if day)
-    when = (
-        f"{days} {section.get('STARTTIME') or ''}-{section.get('ENDTIME') or ''}".strip(" -")
-        if days
-        else "no set times"
-    )
+    when = "no set times"
+    if days:
+        when = f"{days} {section.get('STARTTIME') or ''}-{section.get('ENDTIME') or ''}".strip(" -")
     places = ", ".join(place.get("ADDRESS") or place.get("NAME") or "" for place in row.get("LOCATIONBUILDING") or [])
     people = ", ".join(section.get("INSTRUCTORSLIST") or []) or "staff"
     try:
@@ -93,7 +91,7 @@ def section_line(row: dict[str, Any]) -> str:
     return " | ".join(part for part in parts if part)
 
 
-def _open(row: dict[str, Any]) -> bool:
+def _has_open_seats(row: dict[str, Any]) -> bool:
     seats = row.get("seatInfo") or {}
     try:
         return int(seats["ENRL_TOT"]) < int(seats["ENRL_CAP"])
@@ -104,12 +102,12 @@ def _open(row: dict[str, Any]) -> bool:
 def answer(params: dict[str, str]) -> tuple[str, str]:
     """The sections that match, read from the JSON the class search page loads."""
     query = filters(params)
-    found = http.get_json(url(_API, [("refine", "Y"), ("searchType", "all"), ("pageNumber", "1"), *query]), _HEADERS)
-    rows = found.get("classes") if isinstance(found, dict) else None
+    page = http.get_json(url(_API, [("refine", "Y"), ("searchType", "all"), ("pageNumber", "1"), *query]), _HEADERS)
+    rows = page.get("classes") if isinstance(page, dict) else None
     if not isinstance(rows, list):
         raise QueryError("the ASU class search sent no class list")
     if text(params, "open_only").lower() == "true":
-        rows = [row for row in rows if isinstance(row, dict) and _open(row)]
+        rows = [row for row in rows if isinstance(row, dict) and _has_open_seats(row)]
     if not rows:
         # an agent reads this, so tell it what to try next.
         raise QueryError(

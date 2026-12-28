@@ -53,7 +53,7 @@ def for_org(db, org_id: int | None) -> dict:
     return base | {key: value for key, value in saved.items() if key in base}
 
 
-def _check(key: str, value: Any) -> Any:
+def _validate(key: str, value: Any) -> Any:
     if key in _INTS:
         low, high = _INTS[key]
         if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
@@ -82,7 +82,7 @@ def update(db, org_id: int, changes: object) -> dict:
                 raise KnowledgeError(f"Unknown knowledge setting: {key}")
             saved.pop(key, None)
         else:
-            saved[key] = _check(key, value)
+            saved[key] = _validate(key, value)
     merged = defaults() | saved
     if merged["chunk_overlap"] > merged["chunk_chars"] // 2:
         raise KnowledgeError("chunk_overlap must be at most half of chunk_chars")

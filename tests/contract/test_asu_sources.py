@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from modules.knowledge.content.queries import check, url_for
+from modules.knowledge.content.queries import url_for, validate_params
 from modules.knowledge.content.text import extract_text, form_page_text
 from modules.knowledge.content.types import Fetched, QueryError, QuerySource
 from modules.knowledge.extract import chunk_text
@@ -196,9 +196,9 @@ def test_parameters_are_checked_before_fetching():
         url_for(QUERY_SOURCES["study_rooms"], {"library": "hayden", "date": "Sep 14"})
     with pytest.raises(QueryError, match="campus"):
         url_for(QUERY_SOURCES["dining"], {"campus": "polytechnic"})
-    check(QUERY_SOURCES["courses"], {"term": "Fall 2026", "days": "Monday, WEDNESDAY"})
+    validate_params(QUERY_SOURCES["courses"], {"term": "Fall 2026", "days": "Monday, WEDNESDAY"})
     with pytest.raises(QueryError, match="takes one value"):
-        check(QUERY_SOURCES["shuttles"], {"route": "mercado, polytechnic-tempe"})
+        validate_params(QUERY_SOURCES["shuttles"], {"route": "mercado, polytechnic-tempe"})
 
 
 def test_a_live_source_reuses_the_scheduled_extractor():
@@ -250,8 +250,8 @@ def test_campus_places_are_plain_and_linked():
 
 
 def test_feeds_are_narrowed():
-    from modules.knowledge.submodules.asu.queries.social_media import posts_of
-    from modules.knowledge.submodules.asu.queries.sports_news import official_lines
+    from modules.knowledge.submodules.asu.queries.social_media import list_posts
+    from modules.knowledge.submodules.asu.queries.sports_news import list_official
 
     rss = ET.fromstring(  # nosec B314 - literal test input
         "<rss><channel>"
@@ -260,13 +260,13 @@ def test_feeds_are_narrowed():
         "<item><title>Volleyball wins</title><link>https://t/2</link><sports>Volleyball</sports></item>"
         "</channel></rss>"
     )
-    assert official_lines(rss, "football", "") == ["Fri Sep 11, 2026 | Football wins | https://t/1"]
+    assert list_official(rss, "football", "") == ["Fri Sep 11, 2026 | Football wins | https://t/1"]
     atom = ET.fromstring(  # nosec B314 - literal test input
         '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Football intro</title>'
         '<link href="https://y/1"/><published>2026-09-12T15:45:23+00:00</published></entry>'
         '<entry><title>Scholarships</title><link href="https://y/2"/></entry></feed>'
     )
-    assert len(posts_of(atom, "football")) == 1 and len(posts_of(atom, "")) == 2
+    assert len(list_posts(atom, "football")) == 1 and len(list_posts(atom, "")) == 2
 
 
 def test_web_results():

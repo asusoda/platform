@@ -9,7 +9,7 @@ from modules.knowledge.content.types import Fetched, QueryError, QuerySource
 
 # the one who reads these errors is usually an agent, and it will try again. so dont just say "wrong", say what is
 # allowed.
-def check(source: QuerySource, params: dict[str, str]) -> None:
+def validate_params(source: QuerySource, params: dict[str, str]) -> None:
     """Raises QueryError when a required parameter is missing, unknown, or not among its choices."""
     missing = [param.name for param in source.params if param.required and not params.get(param.name, "").strip()]
     if missing:
@@ -26,14 +26,14 @@ def check(source: QuerySource, params: dict[str, str]) -> None:
         if not param.many and "," in value:
             raise QueryError(f"{param.name} takes one value, got {value!r}")
         allowed = {choice.lower() for choice in param.choices}
-        for v in values:
-            if v.lower() not in allowed:
-                raise QueryError(f"{param.name} {v!r} is not one of: {', '.join(param.choices)}")
+        for choice in values:
+            if choice.lower() not in allowed:
+                raise QueryError(f"{param.name} {choice!r} is not one of: {', '.join(param.choices)}")
 
 
 def url_for(source: QuerySource, params: dict[str, str]) -> str:
     """Checks the parameters, then builds the URL of a page source."""
-    check(source, params)
+    validate_params(source, params)
     if source.to_url is None:
         raise QueryError(f"{source.key} is not fetched from one page")
     return source.to_url(params)
@@ -43,7 +43,7 @@ def run(source: QuerySource, params: dict[str, str], read: Callable[[str], Fetch
     """Checks the parameters and fetches the source, with read for a source behind a sign-in. Returns the URL to cite
     and the text."""
     if source.answer is not None:
-        check(source, params)
+        validate_params(source, params)
         return source.answer(params)
     url = url_for(source, params)
     if source.signin is not None:

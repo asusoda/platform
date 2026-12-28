@@ -22,7 +22,7 @@ _DESCRIPTION_CHARS = 240
 def answer(params: dict[str, str]) -> tuple[str, str]:
     """Searches the campus map layers for the place by name and description."""
     place = text(params, "place")
-    found = get_json(
+    answered = get_json(
         url(
             _FIND,
             [
@@ -35,9 +35,9 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
             ],
         )
     )
-    if "error" in found:
-        raise QueryError(f"the campus map refused the search: {found['error']}")
-    return MAP, render(place, found.get("results", []))
+    if "error" in answered:
+        raise QueryError(f"the campus map refused the search: {answered['error']}")
+    return MAP, render(place, answered.get("results", []))
 
 
 def render(place: str, results: list[dict[str, Any]]) -> str:

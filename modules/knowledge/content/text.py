@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 
+from bs4 import Tag
+
 from modules.knowledge.content.types import Fetched
 from modules.knowledge.extract import extract_text
 
@@ -21,6 +23,12 @@ _HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
 _LINK_ONLY = re.compile(r"^\s*[-*+]?\s*\[[^\]]+\]\([^)]*\)\s*$")
 _LABEL = re.compile(r"^(?:\*\*)?(?P<label>[A-Za-z][A-Za-z &/'-]{1,28}?)(?:\*\*)?\s*:\s*(?P<value>\S.*)$")
 _FIELDS = " | "
+_MONTHS = (
+    "January|February|March|April|May|June|July|August|September|October|November|December"
+    "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
+)
+#: A month and day, or a numeric date, as event listings and news pages write them.
+DATE = re.compile(rf"\b(?:{_MONTHS})\b\.?\s+\d{{1,2}}|\b\d{{1,2}}/\d{{1,2}}/\d{{2,4}}\b")
 
 
 def page_text(fetched: Fetched) -> str:
@@ -33,6 +41,11 @@ def form_page_text(fetched: Fetched) -> str:
     if fetched.text is not None:
         return fetched.text
     return extract_text(fetched.body, keep_forms=True)
+
+
+def node_text(node: Tag | None) -> str:
+    """The text inside an HTML element on one line, or empty when the element is missing."""
+    return " ".join(node.get_text(" ", strip=True).split()) if node else ""
 
 
 def plain(line: str) -> str:

@@ -175,12 +175,13 @@ def _read_text(page: Any, selector: str) -> str:
     """The text of the first visible match of selector, or empty while the page moves."""
     try:
         for field in page.locator(selector).all():
-            if field.is_visible():
-                text = " ".join(field.inner_text(timeout=1_000).split())
-                if text:
-                    return text
+            if not field.is_visible():
+                continue
+            text = " ".join(field.inner_text(timeout=1_000).split())
+            if text:
+                return text
     except api().Error:
-        return ""
+        pass
     return ""
 
 

@@ -50,7 +50,7 @@ def _key_name(filename: str) -> str:
     return re.sub(r"[^a-z0-9._-]+", "-", base).strip("-.")[:200] or "document"
 
 
-def _pdf_text(data: bytes) -> str:
+def _read_pdf(data: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
@@ -63,7 +63,7 @@ def _pdf_text(data: bytes) -> str:
         raise KnowledgeError("The PDF could not be read") from error
 
 
-def _docx_text(data: bytes) -> str:
+def _read_docx(data: bytes) -> str:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             info = archive.getinfo("word/document.xml")
@@ -80,13 +80,13 @@ def _docx_text(data: bytes) -> str:
     return "\n".join(line for line in paragraphs if line.strip())
 
 
-def text_of(upload: Upload) -> tuple[str, str | None]:
+def read_text(upload: Upload) -> tuple[str, str | None]:
     """The text of a file and its title, if the file has one. Raises KnowledgeError for a file it cannot read."""
     name = upload.name.lower()
     if name.endswith(".pdf"):
-        return _pdf_text(upload.data), None
+        return _read_pdf(upload.data), None
     if name.endswith(".docx"):
-        return _docx_text(upload.data), None
+        return _read_docx(upload.data), None
     if name.endswith((".html", ".htm")):
         return extract.extract_text(upload.data, main_only=False), extract.title_of(upload.data)
     if name.endswith(EXTENSIONS):
@@ -94,7 +94,7 @@ def text_of(upload: Upload) -> tuple[str, str | None]:
     raise KnowledgeError(f"Send one of these file types: {', '.join(EXTENSIONS)}", 415)
 
 
-def check(uploads: list[Upload]) -> None:
+def _validate_uploads(uploads: list[Upload]) -> None:
     """Refuse an upload with no files, too many files, or files that are too large."""
     if not uploads:
         raise KnowledgeError("Send one or more files")
@@ -116,7 +116,7 @@ def upload(
 
     The files count against the org's knowledge.uploads_per_day limit, also the ones that fail.
     """
-    check(uploads)
+    _validate_uploads(uploads)
     limits.consume(db, org_id, UPLOADS_LIMIT, len(uploads))
     db.commit()
     category = parse_text(data.get("category") or "documents", "category", 100) or "documents"
@@ -142,31 +142,28 @@ def upload(
 
 
 def _index_one(db, org_id: int, key: str, item: Upload, category: str, public: bool, embedder: Embedder | None) -> dict:
+    """Index one file and write the run down, also when it failed. Commits."""
     started = runs.Timer()
     result = {"file": item.name, "key": key, "changed": False, "chunks": 0, "error": None}
-    error = _file_problem(db, org_id, key, item)
-    outcome: dict = {}
-    if error is None:
-        try:
-            outcome = _index(db, org_id, key, item, category, public, embedder)
-        except (KnowledgeError, limits.LimitError) as e:
-            db.rollback()
-            error = e.message
-    if error is not None:
-        runs.record(db, org_id, key, "upload", started, error=error)
+    try:
+        _ensure_indexable(db, org_id, key, item)
+        outcome = _index(db, org_id, key, item, category, public, embedder)
+    except (KnowledgeError, limits.LimitError) as error:
+        db.rollback()
+        runs.record(db, org_id, key, "upload", started, error=error.message)
         db.commit()
-        return result | {"error": error}
+        return result | {"error": error.message}
     runs.record(db, org_id, key, "upload", started, changed=outcome["changed"], chunks=outcome["chunks"])
     db.commit()
     return result | {"changed": outcome["changed"], "chunks": outcome["chunks"]}
 
 
-def _file_problem(db, org_id: int, key: str, item: Upload) -> str | None:
-    """Why the file cannot be indexed under key, or None."""
+def _ensure_indexable(db, org_id: int, key: str, item: Upload) -> None:
+    """Raise KnowledgeError when the file cannot be indexed under key."""
     if not KEY_PATTERN.match(key):
-        return "The file name makes no valid key"
+        raise KnowledgeError("The file name makes no valid key")
     if len(item.data) > MAX_FILE_BYTES:
-        return f"The file is larger than {MAX_FILE_BYTES // 1_000_000} MB"
+        raise KnowledgeError(f"The file is larger than {MAX_FILE_BYTES // 1_000_000} MB")
     crawled = (
         db.query(KnowledgeSource.id)
         .filter(KnowledgeSource.organization_id == org_id, KnowledgeSource.key == key)
@@ -174,19 +171,12 @@ def _file_problem(db, org_id: int, key: str, item: Upload) -> str | None:
         .first()
     )
     if crawled is not None:
-        return "A crawled source has this key. Rename the file or delete that source"
-    return None
+        raise KnowledgeError("A crawled source has this key. Rename the file or delete that source")
 
 
 def _index(db, org_id: int, key: str, item: Upload, category: str, public: bool, embedder: Embedder | None) -> dict:
-    """Index the file as the source key. The content hash covers the bytes and the chunk settings."""
-    tuning = settings.for_org(db, org_id)
-    digest = hashlib.sha256(item.data)
-    # why are the chunk settings in the hash? because same file + new chunk size = different chunks. so it has to
-    # count as changed.
-    digest.update(f"\0{tuning['chunk_chars']}:{tuning['chunk_overlap']}".encode())
-    content_hash = digest.hexdigest()
-
+    """Index the file as the source key. A file with the same content only gets the new category and public flag."""
+    content_hash = _hash_file(db, org_id, item)
     source = db.query(KnowledgeSource).filter_by(organization_id=org_id, key=key).first()
     if source is None:
         source = new_source(db, org_id, key=key, category=category, public=public)
@@ -197,9 +187,19 @@ def _index(db, org_id: int, key: str, item: Upload, category: str, public: bool,
             {"category": category, "public": public}, synchronize_session=False
         )
         return {"changed": False, "chunks": int(current.chunk_count or 0)}
-    text, title = text_of(item)
+    text, title = read_text(item)
     if not text.strip() and item.name.lower().endswith(".pdf"):
         # a scanned pdf is just photos of paper. it opens fine, it just has zero text. better say that than index
         # nothing.
         raise KnowledgeError("The PDF has no text layer. A scanned PDF needs text recognition first")
     return index_text(db, source, text, title or item.name, content_hash, embedder, force=True)
+
+
+def _hash_file(db, org_id: int, item: Upload) -> str:
+    """The hash of the bytes and the chunk settings of the org."""
+    tuning = settings.for_org(db, org_id)
+    digest = hashlib.sha256(item.data)
+    # why are the chunk settings in the hash? because same file + new chunk size = different chunks. so it has to
+    # count as changed.
+    digest.update(f"\0{tuning['chunk_chars']}:{tuning['chunk_overlap']}".encode())
+    return digest.hexdigest()

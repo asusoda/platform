@@ -70,7 +70,7 @@ class Fetched:
     text: str | None = None  # set when the fetcher already produced clean text
 
 
-def check_url(url: str) -> None:
+def ensure_public(url: str) -> None:
     """Raise FetchRejected unless url is http(s) on a host that resolves only to public addresses."""
     try:
         net.check_public(url)
@@ -85,7 +85,7 @@ def _get(url: str, *, limit: int = MAX_BYTES, headers: dict[str, str] | None = N
     # why not let requests follow redirects? because it would go to the new address without asking us. so take one
     # step, check, take the next.
     for _ in range(MAX_REDIRECTS + 1):
-        check_url(url)
+        ensure_public(url)
         try:
             response = net.get(
                 url,
@@ -114,22 +114,22 @@ def _get(url: str, *, limit: int = MAX_BYTES, headers: dict[str, str] | None = N
     raise FetchRejected(f"{url} redirects more than {MAX_REDIRECTS} times")
 
 
-def robots_allowed(url: str) -> bool:
+def is_allowed_by_robots(url: str) -> bool:
     parts = urlsplit(url)
     window = int(time.time() // ROBOTS_CACHE_SECONDS)
-    return _robots(f"{parts.scheme}://{parts.netloc}", window).can_fetch(USER_AGENT, url)
+    return _fetch_robots(f"{parts.scheme}://{parts.netloc}", window).can_fetch(USER_AGENT, url)
 
 
 # the "window" is a small trick for a cache that expires. lru_cache never forgets by itself, so we pass in the
 # current hour. new hour -> new argument -> it looks like a new call.
 @lru_cache(maxsize=256)
-def _robots(origin: str, window: int) -> RobotFileParser:
+def _fetch_robots(origin: str, window: int) -> RobotFileParser:
     response = _get(f"{origin}/robots.txt", limit=500_000)
-    return robots_rules(response.status, response.body.decode("utf-8", "replace"))
+    return parse_robots(response.status, response.body.decode("utf-8", "replace"))
 
 
 # no robots.txt (404) = nobody told us not to. but a 500 = we dont know, so better wait than guess.
-def robots_rules(status: int, body: str) -> RobotFileParser:
+def parse_robots(status: int, body: str) -> RobotFileParser:
     """Rules from one robots.txt response. 4xx allows everything; 5xx means try again later."""
     if status >= 500:
         raise FetchError(f"robots.txt returned {status}")
@@ -166,18 +166,18 @@ def parse_firecrawl(url: str, payload: Any) -> Fetched:
     if not isinstance(payload, dict) or not payload.get("success"):
         raise FetchError(f"Firecrawl failed for {url}")
     data = payload.get("data")
-    meta = data.get("metadata") if isinstance(data, dict) else None
-    if not isinstance(data, dict) or not isinstance(meta, dict) or "statusCode" not in meta:
+    metadata = data.get("metadata") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or not isinstance(metadata, dict) or "statusCode" not in metadata:
         raise FetchError(f"Firecrawl sent no page for {url}")
-    status = int(meta["statusCode"])
+    status = int(metadata["statusCode"])
     if status >= 400:
         raise FetchRejected(f"{url} returned {status}")
     markdown = data.get("markdown")
     if not isinstance(markdown, str) or not markdown.strip():
         raise FetchError(f"Firecrawl returned no text for {url}")
-    title = meta.get("title")
+    title = metadata.get("title")
     return Fetched(
-        url=str(meta.get("url") or meta.get("sourceURL") or url),
+        url=str(metadata.get("url") or metadata.get("sourceURL") or url),
         body=markdown.encode(),
         content_type="text/markdown",
         title=title if isinstance(title, str) else None,
@@ -239,7 +239,7 @@ def firecrawl_scope(firecrawl: Firecrawl | None) -> Generator[None]:
 def fetch_firecrawl(url: str, firecrawl: Firecrawl) -> Fetched:
     """A page through Firecrawl. An org's own Firecrawl gets a connection to a checked public address only."""
     if firecrawl.public_only:
-        check_url(firecrawl.url)
+        ensure_public(firecrawl.url)
         if firecrawl.api_key and not firecrawl.url.startswith("https://"):
             raise FetchRejected("The Firecrawl URL must be https: the key would be sent in clear text")
     post = net.post if firecrawl.public_only else requests.post
@@ -273,8 +273,8 @@ def fetch(url: str, *, render: bool = False) -> Fetched:
     Without Firecrawl, the renderer of the current render_scope sees the page of the plain GET. render asks it to
     render the page even when the page has enough text.
     """
-    check_url(url)
-    if not robots_allowed(url):
+    ensure_public(url)
+    if not is_allowed_by_robots(url):
         raise FetchRejected(f"robots.txt disallows {url}")
     firecrawl = _FIRECRAWL.get()
     if firecrawl:

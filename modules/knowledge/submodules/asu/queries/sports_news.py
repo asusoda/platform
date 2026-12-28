@@ -49,14 +49,14 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
     query = " ".join(part for part in ('"Arizona State"', sport or "Sun Devils", keywords) if part)
     search = {"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"}
     coverage_url = f"{_COVERAGE}?{urllib.parse.urlencode(search)}"
-    official = official_lines(get_xml(_OFFICIAL), sport, keywords)
-    coverage = coverage_lines(get_xml(coverage_url))
+    official = list_official(get_xml(_OFFICIAL), sport, keywords)
+    coverage = list_coverage(get_xml(coverage_url))
     parts = ["Sun Devil Athletics news:", *(official or ["No matching stories."])]
     parts += ["", "Other coverage:", *(coverage or ["No matching stories."])]
     return NEWS, "\n".join(parts)
 
 
-def official_lines(feed: ET.Element, sport: str, keywords: str) -> list[str]:
+def list_official(feed: ET.Element, sport: str, keywords: str) -> list[str]:
     """Official stories, newest first, narrowed to the sport tag and the keywords."""
     lines = []
     for item in feed.iter("item"):
@@ -72,7 +72,7 @@ def official_lines(feed: ET.Element, sport: str, keywords: str) -> list[str]:
     return lines
 
 
-def coverage_lines(feed: ET.Element) -> list[str]:
+def list_coverage(feed: ET.Element) -> list[str]:
     """Outside stories as the search feed orders them, each with its publisher."""
     lines = []
     for item in list(feed.iter("item"))[:_MAX_COVERAGE]:

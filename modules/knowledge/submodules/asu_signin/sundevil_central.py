@@ -8,14 +8,13 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup, Tag
 
 from modules.knowledge.content.params import url
-from modules.knowledge.content.text import form_page_text
+from modules.knowledge.content.text import form_page_text, node_text
 from modules.knowledge.content.types import Fetched
 
 BASE = "https://sundevilcentral.eoss.asu.edu"
 CLUBS_URL = f"{BASE}/club_signup"
 EVENTS_URL = f"{BASE}/events"
 _ABOUT_CHARS = 400
-_SPACE = re.compile(r"\s+")
 
 _FILLER = frozenset(
     "a an and any asu at campus central club clubs devil devils event events for group groups in "
@@ -42,18 +41,14 @@ def events_url(search: str) -> str:
     return url(EVENTS_URL, [("search_word", keywords(search))])
 
 
-def _clean(node: Tag | None) -> str:
-    return _SPACE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
-
-
 def _cut_text(text: str, limit: int = _ABOUT_CHARS) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "..."
 
 
 def _count(soup: BeautifulSoup, pattern: str) -> str:
     """The total that a listing heading shows, such as Events (3025), or empty."""
-    found = re.search(pattern, soup.get_text(" ", strip=True))
-    return found.group(1) if found else ""
+    match = re.search(pattern, soup.get_text(" ", strip=True))
+    return match.group(1) if match else ""
 
 
 def extract_clubs(fetched: Fetched) -> str:
@@ -70,7 +65,7 @@ def extract_clubs(fetched: Fetched) -> str:
     head = f"{len(shown)} matching groups" + (f" of {total}" if total else "")
     if search:
         head += f" for {search}"
-    return "\n\n".join(part for part in (head + note, *(text for _name, text in shown)) if part)
+    return "\n\n".join([head + note, *(text for _name, text in shown)])
 
 
 def _parse_club(item: Tag) -> tuple[str, str] | None:
@@ -80,14 +75,14 @@ def _parse_club(item: Tag) -> tuple[str, str] | None:
     if box is None or title is None:
         return None
     club_id = str(box.get("id", "")).removeprefix("cb_club_")
-    name = _clean(title)
-    parts = [name, _clean(item.select_one("p.grey-element")), f"{BASE}/student_community?club_id={club_id}"]
+    name = node_text(title)
+    parts = [name, node_text(item.select_one("p.grey-element")), f"{BASE}/student_community?club_id={club_id}"]
     site = item.select_one("a[aria-label=Website]")
     if site and site.get("href"):
         parts.append(f"website {site['href']}")
     contact = item.select_one("a[title^='Send a Message to']")
     if contact:
-        parts.append(f"contact {_clean(contact)}")
+        parts.append(f"contact {node_text(contact)}")
     line = " | ".join(part for part in parts if part)
     mission = _parse_about(item.select_one(f"#club_{club_id}"), "Mission")
     benefits = _parse_about(item.select_one(f"#club_whatwedo_{club_id}"), "Membership Benefits")
@@ -116,7 +111,7 @@ def _rank(entries: list[tuple[str, str]], search: str) -> tuple[list[tuple[str, 
 
 
 def _parse_about(node: Tag | None, label: str) -> str:
-    text = _clean(node).removeprefix(label).strip()
+    text = node_text(node).removeprefix(label).strip()
     return f"{label}: {_cut_text(text)}" if text else ""
 
 
@@ -130,13 +125,13 @@ def extract_events(fetched: Fetched) -> str:
             continue
         event_id = str(item.get("id", "")).removeprefix("event_")
         parts = [
-            _clean(title),
-            _clean(item.select_one(".col-md-5")),
-            _clean(item.select_one(".col-md-4")),
-            _clean(item.select_one(".event_display1")),
-            _clean(item.select_one(".img-label")),
+            node_text(title),
+            node_text(item.select_one(".col-md-5")),
+            node_text(item.select_one(".col-md-4")),
+            node_text(item.select_one(".event_display1")),
+            node_text(item.select_one(".img-label")),
         ]
-        tags = [_clean(tag) for tag in item.select(".rsvp__event-tags .label-tag")]
+        tags = [node_text(tag) for tag in item.select(".rsvp__event-tags .label-tag")]
         if tags:
             parts.append("tags " + ", ".join(dict.fromkeys(tag for tag in tags if tag)))
         parts.append(urljoin(BASE, f"/rsvp_boot?id={event_id}"))
