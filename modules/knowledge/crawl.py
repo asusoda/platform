@@ -12,7 +12,7 @@ of the last indexed version, so a broken page cannot wipe a good index. No Flask
 import datetime
 import hashlib
 from collections.abc import Callable
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from sqlalchemy import or_, select
 
@@ -29,15 +29,15 @@ from modules.knowledge.service import (
     KEY_PATTERN,
     MAX_CHUNKS,
     KnowledgeError,
-    _embed,
-    _find,
-    _write_version,
     can_publish,
     check_passages,
+    embed_rows,
+    find_source,
     new_source,
     parse_optional_text,
     parse_text,
     source_to_dict,
+    write_version,
 )
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
@@ -47,6 +47,7 @@ logger = get_logger("knowledge.crawl")
 MAX_EVERY_HOURS = 24 * 30
 QUALITY_FLOOR_RATIO = 0.5
 QUALITY_FLOOR_MIN_CHARS = 500
+MAX_ERROR_CHARS = 1000
 # An org id, None for the sources of shared submodules, or "all" for every source
 Owner = int | None | Literal["all"]
 
@@ -84,7 +85,7 @@ def schedule(db, org_id: int, org_prefix: str, key: str, data: dict) -> dict:
 
 def run(db, org_id: int, key: str, embedder: Embedder | None, force: bool = False) -> dict:
     """Crawl one source of the org now. Commits."""
-    source = _find(db, org_id, key)
+    source = find_source(db, org_id, key)
     if source.fetch_every_hours is None:
         raise KnowledgeError("This source is written by a client, not crawled", 409)
     return crawl(db, source, embedder, force=force)
@@ -97,7 +98,7 @@ def queue(db, org_id: int, org_prefix: str, key: str, force: bool = False) -> No
     """
     from core.jobs import defer
 
-    source = _find(db, org_id, key)
+    source = find_source(db, org_id, key)
     if source.fetch_every_hours is None:
         raise KnowledgeError("This source is written by a client, not crawled", 409)
     limits.consume(db, org_id, JOBS_LIMIT)
@@ -139,20 +140,25 @@ def crawl(db, source: KnowledgeSource, embedder: Embedder | None, *, force: bool
     db.commit()
     try:
         result = _crawl(db, source, embedder, force=force, pacer=pacer)
-    except (fetch.FetchError, fetch.FetchRejected, KnowledgeError, limits.LimitError) as error:
-        db.rollback()
-        source.last_error = str(error.message if isinstance(error, KnowledgeError | limits.LimitError) else error)[
-            :1000
-        ]
-        _record(db, source, started, error=source.last_error)
-        db.commit()
-        logger.warning("crawl failed source=%s error=%s", source.key, source.last_error)
-        return {"key": source.key, "changed": False, "error": source.last_error}
+    except (KnowledgeError, limits.LimitError) as error:
+        return _fail(db, source, started, error.message)
+    except (fetch.FetchError, fetch.FetchRejected) as error:
+        return _fail(db, source, started, str(error))
     source.last_error = None
     _record(db, source, started, changed=result["changed"], chunks=result["chunks"])
     db.commit()
     logger.info("crawled source=%s changed=%s chunks=%s", source.key, result["changed"], result["chunks"])
     return result
+
+
+def _fail(db, source: KnowledgeSource, started: runs.Timer, reason: str) -> dict:
+    """Undo the crawl and save why it failed on the source. Commits."""
+    db.rollback()
+    source.last_error = reason[:MAX_ERROR_CHARS]
+    _record(db, source, started, error=source.last_error)
+    db.commit()
+    logger.warning("crawl failed source=%s error=%s", source.key, source.last_error)
+    return {"key": source.key, "changed": False, "error": source.last_error}
 
 
 def _crawl(db, source: KnowledgeSource, embedder: Embedder | None, *, force: bool, pacer: Any) -> dict:
@@ -199,28 +205,33 @@ def index_text(
         raise KnowledgeError("No text was extracted; the index is kept")
     if len(pieces) > MAX_CHUNKS:
         raise KnowledgeError(f"The text makes {len(pieces)} passages, more than {MAX_CHUNKS}; the index is kept")
-    # the page had 10000 characters last time and now its 300? probably not an edit, probably a login wall or an
-    # error page that says 200 ok. so below half of the last time we keep what we have and tell someone.
-    floor = previous.text_chars if previous is not None else None
-    if not force and floor is not None and floor >= QUALITY_FLOOR_MIN_CHARS:
-        if len(text) < int(floor * QUALITY_FLOOR_RATIO):
-            raise KnowledgeError(
-                f"Extracted {len(text)} characters against {floor} last time; the index is kept. Run with force to accept"
-            )
+    if previous is not None and not force:
+        _ensure_not_shrunk(len(text), previous.text_chars)
 
     # why the title in every chunk? a chunk like "open from 8 to 5" means nothing alone. "hayden library hours: open
     # from 8 to 5" does.
-    # Each chunk carries the page title
     rows: list[dict] = [
         {"ordinal": index, "level": 0, "parent_ordinal": None, "content": f"{label}\n{piece}", "embedding": None}
         for index, piece in enumerate(pieces)
     ]
     check_passages(db, source, len(rows))
-    model = _embed(rows, embedder)
+    model = embed_rows(rows, embedder)
     source.title = label[:500]
-    _write_version(db, source, rows, content_hash, model, text_chars=len(text))
+    write_version(db, source, rows, content_hash, model, text_chars=len(text))
     db.commit()
     return {"key": source.key, "changed": True, "chunks": len(rows)}
+
+
+# the page had 10000 characters last time and now its 300? probably not an edit, probably a login wall or an error page
+# that says 200 ok. so below half of the last time we keep what we have and tell someone.
+def _ensure_not_shrunk(chars: int, last_chars: int | None) -> None:
+    """Raise KnowledgeError when the text lost more than half of its characters since the last version."""
+    if last_chars is None or last_chars < QUALITY_FLOOR_MIN_CHARS:
+        return
+    if chars < int(last_chars * QUALITY_FLOOR_RATIO):
+        raise KnowledgeError(
+            f"Extracted {chars} characters against {last_chars} last time; the index is kept. Run with force to accept"
+        )
 
 
 # who is next? the never tried ones first, then the oldest. but take one from each org in turn, otherwise the org
@@ -239,49 +250,59 @@ def due(
     sources to one org, or to the shared submodules when it is None.
     """
     now = now or utcnow()
-    query = (
-        db.query(KnowledgeSource)
-        .filter(KnowledgeSource.fetch_every_hours.isnot(None), KnowledgeSource.enabled.is_(True))
-        .filter(or_(KnowledgeSource.last_attempt_at.is_(None), KnowledgeSource.last_attempt_at < now))
-        .filter(
-            or_(
-                KnowledgeSource.submodule_id.is_(None),
-                KnowledgeSource.submodule_id.in_(select(SubmoduleSubscription.submodule_id)),
-            )
-        )
+    by_owner: dict[tuple[str, int | None], list[KnowledgeSource]] = {}
+    for source in _crawlable(db, now, skip or set(), only):
+        if _is_due(source, now):
+            if source.organization_id is not None:
+                owner = ("org", source.organization_id)
+            else:
+                owner = ("submodule", source.submodule_id)
+            by_owner.setdefault(owner, []).append(source)
+    return _take_in_turn(list(by_owner.values()), limit)
+
+
+def _crawlable(db, now: datetime.datetime, skip: set[int], only: Owner) -> list[KnowledgeSource]:
+    """The enabled crawled sources, never-tried ones first, then the oldest attempt."""
+    query = db.query(KnowledgeSource).filter(
+        KnowledgeSource.fetch_every_hours.isnot(None),
+        KnowledgeSource.enabled.is_(True),
+        or_(KnowledgeSource.last_attempt_at.is_(None), KnowledgeSource.last_attempt_at < now),
+        or_(
+            KnowledgeSource.submodule_id.is_(None),
+            KnowledgeSource.submodule_id.in_(select(SubmoduleSubscription.submodule_id)),
+        ),
     )
     if only is None:
         query = query.filter(KnowledgeSource.organization_id.is_(None))
     elif only != "all":
         query = query.filter(KnowledgeSource.organization_id == only)
-    skip = {org_id for org_id in skip or () if org_id is not None}  # NOT IN with a NULL matches no row
-    if skip:
+    skipped = {org_id for org_id in skip if org_id is not None}  # NOT IN with a NULL matches no row
+    if skipped:
         query = query.filter(
-            or_(KnowledgeSource.organization_id.is_(None), KnowledgeSource.organization_id.notin_(skip))
+            or_(KnowledgeSource.organization_id.is_(None), KnowledgeSource.organization_id.notin_(skipped))
         )
-    candidates = query.order_by(
+    return query.order_by(
         KnowledgeSource.last_attempt_at.is_(None).desc(), KnowledgeSource.last_attempt_at, KnowledgeSource.id
     ).all()
-    by_org: dict[tuple[str, int], list[KnowledgeSource]] = {}
-    for candidate in candidates:
-        if (
-            candidate.last_attempt_at is None
-            or candidate.last_attempt_at + datetime.timedelta(hours=int(candidate.fetch_every_hours)) <= now
-        ):
-            owner = (
-                ("org", candidate.organization_id)
-                if candidate.organization_id is not None
-                else ("submodule", candidate.submodule_id)
-            )
-            by_org.setdefault(cast(tuple[str, int], owner), []).append(candidate)
+
+
+def _is_due(source: KnowledgeSource, now: datetime.datetime) -> bool:
+    if source.last_attempt_at is None:
+        return True
+    return source.last_attempt_at + datetime.timedelta(hours=int(source.fetch_every_hours or 0)) <= now
+
+
+# like dealing cards: one for you, one for you, one for you, next round
+def _take_in_turn(queues: list[list[KnowledgeSource]], limit: int) -> list[KnowledgeSource]:
+    """Up to limit sources, one from each queue in each round."""
     batch: list[KnowledgeSource] = []
-    queues = list(by_org.values())
-    # like dealing cards: one for you, one for you, one for you, next round
-    while queues and len(batch) < limit:
+    longest = max((len(queue) for queue in queues), default=0)
+    for turn in range(longest):
         for queue in queues:
-            if len(batch) < limit:
-                batch.append(queue.pop(0))
-        queues = [queue for queue in queues if queue]
+            if len(batch) >= limit:
+                return batch
+            if turn < len(queue):
+                batch.append(queue[turn])
     return batch
 
 

@@ -93,29 +93,31 @@ def connected_now(
 
     row = base.find_pod(db, org_id, pod_id)
     try:
-        live = base.call((client or base.get_client(db, org_id, str(row.provider))).get_pod, pod_id)
+        client = client or base.get_client(db, org_id, str(row.provider))
+        live = base.call(client.get_pod, pod_id)
         if base.pod_status(live, str(row.provider)) != "RUNNING":
-            return {"pod_id": pod_id, "state": "unknown", "reason": "The pod is not running", "sessions": []}
+            return _unknown_presence(pod_id, "The pod is not running")
         address = base.provider_of(row).ssh_address(cast(dict, live))
         if address is None:
-            return {"pod_id": pod_id, "state": "unknown", "reason": "The pod has no SSH address yet", "sessions": []}
+            return _unknown_presence(pod_id, "The pod has no SSH address yet")
         _, backend_private = base.keypair(db, org_id, base.BACKEND_KEY)
         found = (reader or presence.sessions)(address[0], address[1], backend_private)
     except ServiceError as error:
         logger.info("godfather presence unknown org=%s pod=%s: %s", org_id, pod_id, error.message)
-        return {"pod_id": pod_id, "state": "unknown", "reason": error.message, "sessions": []}
+        return _unknown_presence(pod_id, error.message)
     # the pod only knows linux usernames. to get back to a person, look who got a certificate with that name. we go
     # from old to new, so the newest one wins.
-    # A username maps to the member who last got a certificate with it for this pod
-    owners: dict[str, str] = {}
-    for connection in reversed(_recent_connections(db, org_id, pod_id)):
-        owners[connection.username] = connection.discord_id
-    names = _names_by_id(
-        list(dict.fromkeys(owners[session["username"]] for session in found if session["username"] in owners)), name_of
-    )
-    sessions = [
-        session
-        | {"discord_id": owners.get(session["username"]), "name": names.get(owners.get(session["username"], ""))}
-        for session in found
-    ]
+    owners = {
+        connection.username: connection.discord_id for connection in reversed(_recent_connections(db, org_id, pod_id))
+    }
+    online = [owners[session["username"]] for session in found if session["username"] in owners]
+    names = _names_by_id(list(dict.fromkeys(online)), name_of)
+    sessions = []
+    for session in found:
+        discord_id = owners.get(session["username"])
+        sessions.append(session | {"discord_id": discord_id, "name": names.get(discord_id) if discord_id else None})
     return {"pod_id": pod_id, "state": "known", "reason": None, "sessions": sessions}
+
+
+def _unknown_presence(pod_id: str, reason: str) -> dict:
+    return {"pod_id": pod_id, "state": "unknown", "reason": reason, "sessions": []}

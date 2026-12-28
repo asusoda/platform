@@ -101,94 +101,104 @@ def is_current(version: str | None, minimum: str) -> bool:
     return have is not None and need is not None and have >= need
 
 
-def _fetch_token(response: requests.Response, ref: Reference) -> str | None:
-    """An anonymous pull token from a 401 Bearer challenge."""
-    challenge = response.headers.get("WWW-Authenticate", "")
-    if not challenge.lower().startswith("bearer "):
-        return None
-    params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
-    if "realm" not in params:
-        return None
-    query = {"service": params.get("service", ""), "scope": f"repository:{ref.repository}:pull"}
-    answer = net.get(params["realm"], params=query, timeout=TIMEOUT, allow_redirects=False)
-    if answer.status_code != 200:
-        return None
-    body = answer.json()
-    return body.get("token") or body.get("access_token")
+# registries want a token even for public images, but they only tell you where to get it after you failed once. so:
+# ask -> 401 -> get the token -> ask again. and keep the token for the next request.
+class Registry:
+    """Requests to the registry of one image, with an anonymous pull token when it asks for one."""
+
+    def __init__(self, reference: Reference):
+        self.reference = reference
+        self.base_url = f"https://{reference.registry}/v2/{reference.repository}"
+        self.token: str | None = None
+
+    def fetch_manifest(self, version: str) -> requests.Response:
+        """The manifest of a tag or a digest. The caller checks the status."""
+        return self._get(f"{self.base_url}/manifests/{version}", MANIFEST_TYPES)
+
+    def fetch_config(self, digest: str) -> dict:
+        """The image config. Registries answer with a redirect to storage, which is followed once to a public host."""
+        response = self._get(f"{self.base_url}/blobs/{digest}", "application/json")
+        if response.status_code in (301, 302, 307, 308) and response.headers.get("Location"):
+            response = net.get(response.headers["Location"], timeout=TIMEOUT, allow_redirects=False)
+        if response.status_code != 200:
+            raise ImageError(f"The registry answered {response.status_code} for the image config")
+        return response.json()
+
+    def _get(self, url: str, accept: str) -> requests.Response:
+        response = self._send(url, accept)
+        if response.status_code == 401 and self.token is None:
+            self.token = self._fetch_token(response)
+            if self.token:
+                response = self._send(url, accept)
+        return response
+
+    def _send(self, url: str, accept: str) -> requests.Response:
+        headers = {"Accept": accept}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return net.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=False)
+
+    def _fetch_token(self, refusal: requests.Response) -> str | None:
+        """An anonymous pull token from the Bearer challenge of a 401."""
+        challenge = refusal.headers.get("WWW-Authenticate", "")
+        if not challenge.lower().startswith("bearer "):
+            return None
+        params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+        if "realm" not in params:
+            return None
+        query = {"service": params.get("service", ""), "scope": f"repository:{self.reference.repository}:pull"}
+        response = net.get(params["realm"], params=query, timeout=TIMEOUT, allow_redirects=False)
+        if response.status_code != 200:
+            return None
+        body = response.json()
+        return body.get("token") or body.get("access_token")
 
 
-def _get(url: str, ref: Reference, accept: str, token: list[str | None]) -> requests.Response:
-    headers = {"Accept": accept}
-    if token[0]:
-        headers["Authorization"] = f"Bearer {token[0]}"
-    response = net.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=False)
-    if response.status_code == 401 and not token[0]:
-        token[0] = _fetch_token(response, ref)
-        if token[0]:
-            headers["Authorization"] = f"Bearer {token[0]}"
-            response = net.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=False)
-    return response
-
-
-def _fetch_blob(url: str, ref: Reference, token: list[str | None]) -> dict:
-    """A config blob. Registries answer with a redirect to storage, which is followed once to a public host."""
-    response = _get(url, ref, "application/json", token)
-    if response.status_code in (301, 302, 307, 308) and response.headers.get("Location"):
-        response = net.get(response.headers["Location"], timeout=TIMEOUT, allow_redirects=False)
-    if response.status_code != 200:
-        raise ImageError(f"The registry answered {response.status_code} for the image config")
-    return response.json()
-
-
-def _fetch(ref: Reference) -> ImageInfo:
-    base = f"https://{ref.registry}/v2/{ref.repository}"
-    # registries want a token even for public images, but they only tell you where to get it after you failed once.
-    # so: ask -> 401 -> get the token -> ask again. its in a list so the helper can change it and we keep it for the
-    # next request.
-    token: list[str | None] = [None]
-    response = _get(f"{base}/manifests/{ref.digest or ref.tag}", ref, MANIFEST_TYPES, token)
+def _fetch(reference: Reference) -> ImageInfo:
+    registry = Registry(reference)
+    response = registry.fetch_manifest(reference.digest or reference.tag)
     if response.status_code in (401, 403, 404):
-        raise ImageError(f"{ref.repository}:{ref.tag} was not found, or the image is private. Make it public.")
+        raise ImageError(
+            f"{reference.repository}:{reference.tag} was not found, or the image is private. Make it public."
+        )
     if response.status_code != 200:
-        raise ImageError(f"The registry answered {response.status_code} for {ref.repository}")
-    digest = response.headers.get("Docker-Content-Digest") or ref.digest
+        raise ImageError(f"The registry answered {response.status_code} for {reference.repository}")
+    digest = response.headers.get("Docker-Content-Digest") or reference.digest
     manifest = response.json()
     # one tag can hold several builds (intel, arm...), then we get a list first and not the image. so pick
     # linux/amd64 and ask once more.
     if manifest.get("mediaType") in INDEX_TYPES or "manifests" in manifest:
-        entry = next(
-            (
-                m
-                for m in manifest.get("manifests", [])
-                if (m.get("platform") or {}).get("os") == "linux"
-                and (m.get("platform") or {}).get("architecture") == "amd64"
-            ),
-            None,
-        )
-        if entry is None:
-            raise ImageError(f"{ref.repository} has no linux/amd64 image")
-        response = _get(f"{base}/manifests/{entry['digest']}", ref, MANIFEST_TYPES, token)
+        build = _find_linux_amd64(manifest.get("manifests", []))
+        if build is None:
+            raise ImageError(f"{reference.repository} has no linux/amd64 image")
+        response = registry.fetch_manifest(build["digest"])
         if response.status_code != 200:
             raise ImageError(f"The registry answered {response.status_code} for the linux/amd64 image")
         manifest = response.json()
     config_digest = (manifest.get("config") or {}).get("digest")
     if not digest or not config_digest:
-        raise ImageError(f"The registry gave no digest for {ref.repository}")
-    labels = (_fetch_blob(f"{base}/blobs/{config_digest}", ref, token).get("config") or {}).get("Labels") or {}
-    return ImageInfo(ref.pinned(digest), digest, labels.get(VERSION_LABEL))
+        raise ImageError(f"The registry gave no digest for {reference.repository}")
+    labels = (registry.fetch_config(config_digest).get("config") or {}).get("Labels") or {}
+    return ImageInfo(reference.pinned(digest), digest, labels.get(VERSION_LABEL))
+
+
+def _find_linux_amd64(builds: list[dict]) -> dict | None:
+    for build in builds:
+        platform = build.get("platform") or {}
+        if platform.get("os") == "linux" and platform.get("architecture") == "amd64":
+            return build
+    return None
 
 
 def resolve(reference: str) -> ImageInfo:
     """The digest and godfather-base version of an image. Raises ImageError. Results are cached for 10 minutes."""
-    ref = parse(reference.strip())
+    parsed = parse(reference.strip())
 
     def fetch() -> ImageInfo:
         try:
-            return _fetch(ref)
-        except ImageError:
-            raise
+            return _fetch(parsed)
         except (requests.RequestException, ValueError) as error:
-            raise ImageError(f"Could not read {ref.repository} from {ref.registry}") from error
+            raise ImageError(f"Could not read {parsed.repository} from {parsed.registry}") from error
 
     return cache.get_or_compute(("godfather.image", reference.strip()), CACHE_SECONDS, fetch)
 

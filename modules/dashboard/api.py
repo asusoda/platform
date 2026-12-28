@@ -18,7 +18,7 @@ from core.integrations import registry as integrations
 from modules.auth import access
 from modules.auth.routes import officer_route
 from modules.integrations import oauth
-from modules.knowledge import crawl, documents, embedder, reembed, runs, settings, shared
+from modules.knowledge import crawl, documents, embedder, reader, reembed, runs, settings, shared
 from modules.knowledge import service as knowledge
 from modules.knowledge.search import search as search_chunks
 from modules.knowledge.submodules.asu_signin import service as asu
@@ -226,7 +226,7 @@ def list_sources(db, org):
 def read_source(db, org, key):
     """One page of a source's full text. Query: chunk (a search result's chunk_id), offset."""
     offset = request.args.get("offset")
-    return knowledge.read_source(
+    return reader.read_source(
         db,
         org.id,
         key,

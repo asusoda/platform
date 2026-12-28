@@ -2,7 +2,7 @@
 
 import uuid
 
-from modules.knowledge import service
+from modules.knowledge import reader
 
 from .test_knowledge import _issue, _put
 
@@ -72,7 +72,7 @@ def test_search_result_chunk_marks_its_rows(client, officer_headers):
 
 
 def test_pages_start_at_the_focus_and_follow_next_offset(client, officer_headers, monkeypatch):
-    monkeypatch.setattr(service, "PAGE_PASSAGES", 3)
+    monkeypatch.setattr(reader, "PAGE_PASSAGES", 3)
     writer = _issue("soda", "knowledge:write")
     key = f"long/{_word()}"
     _put(client, writer, key, [{"content": f"row {i}"} for i in range(8)])
@@ -109,7 +109,7 @@ def test_read_source_tool(client):
 
 def test_strip_overlap():
     long_tail = "x" * 50
-    assert service.strip_overlap("a\nb\nc", "b\nc\nd") == "d"
-    assert service.strip_overlap(f"head {long_tail}", f"{long_tail} rest") == " rest"
-    assert service.strip_overlap("one", "two") == "two"
-    assert service.strip_overlap("ends with a", "a b") == "a b"
+    assert reader.strip_overlap("a\nb\nc", "b\nc\nd") == "d"
+    assert reader.strip_overlap(f"head {long_tail}", f"{long_tail} rest") == " rest"
+    assert reader.strip_overlap("one", "two") == "two"
+    assert reader.strip_overlap("ends with a", "a b") == "a b"

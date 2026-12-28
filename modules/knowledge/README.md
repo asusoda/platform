@@ -16,6 +16,7 @@ Sub-modules:
 | `shared.py` | Shared sub-modules: the list, subscribe and unsubscribe (through the sub-module switch), the sync of shared pages, the superadmin overview, live queries and the indexing of their results; declares `submodules:read` and `submodules:manage` |
 | `content/` | Content helpers for crawled pages and live queries: `types.py` (`Content`, `Source`, `QuerySource`, `QueryParam`, `QueryError`), `catalog.py` (the `content.py` of each knowledge sub-module, and their extractors), `queries.py`, `params.py`, `fill.py`, `find.py` (the `search` tool), `signins.py`, `http.py`, `text.py`, `search.py` (the SearXNG integration and `query_scope()`) |
 | `service.py` | Sources, versions and chunks; declares `knowledge:read` and `knowledge:write`; checks publishers (superadmin flag or `KNOWLEDGE_PUBLISHERS`) |
+| `reader.py` | The full text of a source in pages, with the repeated overlap removed |
 | `search.py` | Hybrid search with reciprocal rank fusion: pgvector distance and Postgres full-text search, both in SQL |
 | `crawl.py` | Crawls: fetch, extract, chunk, embed, index; `queue` starts the crawl job for one source |
 | `discover.py` | Pages agents read, saved as crawled sources |

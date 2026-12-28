@@ -6,6 +6,7 @@ import datetime
 from zoneinfo import ZoneInfo
 
 from core.env import env_int
+from core.time import utcnow
 from modules.knowledge import embedder, search, shared
 from modules.knowledge.content import catalog, fill
 from modules.knowledge.content.types import Content, QueryError, QuerySource
@@ -54,7 +55,7 @@ def _search_stored(db, org_id: int, query: str, category: str | None) -> dict | 
     found = search.search(db, org_id, query, category=category, embedder=embedder.for_org(db, org_id))["results"]
     if not found:
         return None
-    now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+    now = utcnow()
     results = [
         {
             "title": result["title"],

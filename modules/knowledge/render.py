@@ -34,8 +34,6 @@ NAV_MS = 30_000
 IDLE_MS = 5_000
 # Pages that tell the reader to turn on JavaScript are rendered whatever their length.
 NOSCRIPT_CUES = ("enable javascript", "javascript is required", "javascript is disabled", "turn on javascript")
-
-
 THIN_CHARS = env_int("KNOWLEDGE_RENDER_THIN_CHARS", 400)
 
 
@@ -61,34 +59,34 @@ def render(url: str, server: str) -> Fetched:
     if problem := browsers.url_problem(server):
         raise FetchError(problem)
     api = browsers.api()
-    Error = api.Error
-
     with api.sync_playwright() as playwright:
         try:
             with browsers.open_browser(playwright, server) as browser:
-                context = browser.new_context(
-                    user_agent=fetch.USER_AGENT, service_workers="block", accept_downloads=False
-                )
-                try:
-                    browsers.guard(context, fetch.MAX_BYTES)
-                    page = context.new_page()
-                    response = page.goto(url, wait_until="load", timeout=NAV_MS)
-                    status = response.status if response else 0
-                    if status >= 400:
-                        raise FetchError(f"{url} returned {status} in the browser")
-                    # wait until its quiet, but not forever. some pages never stop talking (chat widgets,
-                    # analytics), and thats fine, we take what is there after 5 seconds.
-                    with suppress(api.TimeoutError):
-                        page.wait_for_load_state("networkidle", timeout=IDLE_MS)
-                    html = page.content().encode()
-                    final = page.url
-                finally:
-                    context.close()
-        except Error as error:
+                page = _load_page(api, browser, url)
+        except api.Error as error:
             raise FetchError(f"{url} did not load in the browser") from error
-    if len(html) > fetch.MAX_BYTES:
+    if len(page.body) > fetch.MAX_BYTES:
         raise FetchError(f"{url} is larger than {fetch.MAX_BYTES} bytes in the browser")
-    return Fetched(url=final, body=html, content_type="text/html")
+    return page
+
+
+def _load_page(api, browser, url: str) -> Fetched:
+    """The page after its scripts ran, from a new context that is closed again."""
+    context = browser.new_context(user_agent=fetch.USER_AGENT, service_workers="block", accept_downloads=False)
+    try:
+        browsers.guard(context, fetch.MAX_BYTES)
+        page = context.new_page()
+        response = page.goto(url, wait_until="load", timeout=NAV_MS)
+        status = response.status if response else 0
+        if status >= 400:
+            raise FetchError(f"{url} returned {status} in the browser")
+        # wait until its quiet, but not forever. some pages never stop talking (chat widgets, analytics), and thats
+        # fine, we take what is there after 5 seconds.
+        with suppress(api.TimeoutError):
+            page.wait_for_load_state("networkidle", timeout=IDLE_MS)
+        return Fetched(url=page.url, body=page.content().encode(), content_type="text/html")
+    finally:
+        context.close()
 
 
 # if anything goes wrong in the browser, we still have the page from the plain GET. thin is better than nothing.

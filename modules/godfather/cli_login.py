@@ -42,7 +42,7 @@ CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
 # one token per person. laptop stolen? just sign in again and the old one is dead.
 def issue(db, org_id: int, discord_id: str) -> str:
     """A fresh CLI token for this member, revoking their older ones. Commits."""
-    now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+    now = utcnow()
     db.query(MachineToken).filter(
         MachineToken.organization_id == org_id,
         MachineToken.kind == KIND,

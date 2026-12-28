@@ -4,7 +4,7 @@ from functools import partial
 
 from core.tools import object_schema
 from core.tools import tool as core_tool
-from modules.knowledge import crawl, documents, embedder, reembed, runs, search, service, settings, shared
+from modules.knowledge import crawl, documents, embedder, reader, reembed, runs, search, service, settings, shared
 from modules.knowledge.content import catalog, find
 
 # Every tool here needs the knowledge module on for the caller's org
@@ -65,7 +65,7 @@ def knowledge_sources(db, org, caller, category: str | None = None):
     input_schema=object_schema({"key": KEY, "offset": {"type": "integer", "minimum": 0}}, required=["key"]),
 )
 def knowledge_read_source(db, org, caller, key: str, offset: int | None = None):
-    page = service.read_source(db, org.id, key, offset=offset)
+    page = reader.read_source(db, org.id, key, offset=offset)
     return {
         "source": page["source"],
         "text": "\n".join(passage["text"] for passage in page["passages"]),

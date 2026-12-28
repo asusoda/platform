@@ -36,7 +36,8 @@ def named(query: str, choices: tuple[str, ...]) -> list[str]:
     """
     lower = query.lower()
     taken: list[tuple[int, int, str]] = []
-    for choice in sorted((option for option in choices if len(option) > 1), key=len, reverse=True):
+    longest_first = sorted((choice for choice in choices if len(choice) > 1), key=len, reverse=True)
+    for choice in longest_first:
         needle = choice.lower()
         at = lower.find(needle)
         while at != -1 and not _is_whole_word(lower, at, at + len(needle)):
@@ -48,14 +49,14 @@ def named(query: str, choices: tuple[str, ...]) -> list[str]:
             continue
         taken.append((*span, choice))
     picked = {choice for _, _, choice in taken}
-    return [option for option in choices if option in picked]
+    return [choice for choice in choices if choice in picked]
 
 
 def dated(query: str, today: datetime.date | None = None) -> str | None:
     """The first valid YYYY-MM-DD in query, else today, tomorrow or the next weekday it names."""
-    for found in _DATE.findall(query):
+    for date in _DATE.findall(query):
         try:
-            return datetime.date.fromisoformat(found).isoformat()
+            return datetime.date.fromisoformat(date).isoformat()
         except ValueError:
             continue
     if today is None:
@@ -79,27 +80,52 @@ def _is_yes_no(param: QueryParam) -> bool:
 
 def fill(source: QuerySource, query: str, today: datetime.date) -> dict[str, str]:
     """The parameters of source as query names them. Raises QueryError naming what the query has to add."""
-    texts = [param for param in source.params if not param.choices and not param.date]
-    fills = source.query_param or (texts[0].name if texts else None)
-    out: dict[str, str] = {}
+    text_param = _find_text_param(source)
+    values: dict[str, str] = {}
     for param in source.params:
-        if param.name == fills:
+        if param.name == text_param:
             value = source.narrow(query) if source.narrow else query.strip()
-        elif param.choices and not _is_yes_no(param):
-            found = named(query, param.choices)
-            value = ",".join(found) if param.many else (found[0] if found else "")
-        elif param.date:
-            value = dated(query, today) or (today.isoformat() if param.required else "")
         else:
-            value = ""
+            value = _read_param(param, query, today)
         if value:
-            out[param.name] = value
-    for name, value in (source.derive(query, today) if source.derive else {}).items():
-        if value and name not in out:
-            out[name] = value
-    missing = [param for param in source.params if param.required and param.name not in out]
+            values[param.name] = value
+    derived = source.derive(query, today) if source.derive else {}
+    for name, value in derived.items():
+        if value and name not in values:
+            values[name] = value
+    missing = [param for param in source.params if param.required and param.name not in values]
     if missing:
-        first = missing[0]
-        wanted = f"one of: {', '.join(first.choices)}" if first.choices else f"something like {first.example or 'it'}"
-        raise QueryError(f"{source.key} needs {', '.join(param.name for param in missing)} in the query; name {wanted}")
-    return out
+        raise QueryError(_explain_missing(source, missing))
+    return values
+
+
+def _find_text_param(source: QuerySource) -> str | None:
+    """The name of the parameter that takes the query as text: the one the source names, else its first free one."""
+    if source.query_param:
+        return source.query_param
+    for param in source.params:
+        if not param.choices and not param.date:
+            return param.name
+    return None
+
+
+def _read_param(param: QueryParam, query: str, today: datetime.date) -> str:
+    """The value query names for a choice or a date, or an empty string."""
+    if param.choices and not _is_yes_no(param):
+        found = named(query, param.choices)
+        return ",".join(found if param.many else found[:1])
+    if param.date:
+        date = dated(query, today)
+        if date is None and param.required:
+            return today.isoformat()
+        return date or ""
+    return ""
+
+
+def _explain_missing(source: QuerySource, missing: list[QueryParam]) -> str:
+    first = missing[0]
+    if first.choices:
+        example = f"one of: {', '.join(first.choices)}"
+    else:
+        example = f"something like {first.example or 'it'}"
+    return f"{source.key} needs {', '.join(param.name for param in missing)} in the query; name {example}"

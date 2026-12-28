@@ -122,7 +122,7 @@ def test_only_subscribers_search_a_submodule(client, writer):
                 "embedding": None,
             }
         ]
-        knowledge._write_version(db, source, rows, "h1", None)
+        knowledge.write_version(db, source, rows, "h1", None)
         db.commit()
     found = client.post("/api/knowledge/search", json={"query": "Hayden Library"}, headers=headers).get_json()
     assert any("Hayden Library opens" in r["content"] for r in found["results"])

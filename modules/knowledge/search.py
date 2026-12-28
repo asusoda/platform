@@ -126,58 +126,66 @@ def search(
         vector = parse_vector(embedding, "embedding")
         model = parse_text(embedding_model, "embedding_model", 200)
     elif embedder is not None and tuning["mode"] != "text":
-        try:
-            vector, model = parse_vector(embedder.embed_query(query_text), "query embedding"), embedder.model
-            db.commit()  # keeps the count of the embedded query
-        except (EmbeddingError, KnowledgeError, limits.LimitError):
-            # no embedding, no problem. half a search is better than an error.
-            logger.warning("query embedding failed or is over the org's limit, searching on text only")
-
-    # Mode text drops the vector leg. Mode vector drops the text leg when a vector is at hand.
+        vector, model = _embed_query(db, embedder, query_text)
     if tuning["mode"] == "text":
         vector = None
-    legs: list[list[str]] = []
-    if vector is not None and model is not None:
-        legs.append(_search_vectors(db, org_id, category, vector, model, tuning["max_distance"]))
-    if not legs or tuning["mode"] != "vector":
-        legs.append(_search_words(db, org_id, category, query_text))
 
-    fused = rrf(legs, float(tuning["rrf_k"]))
+    # one ranked list of chunk ids for each way to search. mode vector skips the text one, unless there is no vector.
+    ranked: list[list[str]] = []
+    if vector is not None and model is not None:
+        ranked.append(_search_vectors(db, org_id, category, vector, model, tuning["max_distance"]))
+    if not ranked or tuning["mode"] != "vector":
+        ranked.append(_search_words(db, org_id, category, query_text))
+
+    hits = _load_hits(db, rrf(ranked, float(tuning["rrf_k"])), top_k)
+    return {"results": _add_neighbors(db, hits, window), "dense": vector is not None}
+
+
+def _embed_query(db, embedder: Embedder, query_text: str) -> tuple[list[float] | None, str | None]:
+    """The query's vector and its model, or (None, None) when it cannot be embedded. Commits."""
+    try:
+        vector = parse_vector(embedder.embed_query(query_text), "query embedding")
+        db.commit()  # keeps the count of the embedded query
+    except (EmbeddingError, KnowledgeError, limits.LimitError):
+        # no embedding, no problem. half a search is better than an error.
+        logger.warning("query embedding failed or is over the org's limit, searching on text only")
+        return None, None
+    return vector, embedder.model
+
+
+def _load_hits(db, fused: list[tuple[str, float]], top_k: int) -> list[tuple[KnowledgeChunk, KnowledgeSource, float]]:
+    """The best top_k chunks with their source and score, best first. A chunk whose summary ranked higher is left out."""
     if not fused:
-        return {"results": [], "dense": vector is not None}
+        return []
     rows = {
         chunk.id: (chunk, source)
         for chunk, source in db.query(KnowledgeChunk, KnowledgeSource)
         .join(KnowledgeSource, KnowledgeSource.id == KnowledgeChunk.source_id)
-        .filter(KnowledgeChunk.id.in_([chunk_id for chunk_id, _ in fused]))
-        .all()
+        .filter(KnowledgeChunk.id.in_([chunk_id for chunk_id, _score in fused]))
     }
-
-    # the summary already told the story, the detail under it would only take a spot from something new.
-    # A row whose summary already ranked higher adds nothing.
     seen: set[tuple[str, int]] = set()
-    ordered = []
+    hits = []
     for chunk_id, score in fused:
         if chunk_id not in rows:
             continue
         chunk, source = rows[chunk_id]
+        # the summary already told the story, the detail under it would only take a spot from something new.
         if chunk.parent_ordinal is not None and (chunk.version_id, chunk.parent_ordinal) in seen:
             continue
         seen.add((chunk.version_id, chunk.ordinal))
-        ordered.append((chunk, source, score))
-        if len(ordered) == top_k:
+        hits.append((chunk, source, score))
+        if len(hits) == top_k:
             break
-
-    return {"results": _add_neighbors(db, ordered, window), "dense": vector is not None}
+    return hits
 
 
 # a chunk alone is often cut in the middle of a thought. so hand over the neighbors before and after it too. and if
 # two hits are neighbors, their windows overlap, so the second one is skipped.
-def _add_neighbors(db, ordered: list, window: int) -> list[dict]:
+def _add_neighbors(db, hits: list, window: int) -> list[dict]:
     """Each hit as evidence; page text hits carry `window` neighbors on each side, without repeats."""
     covered: dict[str, list[tuple[int, int]]] = {}
     results = []
-    for chunk, source, score in ordered:
+    for chunk, source, score in hits:
         content = chunk.content
         if window and chunk.level == 0:
             spans = covered.setdefault(chunk.version_id, [])
