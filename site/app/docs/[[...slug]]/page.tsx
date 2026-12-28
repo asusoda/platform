@@ -1,3 +1,4 @@
+// One docs page, with buttons that copy its Markdown or open it in the repo.
 import { source } from '@/lib/source';
 import {
   DocsBody,

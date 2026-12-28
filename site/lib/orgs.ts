@@ -1,15 +1,15 @@
-/** An org that builds Platform: its name, site and logo in public/orgs. */
-export type Org = {
+// An org that builds Platform: its name, site and logo in public/orgs.
+interface Org {
   name: string;
   short: string;
   url: string;
   logo: string;
-  /** Fill of the logo's circle. The logo files have fixed colors, so the circle does not follow the theme. */
+  // Fill of the logo's circle. The logo files have fixed colors, so the circle does not follow the theme.
   background: string;
-};
+}
 
-/** The orgs that build Platform, in the order they show. Add an org with one entry. */
-export const orgs: Org[] = [
+// The orgs that build Platform, in the order they show. Add an org with one entry.
+export const ORGS: Org[] = [
   {
     name: 'The AI Society at ASU',
     short: 'AI Society',

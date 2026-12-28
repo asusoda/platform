@@ -1,3 +1,4 @@
+// The frame of the landing page: only the top bar.
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { baseOptions } from '@/lib/layout.shared';
 

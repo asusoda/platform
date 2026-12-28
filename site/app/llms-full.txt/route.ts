@@ -1,3 +1,4 @@
+// /llms-full.txt: all docs pages in one text, for agents.
 import { docsLlms } from '@/lib/source';
 
 export const revalidate = false;

@@ -1,10 +1,11 @@
+// The build of the site, and the redirects of pages that moved.
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
 
 const withMDX = createMDX();
 
 // Docs pages that were merged into other pages keep their old URLs.
-const movedDocs: Record<string, string> = {
+const MOVED_DOCS: Record<string, string> = {
   '/docs/codebase/backend-modules': '/docs/codebase/architecture',
   '/docs/codebase/api-reference': '/docs/codebase/api-contract',
   '/docs/codebase/discord-bot': '/docs/codebase/architecture',
@@ -30,7 +31,7 @@ const config: NextConfig = {
   // Contributor avatars on the landing page
   images: { remotePatterns: [{ protocol: 'https', hostname: 'avatars.githubusercontent.com' }] },
   async redirects() {
-    return Object.entries(movedDocs).map(([source, destination]) => ({ source, destination, permanent: true }));
+    return Object.entries(MOVED_DOCS).map(([source, destination]) => ({ source, destination, permanent: true }));
   },
 };
 

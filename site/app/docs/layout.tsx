@@ -1,3 +1,4 @@
+// The frame of the docs: the top bar and the menu of all pages.
 import { source } from '@/lib/source';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { baseOptions } from '@/lib/layout.shared';

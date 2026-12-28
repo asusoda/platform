@@ -1,3 +1,4 @@
+// The html around every page: fonts, title and theme.
 import { RootProvider } from 'fumadocs-ui/provider/next';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';

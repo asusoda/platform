@@ -1,3 +1,4 @@
+// /llms.txt: the list of docs pages, for agents.
 import { docsLlms } from '@/lib/source';
 
 export const revalidate = false;

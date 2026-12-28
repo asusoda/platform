@@ -1,13 +1,18 @@
-import Image from 'next/image';
+// An image with one file for light mode and one for dark mode. CSS shows the right one, so the page needs no script and
+// never flashes the wrong one. When both are the same file, it is one image.
+import Image, { type ImageProps } from 'next/image';
 
-// A docs image from site/public with a dark-mode file. For an image with no -dark file, light and dark are the same.
-export function ThemeImage({ alt, light, dark }: { alt: string; light: string; dark: string }) {
-  const props = { alt, width: 640, height: 300, className: 'h-auto w-full rounded-lg border' };
-  if (light === dark) return <Image src={light} {...props} />;
+interface ThemeImageProps extends Omit<ImageProps, 'src'> {
+  light: string;
+  dark: string;
+}
+
+export function ThemeImage({ light, dark, alt, className = '', ...size }: ThemeImageProps) {
+  if (light === dark) return <Image src={light} alt={alt} className={className} {...size} />;
   return (
     <>
-      <Image src={light} {...props} className={`${props.className} dark:hidden`} />
-      <Image src={dark} {...props} className={`${props.className} hidden dark:block`} />
+      <Image src={light} alt={alt} className={`${className} dark:hidden`} {...size} />
+      <Image src={dark} alt={alt} className={`${className} hidden dark:block`} {...size} />
     </>
   );
 }

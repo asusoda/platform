@@ -1,25 +1,18 @@
+// The orgs that build Platform: their logos, and the line that names them.
 import Image from 'next/image';
 import { Fragment } from 'react';
 import { cn } from '@/lib/cn';
-import { orgs as allOrgs, type Org } from '@/lib/orgs';
+import { ORGS } from '@/lib/orgs';
 
-const sizes = { sm: 22, md: 32 } as const;
+const SIZES_PX = { sm: 22, md: 32 } as const;
 
-/** The org logos as overlapping circles, each a link with a tooltip. */
-export function OrgMarks({
-  orgs = allOrgs,
-  size = 'md',
-  className,
-}: {
-  orgs?: Org[];
-  size?: keyof typeof sizes;
-  className?: string;
-}) {
-  const px = sizes[size];
+// The org logos as overlapping circles, each a link with a tooltip.
+export function OrgMarks({ size = 'md', className }: { size?: keyof typeof SIZES_PX; className?: string }) {
+  const sizePx = SIZES_PX[size];
   return (
     <ul aria-label="Orgs that build Platform" className={cn('flex items-center', className)}>
-      {orgs.map((org, i) => (
-        <li key={org.url} className="relative hover:z-10 focus-within:z-10" style={{ marginLeft: i ? -px / 3 : 0 }}>
+      {ORGS.map((org, index) => (
+        <li key={org.url} className="relative hover:z-10 focus-within:z-10" style={{ marginLeft: index ? -sizePx / 3 : 0 }}>
           <a
             href={org.url}
             aria-label={org.name}
@@ -27,9 +20,9 @@ export function OrgMarks({
           >
             <span
               className="grid place-items-center overflow-hidden rounded-full border border-black/10 dark:border-white/15"
-              style={{ width: px, height: px, background: org.background }}
+              style={{ width: sizePx, height: sizePx, background: org.background }}
             >
-              <Image src={org.logo} alt="" width={px} height={px} className="size-[72%]" />
+              <Image src={org.logo} alt="" width={sizePx} height={sizePx} className="size-[72%]" />
             </span>
             <span
               aria-hidden="true"
@@ -44,14 +37,14 @@ export function OrgMarks({
   );
 }
 
-/** "Built by A and B at ASU", with a link for each org. */
-export function BuiltBy({ orgs = allOrgs, className }: { orgs?: Org[]; className?: string }) {
+// "Built by A and B at ASU", with a link for each org.
+export function BuiltBy({ className }: { className?: string }) {
   return (
     <p className={className}>
       Built by{' '}
-      {orgs.map((org, i) => (
+      {ORGS.map((org, index) => (
         <Fragment key={org.url}>
-          {i > 0 ? (i === orgs.length - 1 ? ' and ' : ', ') : null}
+          {separatorBefore(index, ORGS.length)}
           <a
             href={org.url}
             className="font-medium text-fd-foreground underline decoration-fd-border underline-offset-4 transition-colors duration-150 ease-out hover:decoration-fd-foreground"
@@ -63,4 +56,10 @@ export function BuiltBy({ orgs = allOrgs, className }: { orgs?: Org[]; className
       at ASU
     </p>
   );
+}
+
+// "A, B and C"
+function separatorBefore(index: number, count: number) {
+  if (index === 0) return null;
+  return index === count - 1 ? ' and ' : ', ';
 }
