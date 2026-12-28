@@ -116,8 +116,13 @@ def _runs(name: str, arguments: object) -> list[str]:
     if name != runtime.BATCH:
         return [name]
     calls = args.get("calls")
-    items = [cast(dict, c) for c in calls if isinstance(c, dict)] if isinstance(calls, list) else []
-    return [t for c in items if isinstance(c.get("tool"), str) for t in _runs(str(c["tool"]), c.get("arguments"))]
+    items = [cast(dict, call) for call in calls if isinstance(call, dict)] if isinstance(calls, list) else []
+    return [
+        result
+        for call in items
+        if isinstance(call.get("tool"), str)
+        for result in _runs(str(call["tool"]), call.get("arguments"))
+    ]
 
 
 def _missing_scopes(token: str, names: list[str]) -> tuple[list[str], str | None]:
@@ -200,7 +205,7 @@ class ScopeChallenge:
                 # Too large to check: the SDK gets the body as it comes, and its own limit applies
                 return _replay(messages, receive)
             more = message.get("more_body", False)
-        body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
+        body = b"".join(part.get("body", b"") for part in messages if part["type"] == "http.request")
         try:
             names = _tool_names(json.loads(body))
         except ValueError:
@@ -297,9 +302,9 @@ def _cut_values(value):
     if isinstance(value, str):
         return redact_urls(value)
     if isinstance(value, list):
-        return [_cut_values(v) for v in value]
+        return [_cut_values(item) for item in value]
     if isinstance(value, dict):
-        return {k: _cut_values(v) for k, v in value.items()}
+        return {key: _cut_values(item) for key, item in value.items()}
     return value
 
 
@@ -320,8 +325,8 @@ def registration_summary(body: bytes) -> str:
     if not isinstance(request, dict):
         return f"body is a JSON {type(request).__name__}, not an object"
     fields = cast(dict, request)
-    shown = {k: _cut_values(fields[k]) for k in LOGGED_FIELDS if k in fields}
-    others = sorted(str(k) for k in fields if k not in LOGGED_FIELDS)
+    shown = {field: _cut_values(fields[field]) for field in LOGGED_FIELDS if field in fields}
+    others = sorted(str(field) for field in fields if field not in LOGGED_FIELDS)
     # json.dumps escapes newlines and other control characters, so a field name cannot forge a log line
     return redact_urls(f"{json.dumps(shown, default=str)[:1000]} other fields: {json.dumps(others)[:500]}")
 
@@ -342,8 +347,8 @@ def form_summary(body: bytes, authorization: str | None) -> str:
     """The safe part of a /token or /revoke request: some field values, the names of the others, and the kind
     of client authentication. Codes, verifiers, tokens, secrets and assertions are never written."""
     fields = urllib.parse.parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
-    shown = {k: _cut_values(fields[k][0]) for k in LOGGED_FORM_FIELDS if k in fields}
-    others = sorted(k for k in fields if k not in LOGGED_FORM_FIELDS)
+    shown = {field: _cut_values(fields[field][0]) for field in LOGGED_FORM_FIELDS if field in fields}
+    others = sorted(field for field in fields if field not in LOGGED_FORM_FIELDS)
     kind = (authorization or "").split(" ", 1)[0].lower() or "none"
     return redact_urls(
         f"{json.dumps(shown, default=str)[:1000]} other fields: {json.dumps(others)[:500]} authorization: {json.dumps(kind)}"
@@ -429,13 +434,13 @@ class ClientIdFromBasic:
                 break
             read += len(message.get("body", b""))
             more = message.get("more_body", False)
-        body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
+        body = b"".join(part.get("body", b"") for part in messages if part["type"] == "http.request")
         if more or "client_id" in urllib.parse.parse_qs(body.decode("utf-8", "replace")):
             # Too large to change, or the form already names the client: pass it on unchanged
             await self.app(scope, _replay(messages, receive), send)
             return
         body = body + (b"&" if body else b"") + urllib.parse.urlencode({"client_id": basic[0]}).encode()
-        headers = [(k, v) for k, v in scope.get("headers") or [] if k.lower() != b"content-length"]
+        headers = [(name, value) for name, value in scope.get("headers") or [] if name.lower() != b"content-length"]
         headers.append((b"content-length", str(len(body)).encode()))
         replayed = [{"type": "http.request", "body": body, "more_body": False}]
         await self.app({**scope, "headers": headers}, _replay(replayed, receive), send)

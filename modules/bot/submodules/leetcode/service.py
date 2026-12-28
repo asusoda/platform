@@ -110,7 +110,7 @@ def leaderboard(db, limit: int = 10) -> list[tuple[str, str, int]]:
         .limit(limit)
         .all()
     )
-    return [(r[0], r[1] or "(unlinked)", r[2]) for r in rows]
+    return [(row[0], row[1] or "(unlinked)", row[2]) for row in rows]
 
 
 def stats(db) -> dict:

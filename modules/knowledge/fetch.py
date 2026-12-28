@@ -70,10 +70,10 @@ def check_url(url: str) -> None:
     """Raise FetchRejected unless url is http(s) on a host that resolves only to public addresses."""
     try:
         net.check_public(url)
-    except net.NoHost as e:
-        raise FetchError(str(e)) from e
-    except net.NotPublic as e:
-        raise FetchRejected(str(e)) from e
+    except net.NoHost as error:
+        raise FetchError(str(error)) from error
+    except net.NotPublic as error:
+        raise FetchRejected(str(error)) from error
 
 
 def _get(url: str, *, limit: int = MAX_BYTES, headers: dict[str, str] | None = None) -> _Response:
@@ -90,10 +90,10 @@ def _get(url: str, *, limit: int = MAX_BYTES, headers: dict[str, str] | None = N
                 allow_redirects=False,
                 stream=True,
             )
-        except net.NotPublic as e:
-            raise FetchRejected(str(e)) from e
-        except requests.RequestException as e:
-            raise FetchError(f"{url} could not be reached") from e
+        except net.NotPublic as error:
+            raise FetchRejected(str(error)) from error
+        except requests.RequestException as error:
+            raise FetchError(f"{url} could not be reached") from error
         if response.is_redirect and response.headers.get("location"):
             url = urljoin(url, response.headers["location"])
             response.close()
@@ -255,10 +255,10 @@ def fetch_firecrawl(url: str, firecrawl: Firecrawl) -> Fetched:
             timeout=90,
             allow_redirects=False,
         )
-    except net.NotPublic as e:
-        raise FetchRejected(str(e)) from e
-    except requests.RequestException as e:
-        raise FetchError("Firecrawl could not be reached") from e
+    except net.NotPublic as error:
+        raise FetchRejected(str(error)) from error
+    except requests.RequestException as error:
+        raise FetchError("Firecrawl could not be reached") from error
     if response.status_code >= 500:
         raise FetchError(f"Firecrawl returned {response.status_code}")
     if response.status_code >= 400:
@@ -267,8 +267,8 @@ def fetch_firecrawl(url: str, firecrawl: Firecrawl) -> Fetched:
         raise FetchError(f"Firecrawl returned {response.status_code}")
     try:
         return parse_firecrawl(url, response.json())
-    except ValueError as e:
-        raise FetchError(f"Firecrawl sent a body that is not JSON for {url}") from e
+    except ValueError as error:
+        raise FetchError(f"Firecrawl sent a body that is not JSON for {url}") from error
 
 
 def fetch(url: str, *, render: bool = False) -> Fetched:
@@ -294,8 +294,8 @@ def _test(db, org_id: int) -> str:
         raise IntegrationError("Set a Firecrawl server first")
     try:
         page = fetch_firecrawl("https://example.com/", firecrawl)
-    except (FetchError, FetchRejected) as e:
-        raise IntegrationError(str(e)) from e
+    except (FetchError, FetchRejected) as error:
+        raise IntegrationError(str(error)) from error
     return f"Connected. Read {len(page.text or '')} characters from example.com."
 
 

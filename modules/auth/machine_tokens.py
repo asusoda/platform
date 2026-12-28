@@ -130,7 +130,7 @@ def issue(
         raise TokenError(f"kind must be one of {', '.join(KINDS)}")
     if not isinstance(scopes, list) or not scopes:
         raise TokenError("scopes must be a non-empty list")
-    unknown = [str(s) for s in scopes if s not in SCOPES]
+    unknown = [str(scope) for scope in scopes if scope not in SCOPES]
     if unknown:
         raise TokenError(f"Unknown scope: {', '.join(unknown)}")
     if expires_days is not None and (not isinstance(expires_days, int) or expires_days < 1):
@@ -192,7 +192,7 @@ def rotate(db, row: MachineToken, expires_seconds: int, scopes: list[str] | None
     value = _set_value(row)
     row.expires_at = utcnow() + datetime.timedelta(seconds=expires_seconds)
     if scopes is not None:
-        row.scopes = sorted({str(s) for s in scopes} & set(SCOPES))
+        row.scopes = sorted({str(scope) for scope in scopes} & set(SCOPES))
     return value
 
 

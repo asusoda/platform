@@ -30,11 +30,11 @@ class NotionCalendarClient:
                 data_source_id=database_id,
                 filter={"property": "Published", "checkbox": {"equals": True}},
             )
-        except APIResponseError as e:
-            self.logger.error("notion events not read data_source=%s code=%s: %s", database_id, e.code, e)
+        except APIResponseError as error:
+            self.logger.error("notion events not read data_source=%s code=%s: %s", database_id, error.code, error)
             return None
-        except Exception as e:
-            self.logger.error("notion events not read data_source=%s %s: %s", database_id, type(e).__name__, e)
+        except Exception as error:
+            self.logger.error("notion events not read data_source=%s %s: %s", database_id, type(error).__name__, error)
             return None
         self.logger.info("notion events read data_source=%s count=%s", database_id, len(events))
         return events
@@ -43,10 +43,10 @@ class NotionCalendarClient:
         """Each property of PROPERTIES that the data source lacks or has with another type. None when Notion fails."""
         try:
             source = cast(dict, self.notion.data_sources.retrieve(data_source_id=data_source_id))
-        except Exception as e:
+        except Exception as error:
             self.logger.warning(
-                "notion properties not read data_source=%s error=%s: %s", data_source_id, type(e).__name__, e
+                "notion properties not read data_source=%s error=%s: %s", data_source_id, type(error).__name__, error
             )
             return None
         found = {name: (prop or {}).get("type") for name, prop in (source.get("properties") or {}).items()}
-        return [p for p in PROPERTIES if found.get(p.name) != p.type]
+        return [wanted for wanted in PROPERTIES if found.get(wanted.name) != wanted.type]

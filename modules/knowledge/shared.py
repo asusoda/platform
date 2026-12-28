@@ -44,7 +44,7 @@ OLD_NAMES = {"careers": ("feeds.jobs", "feeds.hackathons")}
 
 def resolve(name: object) -> list[Submodule]:
     """The shared sub-modules a name stands for: a key such as knowledge.asu, a short name such as asu, or careers."""
-    found = [s for s in submodules.shared() if name in (s.key, s.name)]
+    found = [submodule for submodule in submodules.shared() if name in (submodule.key, submodule.name)]
     if not found and isinstance(name, str):
         found = [s for key in OLD_NAMES.get(name, ()) if (s := submodules.get(key)) is not None]
     if not found:
@@ -102,8 +102,8 @@ def list_submodules(db, org_id: int) -> list[dict]:
                 "description": sub.description,
                 "key_prefix": content.key_prefix if content else None,
                 "pages": len(content.sources) if content else 0,
-                "queries": [q.key for q in content.queries] if content else [],
-                "feeds": [f.key for f in submodules.attribute(sub.key, "FEEDS", ())],
+                "queries": [query.key for query in content.queries] if content else [],
+                "feeds": [feed.key for feed in submodules.attribute(sub.key, "FEEDS", ())],
                 "sources": int(stats[0] or 0),
                 "last_crawl": stats[1].isoformat() if stats[1] else None,
                 "subscribed": sub.key in mine,
@@ -120,7 +120,7 @@ def list_submodules(db, org_id: int) -> list[dict]:
 def sync_shared(db, sub: Submodule, content: Content) -> dict:
     """Make the sub-module's shared crawled sources match its page list. Retired ones are disabled. Flushes."""
     row = row_for(db, sub)
-    existing = {s.key: s for s in db.query(KnowledgeSource).filter(KnowledgeSource.submodule_id == row.id)}
+    existing = {known.key: known for known in db.query(KnowledgeSource).filter(KnowledgeSource.submodule_id == row.id)}
     counts = {"added": 0, "updated": 0, "retired": 0}
     for spec in content.sources:
         key = content.key_prefix + spec.key
@@ -158,7 +158,7 @@ def subscribe(db, org: Organization, name: object, actor: str | None = None) -> 
         content = catalog.of(sub)
         if content is not None:
             counts = sync_shared(db, sub, content)
-    organizations.set_modules(db, org, dict.fromkeys((s.key for s in found), True), actor=actor)
+    organizations.set_modules(db, org, dict.fromkeys((source.key for source in found), True), actor=actor)
     logger.info("shared sub-module on org=%s name=%s %s", org.id, name, counts)
     return counts | {"subscribed": True}
 
@@ -166,7 +166,7 @@ def subscribe(db, org: Organization, name: object, actor: str | None = None) -> 
 def unsubscribe(db, org: Organization, name: object) -> dict:
     """Turn the shared sub-modules of name off. The shared sources stay for the other subscribers. Commits."""
     found = resolve(name)
-    organizations.set_modules(db, org, dict.fromkeys((s.key for s in found), False))
+    organizations.set_modules(db, org, dict.fromkeys((source.key for source in found), False))
     return {"subscribed": False}
 
 
@@ -188,7 +188,8 @@ def overview(db) -> list[dict]:
             .scalar()
         )
         failing = [
-            {"key": s.key, "error": s.last_error} for s in sources.filter(KnowledgeSource.last_error.isnot(None))
+            {"key": source.key, "error": source.last_error}
+            for source in sources.filter(KnowledgeSource.last_error.isnot(None))
         ]
         result.append(
             {
@@ -208,36 +209,36 @@ def overview(db) -> list[dict]:
 def query_sources(name: object) -> list[dict]:
     return [
         {
-            "key": q.key,
-            "description": q.description,
+            "key": query.key,
+            "description": query.description,
             "params": [
                 {
-                    "name": p.name,
-                    "description": p.description,
-                    "required": p.required,
-                    "example": p.example,
-                    "choices": list(p.choices),
-                    "many": p.many,
+                    "name": param.name,
+                    "description": param.description,
+                    "required": param.required,
+                    "example": param.example,
+                    "choices": list(param.choices),
+                    "many": param.many,
                 }
-                for p in q.params
+                for param in query.params
             ],
         }
-        for q in _content(name).queries
+        for query in _content(name).queries
     ]
 
 
 def _params(value: Any) -> dict[str, str]:
     if value is None:
         return {}
-    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+    if not isinstance(value, dict) or not all(isinstance(name, str) for name in value):
         raise KnowledgeError("params must be an object of strings")
     out = {}
-    for k, v in value.items():
-        if isinstance(v, list):
-            v = ",".join(str(x) for x in v)
-        if not isinstance(v, str | int | float) or isinstance(v, bool) or len(str(v)) > 500:
-            raise KnowledgeError(f"params.{k} must be a string of at most 500 characters")
-        out[k] = str(v)
+    for name, item in value.items():
+        if isinstance(item, list):
+            item = ",".join(str(item) for item in item)
+        if not isinstance(item, str | int | float) or isinstance(item, bool) or len(str(item)) > 500:
+            raise KnowledgeError(f"params.{name} must be a string of at most 500 characters")
+        out[name] = str(item)
     return out
 
 
@@ -246,7 +247,7 @@ def _params(value: Any) -> dict[str, str]:
 def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, params: Any) -> dict:
     """Run a live query and return the cited URL and text. Queues indexing of the result when allowed."""
     content = _content(name)
-    source = next((q for q in content.queries if q.key == source_key), None)
+    source = next((known for known in content.queries if known.key == source_key), None)
     if source is None:
         raise KnowledgeError(f"The shared content {content.name} has no live source named {source_key}", 404)
     read = None
@@ -262,12 +263,12 @@ def query(db, org_id: int, org_prefix: str, name: object, source_key: Any, param
             if source.needs_search and not settings().search.base_url:
                 raise KnowledgeError("Web search needs a SearXNG server. Set one on the Integrations page", 503)
             url, text = queries.run(source, _params(params), read)
-    except QueryError as e:
-        raise KnowledgeError(str(e), 422) from e
-    except fetch.FetchRejected as e:
-        raise KnowledgeError(str(e), 422) from e
-    except fetch.FetchError as e:
-        raise KnowledgeError(str(e), 502) from e
+    except QueryError as error:
+        raise KnowledgeError(str(error), 422) from error
+    except fetch.FetchRejected as error:
+        raise KnowledgeError(str(error), 422) from error
+    except fetch.FetchError as error:
+        raise KnowledgeError(str(error), 502) from error
     limit = settings().scraper.query_max_chars
     text = text if len(text) <= limit else text[:limit].rsplit("\n", 1)[0]
     # we already paid for reading this page, so keep it. saving happens in a job though, the person who asked
@@ -298,7 +299,7 @@ def index_result(
     key = f"{owner.live_prefix}{query_key}-{digest}"
     source = db.query(KnowledgeSource).filter_by(organization_id=org_id, key=key).first()
     if source is None:
-        category = next((q.category for q in owner.queries if q.key == query_key), "live")
+        category = next((query.category for query in owner.queries if query.key == query_key), "live")
         source = new_source(db, org_id, key=key, url=url, category=category, public=can_publish(db, org_prefix))
     content_hash = hashlib.sha256(text.encode()).hexdigest()
     previous = db.query(KnowledgeVersion).filter_by(id=source.current_version_id).first()

@@ -190,12 +190,12 @@ def set_modules(db, org: Organization, changes: object, actor: str | None = None
         mapped[key] = enabled
     # remember which ones go from off to on. we need that later, and after we save they all just look on.
     turned_on = [
-        sub for key, on in mapped.items() if on and (sub := submodules.get(key)) and not module_enabled(org, key)
+        sub for key, is_on in mapped.items() if is_on and (sub := submodules.get(key)) and not module_enabled(org, key)
     ]
-    for key, on in mapped.items():
+    for key, is_on in mapped.items():
         sub = submodules.get(key)
         if sub is not None and sub.shared:
-            submodules.set_subscription(db, org.id, sub, on, actor)
+            submodules.set_subscription(db, org.id, sub, is_on, actor)
     config = dict(cast(dict, org.config) or {})
     config["modules"] = {**(config.get("modules") or {}), **mapped}
     org.config = config
@@ -269,7 +269,7 @@ def _clean_url(field: str, value: object) -> str | None:
         return None
     if not isinstance(value, str) or len(value) > MAX_URL:
         raise BrandingError(f"{field} must be an https URL of at most {MAX_URL} characters")
-    if any(ch.isspace() or ord(ch) < 32 for ch in value):
+    if any(character.isspace() or ord(character) < 32 for character in value):
         raise BrandingError(f"{field} must not contain spaces or control characters")
     parsed = urlparse(value)
     if parsed.scheme != "https" or not parsed.hostname:
@@ -364,11 +364,11 @@ def update_org(db, org: Organization, data: object, *, superadmin: bool) -> None
     if "config" in data:
         if not isinstance(data["config"], dict):
             raise SettingsError("config must be an object")
-        kept = {k: v for k, v in (org.config or {}).items() if k in OWN_ROUTE_KEYS}
-        org.config = {**{k: v for k, v in data["config"].items() if k not in OWN_ROUTE_KEYS}, **kept}
+        kept = {key: value for key, value in (org.config or {}).items() if key in OWN_ROUTE_KEYS}
+        org.config = {**{key: value for key, value in data["config"].items() if key not in OWN_ROUTE_KEYS}, **kept}
     if "prefix" in data:
         org.prefix = _check_new_prefix(db, org, data["prefix"])
-    changes = {k: data[k] for k in SETTING_KEYS if k in data}
+    changes = {name: data[name] for name in SETTING_KEYS if name in data}
     if changes:
         set_settings(db, org, changes)
     db.commit()
@@ -413,7 +413,7 @@ def token_list(db, org_id: int) -> dict:
     from modules.integrations.servers import SERVERS
 
     tools: dict[str, dict[str, list[str]]] = {}
-    for spec in sorted(TOOLS.values(), key=lambda t: t.name):
+    for spec in sorted(TOOLS.values(), key=lambda token: token.name):
         if spec.integration is not None:
             tools.setdefault(spec.integration, {}).setdefault(spec.scope, []).append(spec.name)
 
@@ -425,7 +425,7 @@ def token_list(db, org_id: int) -> dict:
         for key in keys:
             through.setdefault(key, []).append(scope)
     titles = {key: i.title for key, i in registry.INTEGRATIONS.items()}
-    keys = sorted(set(titles) | set(direct), key=lambda k: titles.get(k, k).lower())
+    keys = sorted(set(titles) | set(direct), key=lambda name: titles.get(name, name).lower())
     integrations = [
         {
             "key": key,
@@ -440,7 +440,7 @@ def token_list(db, org_id: int) -> dict:
         }
         for key in keys
     ]
-    uses = {scope: [k for k in found if k in titles] for scope, found in scopes.SCOPE_USES.items()}
+    uses = {scope: [name for name in found if name in titles] for scope, found in scopes.SCOPE_USES.items()}
     return {
         "tokens": machine_tokens.list_active(db, org_id),
         "scopes": scopes.SCOPES,
@@ -498,7 +498,7 @@ def issue_child_token(db, caller: machine_tokens.MachineCaller, data: dict) -> d
     """
     wanted = data.get("scopes")
     if isinstance(wanted, list):
-        extra = sorted({str(s) for s in wanted} - set(caller.scopes))
+        extra = sorted({str(scope) for scope in wanted} - set(caller.scopes))
         if extra:
             raise SettingsError(f"The calling token does not have these scopes: {', '.join(extra)}", 403)
     request = {**data, "limits": dict(caller.limits) or None}
@@ -506,16 +506,16 @@ def issue_child_token(db, caller: machine_tokens.MachineCaller, data: dict) -> d
     not_after = parent.expires_at if parent is not None else None
     try:
         return issue_token(db, caller.organization_id, request, caller.actor, not_after)
-    except machine_tokens.TokenError as e:
-        raise SettingsError(str(e)) from e
+    except machine_tokens.TokenError as error:
+        raise SettingsError(str(error)) from error
 
 
 def revoke_tokens(db, org_id: int, token_ids: list[int]) -> dict:
     """Revoke the org's active tokens with these ids. If one id is not active, nothing changes."""
-    active = {t["id"] for t in machine_tokens.list_active(db, org_id)}
+    active = {token["id"] for token in machine_tokens.list_active(db, org_id)}
     missing = sorted(set(token_ids) - active)
     if missing:
-        raise SettingsError(f"No active tokens with ids {', '.join(str(i) for i in missing)}", 404)
+        raise SettingsError(f"No active tokens with ids {', '.join(str(missing_id) for missing_id in missing)}", 404)
     for token_id in sorted(set(token_ids)):
         machine_tokens.revoke(db, org_id, token_id)
     return {"revoked": sorted(set(token_ids))}

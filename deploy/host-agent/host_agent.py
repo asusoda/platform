@@ -86,22 +86,24 @@ def proxy_hosts(path: str) -> dict[int, list[str]]:
 
 def containers(root: str, total: int | None, domains: dict[int, list[str]]) -> list[dict]:
     listed = json.loads(_run("podman", "ps", "-a", "--format", "json") or "[]")
-    stats = {s["name"]: s for s in json.loads(_run("podman", "stats", "--no-stream", "--format", "json") or "[]")}
+    stats = {
+        entry["name"]: entry for entry in json.loads(_run("podman", "stats", "--no-stream", "--format", "json") or "[]")
+    }
     found = []
-    for c in listed:
-        name = c["Names"][0]
-        labels = c.get("Labels") or {}
-        ports = sorted({int(p["host_port"]) for p in c.get("Ports") or [] if p.get("host_port")})
+    for container in listed:
+        name = container["Names"][0]
+        labels = container.get("Labels") or {}
+        ports = sorted({int(port["host_port"]) for port in container.get("Ports") or [] if port.get("host_port")})
         used, _, limit = stats.get(name, {}).get("mem_usage", "").partition("/")
         limit_bytes = size(limit)
         found.append(
             {
-                "id": c.get("Id"),
+                "id": container.get("Id"),
                 "name": name,
                 "kind": "container",
-                "state": c.get("State"),
-                "status": c.get("Status"),
-                "image": c.get("Image"),
+                "state": container.get("State"),
+                "status": container.get("Status"),
+                "image": container.get("Image"),
                 "project": labels.get("com.docker.compose.project"),
                 # Platform's own compose containers, and the shared apps that the runner starts for the deployment
                 "platform": labels.get("com.docker.compose.project.working_dir") == root
@@ -113,7 +115,7 @@ def containers(root: str, total: int | None, domains: dict[int, list[str]]) -> l
                 "memory_limit": limit_bytes if limit_bytes and total and limit_bytes < total * 0.98 else None,
                 "cpu_percent": percent(stats.get(name, {}).get("cpu_percent", "")),
                 "ports": ports,
-                "domains": sorted({d for p in ports for d in domains.get(p, [])}),
+                "domains": sorted({domain for port in ports for domain in domains.get(port, [])}),
             }
         )
     return found
@@ -141,8 +143,8 @@ def _cgroup_number(cgroup: str, name: str) -> int | None:
 def processes(ports: set[int], found: list[dict], domains: dict[int, list[str]]) -> list[dict]:
     """Host processes that listen on one of the ports, grouped by systemd unit. A port of a container on the host
     network goes on that container."""
-    taken = {p for c in found for p in c["ports"]}
-    by_id = {c["id"]: c for c in found if c.get("id")}
+    taken = {bound for other in found for bound in other["ports"]}
+    by_id = {other["id"]: other for other in found if other.get("id")}
     by_unit: dict[str, dict] = {}
     for line in _run("ss", "-ltnpH").splitlines():
         parts = line.split()
@@ -231,8 +233,8 @@ def remove_stale(folder: Path, now: float | None = None) -> None:
             info = found.lstat()
             if info.st_mtime < limit:
                 found.unlink()
-        except OSError as e:
-            logger.warning("could not remove %s: %s", found, e)
+        except OSError as error:
+            logger.warning("could not remove %s: %s", found, error)
 
 
 def main() -> None:

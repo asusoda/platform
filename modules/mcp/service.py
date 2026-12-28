@@ -30,7 +30,7 @@ def allowed(org: Organization) -> set[str] | None:
     config = org.config if isinstance(org.config, dict) else {}
     section = config.get(CONFIG_KEY)
     found = section.get(GROUPS_KEY) if isinstance(section, dict) else None
-    return {str(g) for g in found} if isinstance(found, list) else None
+    return {str(group) for group in found} if isinstance(found, list) else None
 
 
 def reaches(org: Organization, name: str) -> bool:
@@ -60,7 +60,7 @@ def listing(org: Organization) -> dict:
 def set_groups(db, org: Organization, groups: object) -> dict:
     """Set the allowed groups: a list of known group names, or None for every group. Commits."""
     if groups is not None:
-        if not isinstance(groups, list) or not all(isinstance(g, str) for g in groups):
+        if not isinstance(groups, list) or not all(isinstance(group, str) for group in groups):
             raise ToolGroupError("groups must be a list of group names or null")
         unknown = sorted(set(groups) - set(known()))
         if unknown:

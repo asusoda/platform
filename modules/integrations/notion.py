@@ -57,8 +57,8 @@ def call(db, org, method: str, path: str, body: dict | None = None, params: dict
         response = requests.request(
             method, f"{API}{path}", headers=headers, json=body, params=params, timeout=TIMEOUT_SECONDS
         )
-    except requests.RequestException as e:
-        raise ToolError("Notion could not be reached", 502) from e
+    except requests.RequestException as error:
+        raise ToolError("Notion could not be reached", 502) from error
     if response.status_code == 404:
         raise ToolError("Notion found nothing there, or it is not shared with the integration", 404)
     if response.status_code in (401, 403):
@@ -69,7 +69,7 @@ def call(db, org, method: str, path: str, body: dict | None = None, params: dict
 
 
 def _rich(items: Any) -> str:
-    return "".join(str(i.get("plain_text") or "") for i in items or [] if isinstance(i, dict))
+    return "".join(str(item.get("plain_text") or "") for item in items or [] if isinstance(item, dict))
 
 
 # notion wraps every little value in three layers of json. an agent only wants "Done", not the object around it.
@@ -82,13 +82,13 @@ def value(prop: dict) -> Any:
     if kind in ("select", "status"):
         return data.get("name") if isinstance(data, dict) else None
     if kind == "multi_select":
-        return [o.get("name") for o in data or []]
+        return [option.get("name") for option in data or []]
     if kind == "date":
         return {"start": data.get("start"), "end": data.get("end")} if isinstance(data, dict) else None
     if kind == "people":
-        return [p.get("name") or p.get("id") for p in data or []]
+        return [person.get("name") or person.get("id") for person in data or []]
     if kind == "relation":
-        return [r.get("id") for r in data or []]
+        return [relation.get("id") for relation in data or []]
     if kind == "formula" and isinstance(data, dict):
         return data.get(data.get("type"))
     return data
@@ -259,7 +259,7 @@ def notion_query_database(
 
 def _paragraphs(content: str) -> list[dict]:
     blocks = []
-    for part in [p.strip() for p in content.split("\n\n") if p.strip()]:
+    for part in [paragraph.strip() for paragraph in content.split("\n\n") if paragraph.strip()]:
         for start in range(0, len(part), MAX_PARAGRAPH_CHARS):
             text = part[start : start + MAX_PARAGRAPH_CHARS]
             blocks.append(
@@ -304,9 +304,9 @@ def notion_create_page(
         schema = call(db, org, "GET", f"/databases/{quote(parent_id, safe='')}")
         title_name = next(
             (
-                n
-                for n, p in (schema.get("properties") or {}).items()
-                if isinstance(p, dict) and p.get("type") == "title"
+                name
+                for name, person in (schema.get("properties") or {}).items()
+                if isinstance(person, dict) and person.get("type") == "title"
             ),
             "Name",
         )

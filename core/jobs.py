@@ -249,8 +249,8 @@ def defer(name: str, **kwargs) -> None:
     task = cast(Any, entry.task)
     try:
         (task.configure(**options) if options else task).defer(**kwargs)
-    except AlreadyEnqueued as e:
-        raise JobBusy(BUSY, 409) from e
+    except AlreadyEnqueued as error:
+        raise JobBusy(BUSY, 409) from error
     logger.info("job queued name=%s", name)
 
 

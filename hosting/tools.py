@@ -18,7 +18,7 @@ tool = partial(_tool, module="hosting")
 )
 def apps_list(db, org, caller):
     apps = service.list_apps(db, int(org.id))
-    return {"apps": [{k: v for k, v in app.items() if k != "manifest"} for app in apps]}
+    return {"apps": [{key: value for key, value in app.items() if key != "manifest"} for app in apps]}
 
 
 NAME = {"type": "string", "minLength": 1, "maxLength": 64}

@@ -29,7 +29,7 @@ _FILLER = frozenset(
 # club.
 def keywords(raw: str) -> str:
     """The search words Sun Devil Central can match as one phrase. Only filler words give no search."""
-    return " ".join(w for w in raw.split() if w.lower().strip(".,?!") not in _FILLER)
+    return " ".join(word for word in raw.split() if word.lower().strip(".,?!") not in _FILLER)
 
 
 def clubs_url(search: str) -> str:
@@ -59,7 +59,7 @@ def _count(soup: BeautifulSoup, pattern: str) -> str:
 def extract_clubs(fetched: Fetched) -> str:
     """One entry per club: name, campus and categories, link, website, contact, mission."""
     soup = BeautifulSoup(fetched.body, "lxml")
-    entries = [e for e in (_club(item) for item in soup.select("li.list-group-item")) if e]
+    entries = [entry for entry in (_club(item) for item in soup.select("li.list-group-item")) if entry]
     total = _count(soup, r"Groups\s*\((\d+)\)")
     if not entries and total:
         return f"No groups match this search on Sun Devil Central ({total} groups in total)."
@@ -70,7 +70,7 @@ def extract_clubs(fetched: Fetched) -> str:
     head = f"{len(shown)} matching groups" + (f" of {total}" if total else "")
     if search:
         head += f" for {search}"
-    return "\n\n".join(x for x in (head + note, *(text for _name, text in shown)) if x)
+    return "\n\n".join(part for part in (head + note, *(text for _name, text in shown)) if part)
 
 
 def _club(item: Tag) -> tuple[str, str] | None:
@@ -88,10 +88,10 @@ def _club(item: Tag) -> tuple[str, str] | None:
     contact = item.select_one("a[title^='Send a Message to']")
     if contact:
         parts.append(f"contact {_clean(contact)}")
-    line = " | ".join(p for p in parts if p)
+    line = " | ".join(part for part in parts if part)
     mission = _about(item.select_one(f"#club_{club_id}"), "Mission")
     benefits = _about(item.select_one(f"#club_whatwedo_{club_id}"), "Membership Benefits")
-    return name, "\n".join(x for x in (line, mission, benefits) if x)
+    return name, "\n".join(part for part in (line, mission, benefits) if part)
 
 
 def _search_term(page_url: str, param: str) -> str:
@@ -103,11 +103,11 @@ def _search_term(page_url: str, param: str) -> str:
 # word, and names before descriptions.
 def _rank(entries: list[tuple[str, str]], search: str) -> tuple[list[tuple[str, str]], str]:
     """The entries with every search word whole, name matches first, and a note on what was left out."""
-    words = [re.compile(rf"\b{re.escape(w)}\b", re.IGNORECASE) for w in search.split()]
+    words = [re.compile(rf"\b{re.escape(word)}\b", re.IGNORECASE) for word in search.split()]
     if not words:
         return entries, ""
-    in_name = [e for e in entries if all(w.search(e[0]) for w in words)]
-    in_text = [e for e in entries if e not in in_name and all(w.search(e[1]) for w in words)]
+    in_name = [entry for entry in entries if all(word.search(entry[0]) for word in words)]
+    in_text = [entry for entry in entries if entry not in in_name and all(word.search(entry[1]) for word in words)]
     kept = in_name + in_text
     if not kept:
         return entries, " (none have the words whole; partial matches follow)"
@@ -136,11 +136,11 @@ def extract_events(fetched: Fetched) -> str:
             _clean(item.select_one(".event_display1")),
             _clean(item.select_one(".img-label")),
         ]
-        tags = [_clean(t) for t in item.select(".rsvp__event-tags .label-tag")]
+        tags = [_clean(tag) for tag in item.select(".rsvp__event-tags .label-tag")]
         if tags:
-            parts.append("tags " + ", ".join(dict.fromkeys(t for t in tags if t)))
+            parts.append("tags " + ", ".join(dict.fromkeys(tag for tag in tags if tag)))
         parts.append(urljoin(BASE, f"/rsvp_boot?id={event_id}"))
-        out.append(" | ".join(p for p in parts if p))
+        out.append(" | ".join(part for part in parts if part))
     total = _count(soup, r"Events\s*\((\d+)\)")
     if not out and total:
         return "No upcoming Sun Devil Central events match this search."

@@ -59,8 +59,8 @@ class RunPodClient:
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 timeout=TIMEOUT_SECONDS,
             )
-        except requests.RequestException as e:
-            raise RunPodError("RunPod could not be reached") from e
+        except requests.RequestException as error:
+            raise RunPodError("RunPod could not be reached") from error
         if response.status_code >= 400:
             detail = _detail(response)
             logger.warning("runpod %s %s failed status=%s %s", method, path, response.status_code, detail)
@@ -69,8 +69,8 @@ class RunPodClient:
             return None
         try:
             return response.json()
-        except ValueError as e:
-            raise RunPodError("RunPod sent a response that is not JSON") from e
+        except ValueError as error:
+            raise RunPodError("RunPod sent a response that is not JSON") from error
 
     def list_pods(self) -> list[dict]:
         """Every pod on the account, from each page of GET /pods."""
@@ -87,8 +87,8 @@ class RunPodClient:
     def get_pod(self, pod_id: str) -> dict | None:
         try:
             return self._request("GET", f"/pods/{quote(pod_id, safe='')}")
-        except RunPodError as e:
-            if e.status == 404:
+        except RunPodError as error:
+            if error.status == 404:
                 return None
             raise
 
@@ -195,7 +195,7 @@ class RunPodProvider:
             "cpuTypeId": cpu.get("id") if isinstance(cpu, dict) else None,
             "dataCenterId": pod.get("dataCenterId"),
         }
-        return {k: v for k, v in machine.items() if v} or None
+        return {key: value for key, value in machine.items() if value} or None
 
     def ssh_address(self, pod: dict) -> tuple[str, int] | None:
         """(host, port) of a running pod's SSH port: ssh.direct, or the runtime port with private 22."""
@@ -275,8 +275,8 @@ def _test(db, org_id: int) -> str:
         raise IntegrationError("Set the RunPod API key first")
     try:
         pods = RunPodClient(key).list_pods()
-    except RunPodError as e:
-        raise IntegrationError(e.args[0]) from e
+    except RunPodError as error:
+        raise IntegrationError(error.args[0]) from error
     return f"Connected. {len(pods)} pods on the account."
 
 

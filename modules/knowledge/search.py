@@ -181,16 +181,16 @@ def _widen(db, ordered: list, window: int) -> list[dict]:
         content = chunk.content
         if window and chunk.level == 0:
             spans = covered.setdefault(chunk.version_id, [])
-            if any(lo <= chunk.ordinal <= hi for lo, hi in spans):
+            if any(start <= chunk.ordinal <= end for start, end in spans):
                 continue
-            lo, hi = chunk.ordinal - window, chunk.ordinal + window
-            spans.append((lo, hi))
+            start, end = chunk.ordinal - window, chunk.ordinal + window
+            spans.append((start, end))
             neighbors = (
                 db.query(KnowledgeChunk.content)
                 .filter(
                     KnowledgeChunk.version_id == chunk.version_id,
                     KnowledgeChunk.level == 0,
-                    KnowledgeChunk.ordinal.between(lo, hi),
+                    KnowledgeChunk.ordinal.between(start, end),
                 )
                 .order_by(KnowledgeChunk.ordinal)
                 .all()

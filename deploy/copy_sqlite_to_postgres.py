@@ -65,7 +65,7 @@ def orphans(source, left: set[str]) -> list[tuple[str, int, str]]:
 
 def counts(engine, tables) -> dict[str, int]:
     with engine.connect() as conn:
-        return {t.name: conn.execute(select(func.count()).select_from(t)).scalar_one() for t in tables}
+        return {table.name: conn.execute(select(func.count()).select_from(table)).scalar_one() for table in tables}
 
 
 def points_by_org(engine, metadata) -> dict:
@@ -104,9 +104,9 @@ def check_columns(source_meta, target_meta) -> dict[str, str]:
             problems[table.name] = f"table {table.name} is not in the target"
             continue
         target_columns = set(target_meta.tables[table.name].c.keys())
-        for c in table.c:
-            if c.name not in target_columns:
-                problems[f"{table.name}.{c.name}"] = f"column {table.name}.{c.name} is not in the target"
+        for column in table.c:
+            if column.name not in target_columns:
+                problems[f"{table.name}.{column.name}"] = f"column {table.name}.{column.name} is not in the target"
     return problems
 
 
@@ -118,14 +118,18 @@ def copy(source, target, source_meta, target_meta) -> None:
                 continue
             if dst.execute(select(func.count()).select_from(target_table)).scalar_one():
                 raise SystemExit(f"Target table {name} already has rows; copy into an empty database")
-            columns = [c for c in target_table.columns if c.name in source_meta.tables[name].c]
-            convert = [converter(c) for c in columns]
-            names = ", ".join(f'"{c.name}"' for c in columns)
+            columns = [column for column in target_table.columns if column.name in source_meta.tables[name].c]
+            convert = [converter(column) for column in columns]
+            names = ", ".join(f'"{column.name}"' for column in columns)
             result = src.exec_driver_sql(f'SELECT {names} FROM "{name}"')  # nosec B608 - names come from the schema
             copied = 0
             while batch := result.fetchmany(BATCH_SIZE):
                 rows = [
-                    {c.name: fn(value) for c, fn, value in zip(columns, convert, row, strict=True)} for row in batch
+                    {
+                        column.name: convert_value(value)
+                        for column, convert_value, value in zip(columns, convert, row, strict=True)
+                    }
+                    for row in batch
                 ]
                 dst.execute(target_table.insert(), rows)
                 copied += len(batch)
@@ -148,9 +152,11 @@ def copy(source, target, source_meta, target_meta) -> None:
 
 
 def verify(source, target, source_meta, target_meta) -> bool:
-    tables = [t for t in source_meta.sorted_tables if not skipped(t.name)]
+    tables = [table for table in source_meta.sorted_tables if not skipped(table.name)]
     source_counts = counts(source, tables)
-    target_counts = counts(target, [target_meta.tables[t.name] for t in tables if t.name in target_meta.tables])
+    target_counts = counts(
+        target, [target_meta.tables[table.name] for table in tables if table.name in target_meta.tables]
+    )
     ok = True
     for name, expected in source_counts.items():
         actual = target_counts.get(name)

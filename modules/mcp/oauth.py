@@ -60,7 +60,7 @@ def epoch(moment: object) -> int:
 
 def strings(value: object) -> list[str]:
     """A JSON list column as a list of strings."""
-    return [str(v) for v in cast(list, value or [])]
+    return [str(item) for item in cast(list, value or [])]
 
 
 def optional_text(value: object) -> str | None:

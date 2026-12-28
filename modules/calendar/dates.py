@@ -95,9 +95,9 @@ class DateParser:
                 # Google Calendar takes the day after the last day as the end of an all-day event
                 end_date_obj = start_date_obj + timedelta(days=1)
                 return {"date": end_date_obj.strftime("%Y-%m-%d")}
-            except ValueError as e:
-                logger.error("end date not calculated for an all-day event: %s", e)
-                capture_exception(e)
+            except ValueError as error:
+                logger.error("end date not calculated for an all-day event: %s", error)
+                capture_exception(error)
                 return start_date_dict.copy()
 
         elif "dateTime" in start_date_dict:
@@ -122,9 +122,9 @@ class DateParser:
                 end_dt_aware = start_dt_aware + timedelta(hours=1)
 
                 return {"dateTime": end_dt_aware.isoformat(), "timeZone": start_tz_str}
-            except Exception as e:
+            except Exception as error:
                 logger.error("Error calculating default end time from start date/time. Using start as end.")
-                capture_exception(e)
+                capture_exception(error)
                 return start_date_dict.copy()
 
         logger.error("Start date object is in an unexpected format. Using start as end.")

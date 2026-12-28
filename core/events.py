@@ -125,8 +125,8 @@ def emit(org: int | str | None, event: str, message: Message, server: bool = Fal
         return
     try:
         jobs.defer(DELIVER_JOB, org=org or None, event=event, message=asdict(message), server=server)
-    except Exception as e:
-        logger.warning("event not queued event=%s org=%s error=%s: %s", event, org, type(e).__name__, e)
+    except Exception as error:
+        logger.warning("event not queued event=%s org=%s error=%s: %s", event, org, type(error).__name__, error)
 
 
 def _org_id(db, org: int | str) -> int | None:
@@ -148,7 +148,10 @@ def save(db, org_id: int, event: str, message: Message) -> None:
     mine = db.query(Notification).filter_by(organization_id=org_id)
     mine.filter(Notification.created_at < utcnow() - timedelta(days=KEEP_DAYS)).delete()
     # Only rows older than the oldest kept one go, so a row that another delivery commits meanwhile stays
-    kept = [i for (i,) in mine.order_by(Notification.id.desc()).with_entities(Notification.id).limit(KEEP_COUNT)]
+    kept = [
+        notification_id
+        for (notification_id,) in mine.order_by(Notification.id.desc()).with_entities(Notification.id).limit(KEEP_COUNT)
+    ]
     if len(kept) == KEEP_COUNT:
         mine.filter(Notification.id < kept[-1]).delete(synchronize_session=False)
 
@@ -166,8 +169,8 @@ def deliver(org: int | str | None, event: str, message: dict, server: bool = Fal
                     logger.warning("event for an unknown org event=%s org=%s", event, org)
                 else:
                     save(db, org_id, event, parsed)
-    except Exception as e:
-        logger.warning("notification not saved event=%s org=%s error=%s: %s", event, org, type(e).__name__, e)
+    except Exception as error:
+        logger.warning("notification not saved event=%s org=%s error=%s: %s", event, org, type(error).__name__, error)
     if org_id is None and not server:
         return
     if not _handlers:
@@ -175,12 +178,12 @@ def deliver(org: int | str | None, event: str, message: dict, server: bool = Fal
     for handler in _handlers:
         try:
             handler(org_id, event, parsed, server)
-        except Exception as e:
+        except Exception as error:
             logger.warning(
                 "event handler failed event=%s org=%s handler=%s error=%s: %s",
                 event,
                 org_id,
                 getattr(handler, "__qualname__", handler),
-                type(e).__name__,
-                e,
+                type(error).__name__,
+                error,
             )

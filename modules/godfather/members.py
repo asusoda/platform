@@ -26,8 +26,8 @@ def member_page(directory, guild_id, query: str = "", role: str = "", limit: int
         found = directory.search_members(guild_id, query, 100)
     else:
         found = directory.list_members(guild_id)
-    matches = [m for m in found if not m.get("bot") and (not role or role in m.get("roles", []))]
-    matches.sort(key=lambda m: (str(m["name"]).casefold(), m["id"]))
+    matches = [member for member in found if not member.get("bot") and (not role or role in member.get("roles", []))]
+    matches.sort(key=lambda member: (str(member["name"]).casefold(), member["id"]))
     return {"members": matches[:limit], "total": len(matches)}
 
 
@@ -55,23 +55,23 @@ def pod_members(db, org_id: int, pod_id: str, name_of: Callable[[str], str | Non
     row = base.find_pod(db, org_id, pod_id)
     allowed = list(cast(list, row.allowed_users) or [])
     recent = _recent(db, org_id, pod_id)
-    ids = list(dict.fromkeys([*(str(c.discord_id) for c in recent), *allowed]))
+    ids = list(dict.fromkeys([*(str(connection.discord_id) for connection in recent), *allowed]))
     names = _named(ids, name_of)
     return {
         "pod_id": pod_id,
         "access": {
             "is_public": bool(row.is_public),
-            "allowed": [{"discord_id": i, "name": names.get(i)} for i in allowed],
+            "allowed": [{"discord_id": discord_id, "name": names.get(discord_id)} for discord_id in allowed],
         },
         "recent": [
             {
-                "discord_id": c.discord_id,
-                "name": names.get(str(c.discord_id)),
-                "username": c.username,
-                "is_admin": bool(c.is_admin),
-                "created_at": c.created_at.isoformat() if c.created_at else None,
+                "discord_id": connection.discord_id,
+                "name": names.get(str(connection.discord_id)),
+                "username": connection.username,
+                "is_admin": bool(connection.is_admin),
+                "created_at": connection.created_at.isoformat() if connection.created_at else None,
             }
-            for c in recent
+            for connection in recent
         ],
     }
 
@@ -100,17 +100,21 @@ def connected_now(
             return {"pod_id": pod_id, "state": "unknown", "reason": "The pod has no SSH address yet", "sessions": []}
         _, backend_private = base.keypair(db, org_id, base.BACKEND_KEY)
         found = (reader or presence.sessions)(address[0], address[1], backend_private)
-    except ServiceError as e:
-        logger.info("godfather presence unknown org=%s pod=%s: %s", org_id, pod_id, e.message)
-        return {"pod_id": pod_id, "state": "unknown", "reason": e.message, "sessions": []}
+    except ServiceError as error:
+        logger.info("godfather presence unknown org=%s pod=%s: %s", org_id, pod_id, error.message)
+        return {"pod_id": pod_id, "state": "unknown", "reason": error.message, "sessions": []}
     # the pod only knows linux usernames. to get back to a person, look who got a certificate with that name. we go
     # from old to new, so the newest one wins.
     # A username maps to the member who last got a certificate with it for this pod
     owners: dict[str, str] = {}
-    for c in reversed(_recent(db, org_id, pod_id)):
-        owners[str(c.username)] = str(c.discord_id)
-    names = _named(list(dict.fromkeys(owners[s["username"]] for s in found if s["username"] in owners)), name_of)
+    for connection in reversed(_recent(db, org_id, pod_id)):
+        owners[str(connection.username)] = str(connection.discord_id)
+    names = _named(
+        list(dict.fromkeys(owners[session["username"]] for session in found if session["username"] in owners)), name_of
+    )
     sessions = [
-        s | {"discord_id": owners.get(s["username"]), "name": names.get(owners.get(s["username"], ""))} for s in found
+        session
+        | {"discord_id": owners.get(session["username"]), "name": names.get(owners.get(session["username"], ""))}
+        for session in found
     ]
     return {"pod_id": pod_id, "state": "known", "reason": None, "sessions": sessions}

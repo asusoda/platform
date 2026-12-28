@@ -32,10 +32,10 @@ def _superadmin(caller) -> None:
 def _run(func):
     try:
         return func()
-    except ServiceError as e:
-        raise ToolError(e.message, e.status) from e
-    except HostingError as e:
-        raise ToolError(e.message, e.status or 502) from e
+    except ServiceError as error:
+        raise ToolError(error.message, error.status) from error
+    except HostingError as error:
+        raise ToolError(error.message, error.status or 502) from error
 
 
 @tool(

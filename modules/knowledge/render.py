@@ -92,8 +92,8 @@ def render(url: str, server: str) -> Fetched:
                     final = page.url
                 finally:
                     context.close()
-        except Error as e:
-            raise FetchError(f"{url} did not load in the browser") from e
+        except Error as error:
+            raise FetchError(f"{url} did not load in the browser") from error
     if len(html) > fetch.MAX_BYTES:
         raise FetchError(f"{url} is larger than {fetch.MAX_BYTES} bytes in the browser")
     return Fetched(url=final, body=html, content_type="text/html")
@@ -110,8 +110,8 @@ def hook(server: str, meter: Callable[[], bool] | None) -> fetch.Renderer:
             return page
         try:
             return render(page.url, server)
-        except FetchError as e:
-            logger.warning("render failed url=%s error=%s", page.url, e)
+        except FetchError as error:
+            logger.warning("render failed url=%s error=%s", page.url, error)
             return page
 
     return apply

@@ -66,9 +66,9 @@ class Provider(sdk.OAuthAuthorizationServerProvider[sdk.AuthorizationCode, Platf
         client_info.scope = " ".join(sorted(asked | set(SCOPES)))
         try:
             await _run(oauth_clients.register_client, client_info.model_dump(mode="json", exclude_none=True))
-        except OAuthError as e:
-            code = "invalid_redirect_uri" if "Redirect URI" in str(e) else "invalid_client_metadata"
-            raise sdk.RegistrationError(code, str(e)) from e
+        except OAuthError as error:
+            code = "invalid_redirect_uri" if "Redirect URI" in str(error) else "invalid_client_metadata"
+            raise sdk.RegistrationError(code, str(error)) from error
 
     async def authorize(self, client: OAuthClientInformationFull, params: sdk.AuthorizationParams) -> str:
         if params.resource and not same_resource(params.resource):
@@ -102,8 +102,8 @@ class Provider(sdk.OAuthAuthorizationServerProvider[sdk.AuthorizationCode, Platf
     ) -> OAuthToken:
         try:
             token = await _run(oauth_grants.exchange_code, str(client.client_id), authorization_code.code)
-        except OAuthError as e:
-            raise sdk.TokenError("invalid_grant", str(e)) from e
+        except OAuthError as error:
+            raise sdk.TokenError("invalid_grant", str(error)) from error
         return OAuthToken.model_validate(token)
 
     async def load_refresh_token(
@@ -119,10 +119,10 @@ class Provider(sdk.OAuthAuthorizationServerProvider[sdk.AuthorizationCode, Platf
     ) -> OAuthToken:
         try:
             token = await _run(oauth_grants.exchange_refresh, str(client.client_id), refresh_token.token, scopes)
-        except OAuthError as e:
-            if str(e) == INVALID_SCOPE:
-                raise sdk.TokenError("invalid_scope", "The refresh asks for a scope outside the grant") from e
-            raise sdk.TokenError("invalid_grant", str(e)) from e
+        except OAuthError as error:
+            if str(error) == INVALID_SCOPE:
+                raise sdk.TokenError("invalid_scope", "The refresh asks for a scope outside the grant") from error
+            raise sdk.TokenError("invalid_grant", str(error)) from error
         return OAuthToken.model_validate(token)
 
     async def load_access_token(self, token: str) -> PlatformAccessToken | None:

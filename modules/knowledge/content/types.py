@@ -84,9 +84,11 @@ class Content:
     timezone: str = "UTC"
 
     def __post_init__(self) -> None:
-        if not self.name or not all(c.islower() or c.isdigit() or c == "_" for c in self.name):
+        if not self.name or not all(
+            character.islower() or character.isdigit() or character == "_" for character in self.name
+        ):
             raise ValueError(f"content name {self.name!r} must be lowercase letters, digits and underscores")
-        kinds = (("source", [s.key for s in self.sources]), ("query", [q.key for q in self.queries]))
+        kinds = (("source", [source.key for source in self.sources]), ("query", [query.key for query in self.queries]))
         for kind, keys in kinds:
             if len(keys) != len(set(keys)):
                 raise ValueError(f"two {kind}s of content {self.name} share a key")

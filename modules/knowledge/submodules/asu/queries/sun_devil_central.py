@@ -10,7 +10,7 @@ CLUBS = QuerySource(
     description="ASU student clubs on Sun Devil Central: campus, categories, link, contact and mission. Needs the "
     "org's ASU sign-in.",
     params=(_KEYWORDS,),
-    to_url=lambda p: sundevil_central.clubs_url(p["keywords"]),
+    to_url=lambda params: sundevil_central.clubs_url(params["keywords"]),
     extractor=sundevil_central.extract_clubs,
     signin="asu",
     index=False,
@@ -21,7 +21,7 @@ CLUB_EVENTS = QuerySource(
     key="club_events",
     description="Events that ASU clubs post on Sun Devil Central: time, place and link. Needs the org's ASU sign-in.",
     params=(_KEYWORDS,),
-    to_url=lambda p: sundevil_central.events_url(p["keywords"]),
+    to_url=lambda params: sundevil_central.events_url(params["keywords"]),
     extractor=sundevil_central.extract_events,
     signin="asu",
     index=False,

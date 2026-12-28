@@ -41,7 +41,7 @@ def _series(
         "unit": unit,
         "total": sum(values.values()),
         "failed": sum(failed.values()),
-        "days": [{"date": d, "value": values[d], "failed": failed[d]} for d in dates],
+        "days": [{"date": date, "value": values[date], "failed": failed[date]} for date in dates],
     }
 
 
@@ -51,7 +51,7 @@ def trends(db, org: Organization, days: int = DEFAULT_DAYS) -> dict:
     prefix = org.prefix
     days = max(7, min(int(days), MAX_DAYS))
     today = utcnow().date()
-    dates = [(today - datetime.timedelta(days=n)).isoformat() for n in range(days - 1, -1, -1)]
+    dates = [(today - datetime.timedelta(days=day)).isoformat() for day in range(days - 1, -1, -1)]
     since = datetime.datetime.combine(today - datetime.timedelta(days=days - 1), datetime.time.min)
 
     def on(name: str) -> bool:
@@ -87,21 +87,29 @@ def trends(db, org: Organization, days: int = DEFAULT_DAYS) -> dict:
         rows = db.query(Points.timestamp, Points.points).filter(
             Points.organization_id == org_id, Points.timestamp >= since, Points.points > 0
         )
-        series.append(_series("points", "Points given", "points", dates, ((t, p or 0, False) for t, p in rows)))
+        series.append(
+            _series("points", "Points given", "points", dates, ((when, points or 0, False) for when, points in rows))
+        )
     if on("points.store"):
         rows = db.query(Order.created_at).filter(Order.organization_id == org_id, Order.created_at >= since)
-        series.append(_series("orders", "Store orders", "orders", dates, ((t, 1, False) for (t,) in rows)))
+        series.append(_series("orders", "Store orders", "orders", dates, ((when, 1, False) for (when,) in rows)))
     # Knowledge is always on, so its chart shows only when the window has data.
     rows = db.query(KnowledgeRun.started_at, KnowledgeRun.error).filter(
         KnowledgeRun.organization_id == org_id, KnowledgeRun.started_at >= since
     )
-    series.append(_series("knowledge", "Knowledge runs", "runs", dates, ((t, 1, bool(err)) for t, err in rows)))
+    series.append(
+        _series("knowledge", "Knowledge runs", "runs", dates, ((when, 1, bool(error)) for when, error in rows))
+    )
     if on("feeds"):
         rows = (
             db.query(FeedRun.started_at, FeedRun.posted, FeedRun.error)
             .join(Feed, Feed.id == FeedRun.feed_id)
             .filter(Feed.organization_id == org_id, FeedRun.started_at >= since)
         )
-        series.append(_series("feed_posts", "Webhook posts", "posts", dates, ((t, p or 0, False) for t, p, _ in rows)))
+        series.append(
+            _series(
+                "feed_posts", "Webhook posts", "posts", dates, ((when, posted or 0, False) for when, posted, _ in rows)
+            )
+        )
     series = [item for item in series if item["key"] != "knowledge" or item["total"]]
     return {"days": days, "series": series, "generated_at": utcnow().isoformat()}

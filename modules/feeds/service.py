@@ -74,8 +74,8 @@ def http_get(url: str) -> str:
     try:
         response = requests.get(url, timeout=15, headers={"User-Agent": USER_AGENT})
         response.raise_for_status()
-    except requests.RequestException as e:
-        raise SourceError(f"{url}: {e}") from e
+    except requests.RequestException as error:
+        raise SourceError(f"{url}: {error}") from error
     return response.text
 
 
@@ -146,7 +146,7 @@ def describe(db, feed: Feed) -> dict:
 def list_feeds(db, org_id: int) -> list[dict]:
     on = kinds_on(db, org_id)
     feeds = db.query(Feed).filter_by(organization_id=org_id).order_by(Feed.key).all()
-    return [describe(db, f) for f in feeds if f.kind in on]
+    return [describe(db, feed) for feed in feeds if feed.kind in on]
 
 
 def presets(db, org_id: int) -> list[dict]:
@@ -202,8 +202,8 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
         raise FeedError("A feed's kind cannot change; delete it and create a new one", 409)
     try:
         config = KINDS[kind].validate(body.get("config", feed.config if feed else {}) or {})
-    except ValueError as e:
-        raise FeedError(str(e)) from e
+    except ValueError as error:
+        raise FeedError(str(error)) from error
     every_hours = body.get("every_hours", feed.every_hours if feed else 3)
     if not isinstance(every_hours, int) or not 1 <= every_hours <= 168:
         raise FeedError("every_hours must be an integer from 1 to 168")
@@ -231,8 +231,8 @@ def put_feed(db, org_id: int, key: str, body: dict, actor: str | None = None) ->
         destination_id = None
         try:
             secrets.set_secret(db, org_id, _secret_name(key), webhook, updated_by=actor)
-        except secrets.SecretsError as e:
-            raise FeedError(str(e), 503) from e
+        except secrets.SecretsError as error:
+            raise FeedError(str(error), 503) from error
     if feed is None:
         feed = Feed(organization_id=org_id, key=key, kind=kind)
         db.add(feed)
@@ -272,12 +272,12 @@ def run(db, feed: Feed, post_existing: bool = False) -> dict:
         return _fail(db, feed, str(e), started)
     # only ask for the keys we have right now, not for everything we ever posted.
     seen = {
-        k
-        for (k,) in db.query(FeedPost.item_key).filter(
-            FeedPost.feed_id == feed.id, FeedPost.item_key.in_([i.key for i in items])
+        item_key
+        for (item_key,) in db.query(FeedPost.item_key).filter(
+            FeedPost.feed_id == feed.id, FeedPost.item_key.in_([found.key for found in items])
         )
     }
-    new = list({i.key: i for i in items if i.key not in seen}.values())
+    new = list({found.key: found for found in items if found.key not in seen}.values())
     seeding = feed.seeded_at is None and not post_existing
     posted = 0
     error = None
@@ -354,7 +354,7 @@ def _record(db, feed: Feed, started: float, error: str | None = None, **counts) 
         .all()
     )
     if old:
-        db.query(FeedRun).filter(FeedRun.id.in_([i for (i,) in old])).delete(synchronize_session=False)
+        db.query(FeedRun).filter(FeedRun.id.in_([run_id for (run_id,) in old])).delete(synchronize_session=False)
 
 
 def history(db, org_id: int, key: str) -> dict:
@@ -377,17 +377,19 @@ def history(db, org_id: int, key: str) -> dict:
     return {
         "runs": [
             {
-                "started_at": r.started_at.isoformat(),
-                "duration_ms": r.duration_ms,
-                "found": r.found,
-                "new": r.new,
-                "posted": r.posted,
-                "recorded": r.recorded,
-                "error": r.error,
+                "started_at": run.started_at.isoformat(),
+                "duration_ms": run.duration_ms,
+                "found": run.found,
+                "new": run.new,
+                "posted": run.posted,
+                "recorded": run.recorded,
+                "error": run.error,
             }
-            for r in runs
+            for run in runs
         ],
-        "items": [{"title": i.title, "posted": i.posted, "created_at": i.created_at.isoformat()} for i in items],
+        "items": [
+            {"title": item.title, "posted": item.posted, "created_at": item.created_at.isoformat()} for item in items
+        ],
     }
 
 
@@ -423,4 +425,4 @@ def run_due(db, now: datetime.datetime | None = None) -> dict:
             db.rollback()
             logger.exception("feed crashed key=%s", feed.key)
             results.append({"key": feed.key, "error": "crashed"})
-    return {"ran": len(results), "failed": sum(1 for r in results if r.get("error"))}
+    return {"ran": len(results), "failed": sum(1 for result in results if result.get("error"))}

@@ -69,7 +69,7 @@ def host_of(url: str) -> str:
 def on_host(url: str, hosts: tuple[str, ...]) -> bool:
     """Whether url is on one of hosts or on a subdomain of one."""
     host = host_of(url)
-    return any(host == h or host.endswith("." + h) for h in hosts)
+    return any(host == known or host.endswith("." + known) for known in hosts)
 
 
 # an expired session doesnt give you an error. you ask for the events page, get a 200, and its the sign-in page. so
@@ -79,7 +79,7 @@ def is_login_url(url: str) -> bool:
     if on_host(url, LOGIN_HOSTS):
         return True
     path = urlsplit(url).path.lower().rstrip("/")
-    return any(path == p.rstrip("/") for p in LOGIN_PATHS)
+    return any(path == part.rstrip("/") for part in LOGIN_PATHS)
 
 
 def on_form(page: Any) -> bool:
@@ -158,9 +158,9 @@ def enter_service(page: Any, nav_ms: int) -> None:
     if on_form(page):
         raise SignInFailed("The ASU session has expired")
     try:
-        page.wait_for_url(lambda u: not on_host(u, SSO_HOSTS) and not is_login_url(u), timeout=nav_ms)
-    except api().Error as e:
-        raise SignInFailed("The ASU session has expired") from e
+        page.wait_for_url(lambda url: not on_host(url, SSO_HOSTS) and not is_login_url(url), timeout=nav_ms)
+    except api().Error as error:
+        raise SignInFailed("The ASU session has expired") from error
 
 
 def settle(page: Any) -> None:
@@ -174,9 +174,9 @@ def settle(page: Any) -> None:
 def _text(page: Any, selector: str) -> str:
     """The text of the first visible match of selector, or empty while the page moves."""
     try:
-        for el in page.locator(selector).all():
-            if el.is_visible():
-                text = " ".join(el.inner_text(timeout=1_000).split())
+        for field in page.locator(selector).all():
+            if field.is_visible():
+                text = " ".join(field.inner_text(timeout=1_000).split())
                 if text:
                     return text
     except api().Error:
@@ -201,10 +201,10 @@ def _trust(page: Any) -> bool:
 def _click(page: Any, selector: str) -> bool:
     """Clicks the first visible match of selector. False when there is none or the page moved."""
     try:
-        el = page.locator(selector).first
-        if el.count() == 0 or not el.is_visible():
+        field = page.locator(selector).first
+        if field.count() == 0 or not field.is_visible():
             return False
-        el.click(timeout=5_000)
+        field.click(timeout=5_000)
     except api().Error:
         return False
     return True

@@ -18,7 +18,7 @@ def json_body() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def error(message: str, status: int, key: str = "error"):
+def error_response(message: str, status: int, key: str = "error"):
     """A JSON error response: ({key: message}, status)."""
     return jsonify({key: message}), status
 
@@ -40,8 +40,8 @@ def error_handler(f):
     def wrapper(*args, **kwargs):
         try:
             return f(*args, **kwargs)
-        except ServiceError as e:
-            return error(e.message, e.status)
+        except ServiceError as error:
+            return error_response(error.message, error.status)
 
     return wrapper
 

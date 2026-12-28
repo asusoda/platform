@@ -140,9 +140,9 @@ def update_user_field(db, user, field_name, field_value, organization_id=None):
 
         return True, f"{field_name} updated successfully"
 
-    except Exception as e:
+    except Exception as error:
         db.rollback()
-        return False, str(e)
+        return False, str(error)
 
 
 def member_dict(user: User, membership: UserOrganizationMembership | None = None) -> dict[str, Any]:
@@ -438,31 +438,33 @@ def server_roles(directory, guild_id) -> list[dict]:
     """The server roles that a member sync can filter by. Raises MemberError when Discord cannot answer."""
     try:
         return discord_roles(_ready(directory), guild_id)
-    except DiscordUnavailable as e:
-        logger.warning("role lookup failed for guild %s: %s", guild_id, e)
-        raise MemberError("Discord did not answer the role list.", 503) from e
+    except DiscordUnavailable as error:
+        logger.warning("role lookup failed for guild %s: %s", guild_id, error)
+        raise MemberError("Discord did not answer the role list.", 503) from error
 
 
 def sync_from_discord(db, organization_id: int, guild_id, directory, roles: object, dry_run: bool) -> dict:
     """Add the server members that hold one of roles (all members when roles is empty) to the org's members."""
-    if not isinstance(roles, list) or not all(isinstance(r, str) and r.isdigit() for r in roles):
+    if not isinstance(roles, list) or not all(isinstance(role, str) and role.isdigit() for role in roles):
         raise MemberError("roles must be a list of role ids")
     try:
         members = _ready(directory).list_members(guild_id)
-    except DiscordUnavailable as e:
-        logger.warning("member list failed for org %s: %s", organization_id, e)
-        if "403" in str(e):
-            raise MemberError(NO_MEMBERS_INTENT, 503) from e
-        raise MemberError("Discord did not answer the member list. Try again shortly.", 503) from e
-    chosen = [m for m in members if not roles or set(roles) & set(m.get("roles", []))]
+    except DiscordUnavailable as error:
+        logger.warning("member list failed for org %s: %s", organization_id, error)
+        if "403" in str(error):
+            raise MemberError(NO_MEMBERS_INTENT, 503) from error
+        raise MemberError("Discord did not answer the member list. Try again shortly.", 503) from error
+    chosen = [member for member in members if not roles or set(roles) & set(member.get("roles", []))]
     return sync_discord_members(db, organization_id, chosen, dry_run=dry_run)
 
 
 def discord_roles(directory, guild_id) -> list[dict]:
     """Roles a member filter can use, highest first. The everyone role and roles that bots manage are left out."""
-    roles = [r for r in directory.get_guild_roles(guild_id) if r["id"] != str(guild_id) and not r["managed"]]
-    roles.sort(key=lambda r: -r["position"])
-    return [{"id": r["id"], "name": r["name"], "color": r["color"]} for r in roles]
+    roles = [
+        role for role in directory.get_guild_roles(guild_id) if role["id"] != str(guild_id) and not role["managed"]
+    ]
+    roles.sort(key=lambda role: -role["position"])
+    return [{"id": role["id"], "name": role["name"], "color": role["color"]} for role in roles]
 
 
 def _chunks(values: list, size: int = SYNC_CHUNK):
@@ -479,15 +481,17 @@ def sync_discord_members(db, organization_id: int, members: list[dict], dry_run:
     name and username; the username is left empty when another user has it. A removed membership is made active
     again. Returns counts: matched, new_users, joined (new or active again) and already.
     """
-    wanted = {str(m["id"]): m for m in members if str(m.get("id", "")).isdigit() and not m.get("bot")}
+    wanted = {
+        str(entry["id"]): entry for entry in members if str(entry.get("id", "")).isdigit() and not entry.get("bot")
+    }
     ids = list(wanted)
     # round 1: who of them do we know already
     users: dict[str, User] = {}
     for chunk in _chunks(ids):
-        users |= {str(u.discord_id): u for u in db.query(User).filter(User.discord_id.in_(chunk)).all()}
+        users |= {str(row.discord_id): row for row in db.query(User).filter(User.discord_id.in_(chunk)).all()}
     # round 2: of those we know, who is in this org (or was once)
     memberships: dict[int, UserOrganizationMembership] = {}
-    user_ids = [int(u.id) for u in users.values()]
+    user_ids = [int(saved.id) for saved in users.values()]
     for chunk in _chunks(user_ids):
         rows = (
             db.query(UserOrganizationMembership)
@@ -497,8 +501,12 @@ def sync_discord_members(db, organization_id: int, members: list[dict], dry_run:
             )
             .all()
         )
-        memberships |= {int(cast(int, m.user_id)): m for m in rows}
-    usernames = [str(wanted[i].get("username")) for i in ids if i not in users and wanted[i].get("username")]
+        memberships |= {int(cast(int, row.user_id)): row for row in rows}
+    usernames = [
+        str(wanted[missing_id].get("username"))
+        for missing_id in ids
+        if missing_id not in users and wanted[missing_id].get("username")
+    ]
     # round 3: which usernames are gone already. usernames are unique for us, but someone could have picked theirs
     # here before we ever saw their discord.
     taken: set[str] = set()

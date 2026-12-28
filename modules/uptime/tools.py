@@ -16,7 +16,7 @@ from . import service
 )
 def uptime_list(db, org, caller):
     monitors = service.list_monitors(db, int(org.id))
-    return {"monitors": [{k: v for k, v in m.items() if k != "recent"} for m in monitors]}
+    return {"monitors": [{key: value for key, value in monitor.items() if key != "recent"} for monitor in monitors]}
 
 
 ID = {"type": "integer", "minimum": 1}

@@ -88,8 +88,8 @@ class _Call:
             found = provider.request(
                 str(self.app.name), self.org_prefix, pod_id, self.manifest, self.image, self.env, client
             )
-        except hosting.HostingError as e:
-            raise AppError(f"{provider.title}: {e.message}", 502 if hosting.retryable(e) else 400) from e
+        except hosting.HostingError as error:
+            raise AppError(f"{provider.title}: {error.message}", 502 if hosting.retryable(error) else 400) from error
         if pod_id is None:
             self._create = found
         return found
@@ -149,13 +149,13 @@ def _create(db, app: App, client: hosting.HostingClient, call: _Call) -> None:
     if pod_id is None:
         try:
             created = client.create_pod(dict(body))
-        except hosting.HostingError as e:
+        except hosting.HostingError as error:
             # create failed, but did it really? on a timeout or a 5xx the pod can exist anyway, so look again. on a
             # 4xx the provider said no, nothing to look for.
-            pod_id = _adoptable(db, app, client, name) if hosting.retryable(e) else None
+            pod_id = _adoptable(db, app, client, name) if hosting.retryable(error) else None
             if pod_id is None:
                 raise
-            logger.warning("create failed and a pod with the name exists app=%s error=%s", app.name, e.message)
+            logger.warning("create failed and a pod with the name exists app=%s error=%s", app.name, error.message)
         else:
             app.pod_id = str(created["id"])
             return
@@ -241,10 +241,10 @@ def deploy(
             # This server moves a container with a legacy name to its new name
             if app.provider == base.SERVER and isinstance(updated, dict) and updated.get("id"):
                 app.pod_id = str(updated["id"])
-    except (hosting.HostingError, AppError) as e:
-        _fail(db, app, deployment, e.message, e)
-    except (KeyError, TypeError) as e:
-        _fail(db, app, deployment, f"{base.provider_of(app).title} returned no pod id", e)
+    except (hosting.HostingError, AppError) as error:
+        _fail(db, app, deployment, error.message, error)
+    except (KeyError, TypeError) as error:
+        _fail(db, app, deployment, f"{base.provider_of(app).title} returned no pod id", error)
     app.current_tag, app.updated_at = tag, utcnow()
     db.commit()
     logger.info("deploy started app=%s tag=%s pod=%s", app.name, tag, app.pod_id)

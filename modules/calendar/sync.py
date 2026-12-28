@@ -52,11 +52,15 @@ def update_google_calendar(
         len(duplicates),
     )
 
-    results = [r for r in (_write_event(gcal, dto, by_page, calendar_id) for dto in parsed_events) if r]
+    results = [result for result in (_write_event(gcal, dto, by_page, calendar_id) for dto in parsed_events) if result]
 
     synced_pages = {dto.notion_page_id for dto in parsed_events}
     # in google but not in notion anymore -> somebody deleted or unpublished it. so it goes away here too.
-    orphans = {e["id"] for e in managed if e.get("id") and _notion_page_id(e) not in synced_pages} - duplicates
+    orphans = {
+        managed_event["id"]
+        for managed_event in managed
+        if managed_event.get("id") and _notion_page_id(managed_event) not in synced_pages
+    } - duplicates
     if duplicates:
         gcal.batch_delete_events(calendar_id, sorted(duplicates), "delete_duplicates")
     if orphans:

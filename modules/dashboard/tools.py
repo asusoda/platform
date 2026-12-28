@@ -186,8 +186,8 @@ def integrations_save(db, org, caller, key: str, fields: dict):
 def integrations_test(db, org, caller, key: str):
     try:
         return {"ok": True, "message": integrations.test(db, int(org.id), key)}
-    except integrations.IntegrationError as e:
-        return {"ok": False, "message": e.message}
+    except integrations.IntegrationError as error:
+        return {"ok": False, "message": error.message}
 
 
 @tool(

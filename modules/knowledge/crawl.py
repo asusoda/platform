@@ -145,9 +145,11 @@ def crawl(db, source: KnowledgeSource, embedder: Embedder | None, *, force: bool
     db.commit()
     try:
         result = _crawl(db, source, embedder, force=force, pacer=pacer)
-    except (fetch.FetchError, fetch.FetchRejected, KnowledgeError, limits.LimitError) as e:
+    except (fetch.FetchError, fetch.FetchRejected, KnowledgeError, limits.LimitError) as error:
         db.rollback()
-        source.last_error = str(e.message if isinstance(e, KnowledgeError | limits.LimitError) else e)[:1000]
+        source.last_error = str(error.message if isinstance(error, KnowledgeError | limits.LimitError) else error)[
+            :1000
+        ]
         _record(db, source, started, error=source.last_error)
         db.commit()
         logger.warning("crawl failed source=%s error=%s", source.key, source.last_error)
@@ -216,8 +218,8 @@ def index_text(
     # from 8 to 5" does.
     # Each chunk carries the page title
     rows: list[dict] = [
-        {"ordinal": i, "level": 0, "parent_ordinal": None, "content": f"{label}\n{piece}", "embedding": None}
-        for i, piece in enumerate(pieces)
+        {"ordinal": index, "level": 0, "parent_ordinal": None, "content": f"{label}\n{piece}", "embedding": None}
+        for index, piece in enumerate(pieces)
     ]
     check_passages(db, source, len(rows))
     model = _embed(rows, embedder)
@@ -271,10 +273,17 @@ def due(
         KnowledgeSource.last_attempt_at.is_(None).desc(), KnowledgeSource.last_attempt_at, KnowledgeSource.id
     ).all()
     by_org: dict[tuple[str, int], list[KnowledgeSource]] = {}
-    for s in candidates:
-        if s.last_attempt_at is None or s.last_attempt_at + datetime.timedelta(hours=int(s.fetch_every_hours)) <= now:
-            owner = ("org", s.organization_id) if s.organization_id is not None else ("submodule", s.submodule_id)
-            by_org.setdefault(cast(tuple[str, int], owner), []).append(s)
+    for candidate in candidates:
+        if (
+            candidate.last_attempt_at is None
+            or candidate.last_attempt_at + datetime.timedelta(hours=int(candidate.fetch_every_hours)) <= now
+        ):
+            owner = (
+                ("org", candidate.organization_id)
+                if candidate.organization_id is not None
+                else ("submodule", candidate.submodule_id)
+            )
+            by_org.setdefault(cast(tuple[str, int], owner), []).append(candidate)
     batch: list[KnowledgeSource] = []
     queues = list(by_org.values())
     # like dealing cards: one for you, one for you, one for you, next round
@@ -289,9 +298,9 @@ def due(
 def _orgs_off(db) -> set[int]:
     """The orgs whose sources are not crawled: inactive, or with knowledge off."""
     return {
-        cast(int, o.id)
-        for o in db.query(Organization).all()
-        if not o.is_active or not organizations.module_enabled(o, "knowledge")
+        cast(int, organization.id)
+        for organization in db.query(Organization).all()
+        if not organization.is_active or not organizations.module_enabled(organization, "knowledge")
     }
 
 
@@ -328,8 +337,8 @@ def crawl_due(
             results.append({"key": source.key, "error": "crashed"})
     return {
         "crawled": len(results),
-        "changed": sum(1 for r in results if r.get("changed")),
-        "failed": sum(1 for r in results if r.get("error")),
+        "changed": sum(1 for result in results if result.get("changed")),
+        "failed": sum(1 for result in results if result.get("error")),
     }
 
 
@@ -343,4 +352,4 @@ def reindex(db, org_id: int, embedder: Embedder | None) -> dict:
         .all()
     )
     results = [crawl(db, source, embedder, force=True, pacer=pacer) for source in sources]
-    return {"crawled": len(results), "failed": sum(1 for r in results if r.get("error"))}
+    return {"crawled": len(results), "failed": sum(1 for result in results if result.get("error"))}

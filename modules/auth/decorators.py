@@ -87,9 +87,9 @@ def _dual_auth_refusal():
     if token:
         try:
             result = clerk.verify_clerk_token(token)
-        except Exception as e:
+        except Exception as error:
             result = None
-            logger.debug("dual auth: clerk check failed, trying platform token: %s", e)
+            logger.debug("dual auth: clerk check failed, trying platform token: %s", error)
         if result:
             g.clerk_user_email, g.clerk_user = result
             return None
@@ -100,8 +100,8 @@ def _dual_auth_refusal():
             if refusal:
                 return refusal
             username = token_manager.retrieve_username(session["token"])
-        except Exception as e:
-            logger.debug("dual auth: session check failed: %s", e)
+        except Exception as error:
+            logger.debug("dual auth: session check failed: %s", error)
             session.pop("token", None)
         else:
             if username:
@@ -115,8 +115,8 @@ def _dual_auth_refusal():
         if problem:
             return _refuse(*_HEADER_REFUSALS[problem])
         username = token_manager.retrieve_username(token)
-    except Exception as e:
-        logger.debug("dual auth: platform token check failed: %s", e)
+    except Exception as error:
+        logger.debug("dual auth: platform token check failed: %s", error)
         return _refuse("Authentication failed due to an internal error.", 401)
     if username:
         g.clerk_user_email = username
@@ -146,8 +146,8 @@ def auth_required(f):
             problem = _token_problem(token)
             if problem:
                 return _refuse(*_HEADER_REFUSALS[problem])
-        except Exception as e:
-            logger.debug("Token check error: %s", e)
+        except Exception as error:
+            logger.debug("Token check error: %s", error)
             return _refuse("Authentication failed due to an internal error.", 401)
         return _with_org_scope(f, *args, **kwargs)
 

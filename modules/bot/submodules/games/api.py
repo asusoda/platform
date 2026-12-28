@@ -59,8 +59,8 @@ def _errors(view: Callable) -> Callable:
         async def run_async(*args, **kwargs):
             try:
                 return await view(*args, **kwargs)
-            except service.GameError as e:
-                return jsonify({"error": e.message}), e.status
+            except service.GameError as error:
+                return jsonify({"error": error.message}), error.status
 
         return run_async
 
@@ -68,8 +68,8 @@ def _errors(view: Callable) -> Callable:
     def run(*args, **kwargs):
         try:
             return view(*args, **kwargs)
-        except service.GameError as e:
-            return jsonify({"error": e.message}), e.status
+        except service.GameError as error:
+            return jsonify({"error": error.message}), error.status
 
     return run
 
@@ -161,7 +161,9 @@ def get_available_games():
     finally:
         session.close()
     logger.debug("games listed org_id=%s count=%s", org_id, len(games))
-    return jsonify([{"name": g["name"], "description": g["description"], "uuid": g["uuid"]} for g in games]), 200
+    return jsonify(
+        [{"name": shown["name"], "description": shown["description"], "uuid": shown["uuid"]} for shown in games]
+    ), 200
 
 
 @game_blueprint.route("/gamedata", methods=["GET"])

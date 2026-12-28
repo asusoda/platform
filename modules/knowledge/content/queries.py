@@ -11,24 +11,24 @@ from modules.knowledge.content.types import Fetched, QueryError, QuerySource
 # allowed.
 def check(source: QuerySource, params: dict[str, str]) -> None:
     """Raises QueryError when a required parameter is missing, unknown, or not among its choices."""
-    missing = [p.name for p in source.params if p.required and not params.get(p.name, "").strip()]
+    missing = [param.name for param in source.params if param.required and not params.get(param.name, "").strip()]
     if missing:
         raise QueryError(f"{source.key} needs: {', '.join(missing)}")
-    unknown = set(params) - {p.name for p in source.params}
+    unknown = set(params) - {param.name for param in source.params}
     if unknown:
-        taken = ", ".join(p.name for p in source.params) or "nothing"
+        taken = ", ".join(param.name for param in source.params) or "nothing"
         raise QueryError(f"{source.key} has no parameter {', '.join(sorted(unknown))}; it takes: {taken}")
-    for p in source.params:
-        value = params.get(p.name, "").strip()
-        if not p.choices or not value:
+    for param in source.params:
+        value = params.get(param.name, "").strip()
+        if not param.choices or not value:
             continue
-        values = [v.strip() for v in value.split(",") if v.strip()] if p.many else [value]
-        if not p.many and "," in value:
-            raise QueryError(f"{p.name} takes one value, got {value!r}")
-        allowed = {c.lower() for c in p.choices}
+        values = [part.strip() for part in value.split(",") if part.strip()] if param.many else [value]
+        if not param.many and "," in value:
+            raise QueryError(f"{param.name} takes one value, got {value!r}")
+        allowed = {choice.lower() for choice in param.choices}
         for v in values:
             if v.lower() not in allowed:
-                raise QueryError(f"{p.name} {v!r} is not one of: {', '.join(p.choices)}")
+                raise QueryError(f"{param.name} {v!r} is not one of: {', '.join(param.choices)}")
 
 
 def url_for(source: QuerySource, params: dict[str, str]) -> str:

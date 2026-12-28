@@ -64,7 +64,7 @@ CORS(
                 "https://thesoda.io",
                 "https://admin.thesoda.io",
                 # Extra origins for other deployments, comma-separated
-                *[o.strip() for o in os.environ.get("CORS_EXTRA_ORIGINS", "").split(",") if o.strip()],
+                *[origin.strip() for origin in os.environ.get("CORS_EXTRA_ORIGINS", "").split(",") if origin.strip()],
                 *([os.environ["DASHBOARD_URL"].rstrip("/")] if os.environ.get("DASHBOARD_URL") else []),
             ],
             "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -172,8 +172,8 @@ def run_auth_bot_in_thread():
         loop.run_until_complete(auth_bot_instance.start(auth_bot_token))
     except discord.errors.LoginFailure:
         logger.error("Login failed for auth bot. Check BOT_TOKEN.")
-    except Exception as e:
-        logger.error("Error in auth bot thread: %s", e, exc_info=True)
+    except Exception as error:
+        logger.error("Error in auth bot thread: %s", error, exc_info=True)
     finally:
         if loop.is_running() and not auth_bot_instance.is_closed():
             logger.info("Closing auth bot...")

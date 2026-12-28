@@ -109,16 +109,22 @@ def open_browser(playwright: Any, server: str | None = None) -> Generator[Any]:
 
 
 def _request_headers(request: Any) -> dict[str, str]:
-    return {k: v for k, v in request.all_headers().items() if k.lower() not in DROP_REQUEST and not k.startswith(":")}
+    return {
+        name: value
+        for name, value in request.all_headers().items()
+        if name.lower() not in DROP_REQUEST and not name.startswith(":")
+    }
 
 
 def _response_headers(response: requests.Response) -> dict[str, str]:
-    headers = {k: v for k, v in response.headers.items() if k.lower() not in DROP_RESPONSE}
+    headers = {name: value for name, value in response.headers.items() if name.lower() not in DROP_RESPONSE}
     raw = getattr(response.raw, "headers", None)
     cookies = raw.getlist("set-cookie") if raw is not None and hasattr(raw, "getlist") else []
     if cookies:
         # Playwright splits set-cookie on new lines
-        headers = {k: v for k, v in headers.items() if k.lower() != "set-cookie"} | {"set-cookie": "\n".join(cookies)}
+        headers = {name: value for name, value in headers.items() if name.lower() != "set-cookie"} | {
+            "set-cookie": "\n".join(cookies)
+        }
     return headers
 
 
@@ -152,12 +158,12 @@ def answer(route: Any, max_bytes: int = MAX_BYTES) -> None:
             stream=True,
             timeout=REQUEST_TIMEOUT,
         )
-    except (net.NotPublic, net.NoHost) as e:
-        logger.info("browser request refused url=%s reason=%s", url[:200], e)
+    except (net.NotPublic, net.NoHost) as error:
+        logger.info("browser request refused url=%s reason=%s", url[:200], error)
         route.abort("addressunreachable")
         return
-    except requests.RequestException as e:
-        logger.info("browser request failed url=%s error=%s", url[:200], type(e).__name__)
+    except requests.RequestException as error:
+        logger.info("browser request failed url=%s error=%s", url[:200], type(error).__name__)
         route.abort()
         return
     try:
@@ -187,4 +193,4 @@ def guard(context: Any, max_bytes: int = MAX_BYTES, max_requests: int = MAX_REQU
         answer(route, max_bytes)
 
     context.route("**/*", handler)
-    context.route_web_socket("**/*", lambda ws: ws.close())
+    context.route_web_socket("**/*", lambda socket: socket.close())

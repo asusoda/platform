@@ -44,10 +44,10 @@ def web_search(db, org, caller, query: str, time_range: str | None = None):
     try:
         with query_scope(db, int(org.id)):
             citation, text = web.answer(params)
-    except QueryError as e:
-        raise ToolError(str(e), 404) from e
-    except fetch.FetchRejected as e:
-        raise ToolError(str(e), 422) from e
-    except fetch.FetchError as e:
-        raise ToolError(str(e), 502) from e
+    except QueryError as error:
+        raise ToolError(str(error), 404) from error
+    except fetch.FetchRejected as error:
+        raise ToolError(str(error), 422) from error
+    except fetch.FetchError as error:
+        raise ToolError(str(error), 502) from error
     return {"text": text, "citation": citation}

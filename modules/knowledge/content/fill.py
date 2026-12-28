@@ -27,7 +27,7 @@ def named(query: str, choices: tuple[str, ...]) -> list[str]:
     """
     lower = query.lower()
     taken: list[tuple[int, int, str]] = []
-    for choice in sorted((c for c in choices if len(c) > 1), key=len, reverse=True):
+    for choice in sorted((option for option in choices if len(option) > 1), key=len, reverse=True):
         needle = choice.lower()
         at = lower.find(needle)
         while at != -1 and not _standalone(lower, at, at + len(needle)):
@@ -35,11 +35,11 @@ def named(query: str, choices: tuple[str, ...]) -> list[str]:
         if at == -1:
             continue
         span = (at, at + len(needle))
-        if any(span[0] < hi and lo < span[1] for lo, hi, _ in taken):
+        if any(span[0] < end and start < span[1] for start, end, _ in taken):
             continue
         taken.append((*span, choice))
     picked = {choice for _, _, choice in taken}
-    return [c for c in choices if c in picked]
+    return [option for option in choices if option in picked]
 
 
 _WEEKDAYS = (
@@ -62,7 +62,7 @@ def dated(query: str, today: datetime.date | None = None) -> str | None:
             continue
     if today is None:
         return None
-    words = {"".join(c for c in w if c.isalpha()) for w in query.lower().split()}
+    words = {"".join(character for character in word if character.isalpha()) for word in query.lower().split()}
     if "tomorrow" in words:
         return (today + datetime.timedelta(days=1)).isoformat()
     if "today" in words or "tonight" in words:
@@ -76,32 +76,32 @@ def dated(query: str, today: datetime.date | None = None) -> str | None:
 
 
 def _flag(param: QueryParam) -> bool:
-    return {c.lower() for c in param.choices} == {"true", "false"}
+    return {choice.lower() for choice in param.choices} == {"true", "false"}
 
 
 def fill(source: QuerySource, query: str, today: datetime.date) -> dict[str, str]:
     """The parameters of source as query names them. Raises QueryError naming what the query has to add."""
-    texts = [p for p in source.params if not p.choices and not p.date]
+    texts = [param for param in source.params if not param.choices and not param.date]
     fills = source.query_param or (texts[0].name if texts else None)
     out: dict[str, str] = {}
-    for p in source.params:
-        if p.name == fills:
+    for param in source.params:
+        if param.name == fills:
             value = source.narrow(query) if source.narrow else query.strip()
-        elif p.choices and not _flag(p):
-            found = named(query, p.choices)
-            value = ",".join(found) if p.many else (found[0] if found else "")
-        elif p.date:
-            value = dated(query, today) or (today.isoformat() if p.required else "")
+        elif param.choices and not _flag(param):
+            found = named(query, param.choices)
+            value = ",".join(found) if param.many else (found[0] if found else "")
+        elif param.date:
+            value = dated(query, today) or (today.isoformat() if param.required else "")
         else:
             value = ""
         if value:
-            out[p.name] = value
+            out[param.name] = value
     for name, value in (source.derive(query, today) if source.derive else {}).items():
         if value and name not in out:
             out[name] = value
-    missing = [p for p in source.params if p.required and p.name not in out]
+    missing = [param for param in source.params if param.required and param.name not in out]
     if missing:
         first = missing[0]
         wanted = f"one of: {', '.join(first.choices)}" if first.choices else f"something like {first.example or 'it'}"
-        raise QueryError(f"{source.key} needs {', '.join(p.name for p in missing)} in the query; name {wanted}")
+        raise QueryError(f"{source.key} needs {', '.join(param.name for param in missing)} in the query; name {wanted}")
     return out

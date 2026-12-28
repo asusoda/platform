@@ -77,8 +77,8 @@ def parse_keys(jwks: object) -> list[tuple[dict, jwt.PyJWK]]:
             continue
         try:
             keys.append((item, jwt.PyJWK(item)))
-        except (jwt.PyJWKError, jwt.InvalidKeyError) as e:
-            raise oauth.OAuthError(f"A key of jwks is not valid: {e}") from e
+        except (jwt.PyJWKError, jwt.InvalidKeyError) as error:
+            raise oauth.OAuthError(f"A key of jwks is not valid: {error}") from error
     if not keys:
         raise oauth.OAuthError("jwks has no key for signatures")
     return keys
@@ -108,8 +108,8 @@ def _remote_keys(url: str, *, refresh: bool = False) -> list[tuple[dict, jwt.PyJ
             raise oauth.OAuthError(f"{url} returned {fetched.status} or is too large")
         try:
             jwks = json.loads(fetched.body)
-        except ValueError as e:
-            raise oauth.OAuthError(f"{url} is not JSON") from e
+        except ValueError as error:
+            raise oauth.OAuthError(f"{url} is not JSON") from error
         keys = parse_keys(jwks)
     except oauth.OAuthError:
         _store(url, now + JWKS_REFETCH_SECONDS, now, None)
@@ -124,10 +124,10 @@ def _store(url: str, until: float, fetched_at: float, jwks: dict | None) -> None
         _jwks_cache[url] = (until, fetched_at, jwks)
         if len(_jwks_cache) <= JWKS_MAX_ENTRIES:
             return
-        for key in [k for k, v in _jwks_cache.items() if v[0] <= fetched_at and k != url]:
+        for key in [key_id for key_id, value in _jwks_cache.items() if value[0] <= fetched_at and key_id != url]:
             del _jwks_cache[key]
         while len(_jwks_cache) > JWKS_MAX_ENTRIES:
-            oldest = min((k for k in _jwks_cache if k != url), key=lambda k: _jwks_cache[k][1])
+            oldest = min((key_id for key_id in _jwks_cache if key_id != url), key=lambda key_id: _jwks_cache[key_id][1])
             del _jwks_cache[oldest]
 
 
@@ -164,8 +164,8 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
     client_id = str(client["client_id"])
     try:
         header = jwt.get_unverified_header(assertion)
-    except jwt.PyJWTError as e:
-        raise InvalidAssertion("client_assertion is not a JWT") from e
+    except jwt.PyJWTError as error:
+        raise InvalidAssertion("client_assertion is not a JWT") from error
     alg = header.get("alg")
     allowed = client.get("token_endpoint_auth_signing_alg")
     if alg not in ALGORITHMS or (allowed and alg != allowed):
@@ -176,8 +176,8 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
             # a key we dont know? maybe the client just changed its keys and our copy is old. so fetch once more
             # before we say no.
             candidates = _candidates(_keys(client, refresh=True), header)
-    except oauth.OAuthError as e:
-        raise InvalidAssertion(f"The keys of the client cannot be read: {e}") from e
+    except oauth.OAuthError as error:
+        raise InvalidAssertion(f"The keys of the client cannot be read: {error}") from error
     claims: dict[str, Any] | None = None
     for key in candidates:
         try:
@@ -193,8 +193,8 @@ def verify_assertion(db, client: dict, assertion: str) -> None:
             break
         except jwt.InvalidSignatureError:
             continue
-        except jwt.PyJWTError as e:
-            raise InvalidAssertion(f"client_assertion is not valid: {e}") from e
+        except jwt.PyJWTError as error:
+            raise InvalidAssertion(f"client_assertion is not valid: {error}") from error
     if claims is None:
         raise InvalidAssertion("client_assertion is not signed with a key of the client")
     if claims.get("sub") != client_id:
@@ -213,9 +213,9 @@ def _use_once(db, client_id: str, jti: str, exp: float) -> None:
     db.add(OAuthAssertion(jti_hash=jti_hash, expires_at=expires))
     try:
         db.commit()
-    except IntegrityError as e:
+    except IntegrityError as error:
         db.rollback()
-        raise InvalidAssertion("client_assertion was used before") from e
+        raise InvalidAssertion("client_assertion was used before") from error
 
 
 def cleanup(db) -> int:
@@ -276,9 +276,9 @@ class ClientAuthenticator(sdk_client_auth.ClientAuthenticator):
             raise sdk_client_auth.AuthenticationError("This client does not use private_key_jwt")
         try:
             await to_thread.run_sync(_verify, client.model_dump(mode="json"), assertion)
-        except InvalidAssertion as e:
-            logger.warning("client assertion refused client_id=%s: %s", client_id, e)
-            raise sdk_client_auth.AuthenticationError(str(e)) from e
+        except InvalidAssertion as error:
+            logger.warning("client assertion refused client_id=%s: %s", client_id, error)
+            raise sdk_client_auth.AuthenticationError(str(error)) from error
         return client
 
     async def _secret_or_none(self, request, form):

@@ -37,13 +37,13 @@ def update_godfather_settings(db, org_id: int, data: object, deployment_image: s
     if value is not None and not isinstance(value, str):
         raise GodfatherError("pod_image must be a string")
     value = (value or "").strip()
-    if len(value) > 200 or any(c.isspace() for c in value):
+    if len(value) > 200 or any(character.isspace() for character in value):
         raise GodfatherError("pod_image must be an image name of at most 200 characters, with no spaces")
     if value:
         checked_image(value)
     org = _org(db, org_id)
     saved = dict(cast(dict, org.config) or {})
-    current = {k: v for k, v in (saved.get(CONFIG_KEY) or {}).items() if k != "pod_image"}
+    current = {key: setting for key, setting in (saved.get(CONFIG_KEY) or {}).items() if key != "pod_image"}
     saved[CONFIG_KEY] = current | ({"pod_image": value} if value else {})
     org.config = saved
     flag_modified(org, "config")

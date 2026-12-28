@@ -82,8 +82,8 @@ def session(db, org_id: int, scope: str) -> AuthorizedSession:
     try:
         info = json.loads(saved[GOOGLE_SECRET])
         credentials = service_account.Credentials.from_service_account_info(info, scopes=[scope])
-    except (ValueError, KeyError, TypeError, GoogleAuthError) as e:
-        raise ToolError("The org's Google service account key is not valid", 409) from e
+    except (ValueError, KeyError, TypeError, GoogleAuthError) as error:
+        raise ToolError("The org's Google service account key is not valid", 409) from error
     subject = saved.get(GOOGLE_SUBJECT)
     if subject:
         credentials = credentials.with_subject(subject)
@@ -107,14 +107,14 @@ def call(db, org, scope: str, method: str, url: str, **kwargs: Any) -> requests.
     signed = session(db, int(org.id), scope)
     try:
         response = signed.request(method, url, timeout=TIMEOUT_SECONDS, **kwargs)
-    except GoogleAuthError as e:
+    except GoogleAuthError as error:
         raise ToolError(
             "Google refused the service account. With a Workspace user set, the Workspace admin must allow "
             f"the service account's client ID the scope {scope} under domain-wide delegation",
             403,
-        ) from e
-    except requests.RequestException as e:
-        raise ToolError("Google could not be reached", 502) from e
+        ) from error
+    except requests.RequestException as error:
+        raise ToolError("Google could not be reached", 502) from error
     if response.status_code == 404:
         raise ToolError("Google found nothing there, or it is not shared with the service account", 404)
     if response.status_code in (401, 403):
@@ -163,8 +163,8 @@ def calendar_list(db, org, caller):
     found = call(db, org, CALENDAR, "GET", f"{CALENDAR_API}/users/me/calendarList").json()
     return {
         "calendars": [
-            {"id": c.get("id"), "summary": c.get("summary"), "access": c.get("accessRole")}
-            for c in found.get("items") or []
+            {"id": calendar.get("id"), "summary": calendar.get("summary"), "access": calendar.get("accessRole")}
+            for calendar in found.get("items") or []
         ]
     }
 
@@ -289,13 +289,13 @@ def drive_search(db, org, caller, query: str, max_results: int = 20):
     return {
         "files": [
             {
-                "id": f.get("id"),
-                "name": f.get("name"),
-                "type": f.get("mimeType"),
-                "modified": f.get("modifiedTime"),
-                "link": f.get("webViewLink"),
+                "id": file.get("id"),
+                "name": file.get("name"),
+                "type": file.get("mimeType"),
+                "modified": file.get("modifiedTime"),
+                "link": file.get("webViewLink"),
             }
-            for f in found.get("files") or []
+            for file in found.get("files") or []
         ]
     }
 
@@ -354,7 +354,7 @@ def drive_read(db, org, caller, file_id: str):
 def sheets_read(db, org, caller, spreadsheet_id: str, range: str | None = None):
     base = f"{SHEETS_API}/{quote(spreadsheet_id, safe='')}"
     meta = call(db, org, SHEETS, "GET", base, params={"fields": "properties.title,sheets.properties.title"}).json()
-    names = [s.get("properties", {}).get("title") for s in meta.get("sheets") or []]
+    names = [sheet.get("properties", {}).get("title") for sheet in meta.get("sheets") or []]
     target = range or (f"'{names[0]}'" if names else "A1:Z1000")
     values = call(db, org, SHEETS, "GET", f"{base}/values/{quote(target, safe='')}").json().get("values") or []
     return {
@@ -404,9 +404,9 @@ def sheets_append(db, org, caller, spreadsheet_id: str, range: str, rows: list[l
 def _headers(payload: dict) -> dict[str, str]:
     wanted = {"from", "to", "cc", "subject", "date"}
     return {
-        str(h.get("name")).lower(): str(h.get("value"))
-        for h in payload.get("headers") or []
-        if str(h.get("name")).lower() in wanted
+        str(header.get("name")).lower(): str(header.get("value"))
+        for header in payload.get("headers") or []
+        if str(header.get("name")).lower() in wanted
     }
 
 

@@ -23,7 +23,9 @@ class GameError(ServiceError):
 
 def enabled_for_guilds(session, guild_ids) -> bool:
     """Whether an org on one of these Discord servers has the games module on."""
-    orgs = session.query(Organization).filter(Organization.guild_id.in_([str(g) for g in guild_ids])).all()
+    orgs = (
+        session.query(Organization).filter(Organization.guild_id.in_([str(guild_id) for guild_id in guild_ids])).all()
+    )
     return any(organizations.module_enabled(org, "bot.games") for org in orgs)
 
 

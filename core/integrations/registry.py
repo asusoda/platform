@@ -67,8 +67,8 @@ INTEGRATIONS: dict[str, Integration] = {}
 def register(integration: Integration) -> None:
     """Add an integration and declare its fields as org secrets."""
     INTEGRATIONS[integration.key] = integration
-    for f in integration.fields:
-        secrets.declare(f.name, f"{integration.title}: {f.label}")
+    for field in integration.fields:
+        secrets.declare(field.name, f"{integration.title}: {field.label}")
 
 
 def use(key: str, module: str) -> None:
@@ -80,48 +80,48 @@ def use(key: str, module: str) -> None:
 
 def secret_names() -> set[str]:
     """The org secrets that integrations own."""
-    return {f.name for i in INTEGRATIONS.values() for f in i.fields}
+    return {field.name for integration in INTEGRATIONS.values() for field in integration.fields}
 
 
 def status(db, org_id: int) -> list[dict]:
     """Each integration with its fields, whether the org set them, and where the keys come from."""
-    saved = {s["name"]: s for s in secrets.list_secrets(db, org_id)}
+    saved = {secret["name"]: secret for secret in secrets.list_secrets(db, org_id)}
     result = []
-    for i in sorted(INTEGRATIONS.values(), key=lambda x: x.title.lower()):
+    for integration in sorted(INTEGRATIONS.values(), key=lambda integration: integration.title.lower()):
         fields = []
         set_names: set[str] = set()
-        for f in i.fields:
-            is_set = bool(saved.get(f.name, {}).get("set"))
+        for field in integration.fields:
+            is_set = bool(saved.get(field.name, {}).get("set"))
             if is_set:
-                set_names.add(f.name)
+                set_names.add(field.name)
             fields.append(
                 {
-                    "name": f.name,
-                    "label": f.label,
-                    "hint": f.hint,
-                    "kind": f.kind,
-                    "secret": f.secret,
-                    "optional": f.optional,
+                    "name": field.name,
+                    "label": field.label,
+                    "hint": field.hint,
+                    "kind": field.kind,
+                    "secret": field.secret,
+                    "optional": field.optional,
                     "set": is_set,
-                    "value": secrets.get_secret(db, org_id, f.name) if is_set and not f.secret else None,
-                    "updated_at": saved.get(f.name, {}).get("updated_at"),
+                    "value": secrets.get_secret(db, org_id, field.name) if is_set and not field.secret else None,
+                    "updated_at": saved.get(field.name, {}).get("updated_at"),
                 }
             )
-        org_set = _org_set(i, set_names)
-        deployment = bool(i.deployment and i.deployment())
+        org_set = _org_set(integration, set_names)
+        deployment = bool(integration.deployment and integration.deployment())
         result.append(
             {
-                "key": i.key,
-                "title": i.title,
-                "description": i.description,
-                "docs": i.docs,
+                "key": integration.key,
+                "title": integration.title,
+                "description": integration.description,
+                "docs": integration.docs,
                 "fields": fields,
                 "editable": bool(fields),
                 "source": "org" if org_set else "deployment" if deployment else None,
                 # With the deployment's keys, the org's use counts against these limits
-                "metered_by": limits.metering(i.key) if not org_set and deployment else [],
-                "testable": i.test is not None,
-                "used_by": sorted(i.used_by),
+                "metered_by": limits.metering(integration.key) if not org_set and deployment else [],
+                "testable": integration.test is not None,
+                "used_by": sorted(integration.used_by),
             }
         )
     return result
@@ -130,7 +130,7 @@ def status(db, org_id: int) -> list[dict]:
 # half filled in = not set. using the orgs url with our key would send our key to someone elses server. so its all
 # theirs or all ours.
 def _org_set(integration: Integration, set_names: set[str]) -> bool:
-    required = {f.name for f in integration.fields if not f.optional}
+    required = {field.name for field in integration.fields if not field.optional}
     return bool(set_names) and required <= set_names
 
 
@@ -149,7 +149,7 @@ def org_values(db, org_id: int, key: str) -> dict[str, str] | None:
     integration = INTEGRATIONS.get(key)
     if integration is None or not integration.fields:
         return None
-    found = {f.name: v for f in integration.fields if (v := secrets.get_secret(db, org_id, f.name))}
+    found = {field.name: v for field in integration.fields if (v := secrets.get_secret(db, org_id, field.name))}
     return found if _org_set(integration, set(found)) else None
 
 
@@ -163,14 +163,14 @@ def save(db, org_id: int, key: str, values: object, actor: str | None) -> None:
         raise IntegrationError("This integration has no keys to set")
     if not isinstance(values, dict) or not values:
         raise IntegrationError("fields must be an object of field names and values")
-    names = {f.name for f in integration.fields}
+    names = {field.name for field in integration.fields}
     unknown = set(values) - names
     if unknown:
         raise IntegrationError(f"Unknown fields: {', '.join(sorted(unknown))}")
     changes = cast(dict[str, Any], values)
-    kinds = {f.name: f.kind for f in integration.fields}
-    https_only = {f.name for f in integration.fields if f.https_only}
-    if any(v is not None for v in changes.values()) and not secrets.configured():
+    kinds = {field.name: field.kind for field in integration.fields}
+    https_only = {field.name for field in integration.fields if field.https_only}
+    if any(change is not None for change in changes.values()) and not secrets.configured():
         raise IntegrationError("SECRETS_KEY is not configured on this server")
     for name, value in changes.items():
         if value is not None and (not isinstance(value, str) or not value.strip()):
@@ -180,15 +180,17 @@ def save(db, org_id: int, key: str, values: object, actor: str | None) -> None:
         if value is not None and kinds[name] == "url":
             try:
                 net.check_public(str(value))
-            except ValueError as e:
-                raise IntegrationError(str(e)) from e
+            except ValueError as error:
+                raise IntegrationError(str(error)) from error
             if name in https_only and urlsplit(str(value)).scheme != "https":
                 raise IntegrationError("Use an https URL: the key would be sent in clear text")
-    saved = {s["name"] for s in secrets.list_secrets(db, org_id) if s["set"]} & names
+    saved = {secret["name"] for secret in secrets.list_secrets(db, org_id) if secret["set"]} & names
     # work out how it would look AFTER saving and check that, before we write anything.
-    after = (saved | {n for n, v in changes.items() if v is not None}) - {n for n, v in changes.items() if v is None}
+    after = (saved | {field_name for field_name, change in changes.items() if change is not None}) - {
+        field_name for field_name, change in changes.items() if change is None
+    }
     if after and not _org_set(integration, after):
-        missing = [f.label for f in integration.fields if not f.optional and f.name not in after]
+        missing = [field.label for field in integration.fields if not field.optional and field.name not in after]
         raise IntegrationError(f"Also set: {', '.join(missing)}")
     for name, value in changes.items():
         if value is None:
@@ -196,8 +198,8 @@ def save(db, org_id: int, key: str, values: object, actor: str | None) -> None:
         else:
             try:
                 secrets.set_secret(db, org_id, name, value, actor)
-            except secrets.SecretsError as e:
-                raise IntegrationError(str(e)) from e
+            except secrets.SecretsError as error:
+                raise IntegrationError(str(error)) from error
     if integration.on_save is not None:
         try:
             integration.on_save(db, org_id)

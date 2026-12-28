@@ -59,8 +59,8 @@ def _pdf_text(data: bytes) -> str:
         if len(pages) > MAX_PDF_PAGES:
             raise KnowledgeError(f"The PDF has more than {MAX_PDF_PAGES} pages")
         return "\n\n".join(page.extract_text() or "" for page in pages)
-    except (PdfReadError, ValueError, KeyError, TypeError) as e:
-        raise KnowledgeError("The PDF could not be read") from e
+    except (PdfReadError, ValueError, KeyError, TypeError) as error:
+        raise KnowledgeError("The PDF could not be read") from error
 
 
 def _docx_text(data: bytes) -> str:
@@ -72,9 +72,11 @@ def _docx_text(data: bytes) -> str:
             if info.file_size > MAX_DOCX_XML_BYTES:
                 raise KnowledgeError("The Word file is too large")
             root = ElementTree.fromstring(archive.read(info))
-    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
-        raise KnowledgeError("The Word file could not be read") from e
-    paragraphs = ("".join(node.text or "" for node in p.iter(f"{_WORD}t")) for p in root.iter(f"{_WORD}p"))
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as error:
+        raise KnowledgeError("The Word file could not be read") from error
+    paragraphs = (
+        "".join(node.text or "" for node in paragraph.iter(f"{_WORD}t")) for paragraph in root.iter(f"{_WORD}p")
+    )
     return "\n".join(line for line in paragraphs if line.strip())
 
 
@@ -98,7 +100,7 @@ def check(uploads: list[Upload]) -> None:
         raise KnowledgeError("Send one or more files")
     if len(uploads) > MAX_FILES:
         raise KnowledgeError(f"Send at most {MAX_FILES} files at a time")
-    if sum(len(u.data) for u in uploads) > MAX_TOTAL_BYTES:
+    if sum(len(upload.data) for upload in uploads) > MAX_TOTAL_BYTES:
         raise KnowledgeError(f"The files together must be at most {MAX_TOTAL_BYTES // 1_000_000} MB", 413)
 
 
@@ -133,9 +135,9 @@ def upload(
         results.append(_index_one(db, org_id, key, item, category, public, embedder))
     return {
         "files": results,
-        "indexed": sum(1 for r in results if r["changed"]),
-        "unchanged": sum(1 for r in results if not r["changed"] and not r["error"]),
-        "failed": sum(1 for r in results if r["error"]),
+        "indexed": sum(1 for result in results if result["changed"]),
+        "unchanged": sum(1 for result in results if not result["changed"] and not result["error"]),
+        "failed": sum(1 for result in results if result["error"]),
     }
 
 

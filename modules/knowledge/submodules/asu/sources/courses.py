@@ -33,12 +33,12 @@ def extract_courses(fetched: Fetched) -> str:
 
 def _from_cells(cells: list[str]) -> str:
     filled = [cell for cell in cells if cell]
-    index = next((i for i, cell in enumerate(filled) if _NUMBER.match(cell)), None)
+    index = next((position for position, cell in enumerate(filled) if _NUMBER.match(cell)), None)
     if index is None:
         return " | ".join(filled)
     number = filled[index]
     rest = filled[:index] + filled[index + 1 :]
-    units_index = next((i for i, cell in enumerate(rest) if _UNITS.match(cell)), None)
+    units_index = next((position for position, cell in enumerate(rest) if _UNITS.match(cell)), None)
     units = rest.pop(units_index) if units_index is not None else None
     title = max(rest, key=lambda cell: len(cell)) if rest else ""
     return _course_line(number, title, units)

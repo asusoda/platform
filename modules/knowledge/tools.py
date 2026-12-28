@@ -79,7 +79,7 @@ def knowledge_read_source(db, org, caller, key: str, offset: int | None = None):
     page = service.read_source(db, int(org.id), key, offset=offset)
     return {
         "source": page["source"],
-        "text": "\n".join(p["text"] for p in page["passages"]),
+        "text": "\n".join(passage["text"] for passage in page["passages"]),
         "offset": page["offset"],
         "next_offset": page["next_offset"],
         "total": page["total"],
@@ -259,10 +259,10 @@ def knowledge_runs(db, org, caller, limit: int = 50, failed: bool = False):
 # the description is built from the catalog. add a live source over there and it shows up here too, nobody has to
 # remember to update this text.
 _LIST = "\n".join(
-    f"- {content.name}/{q.key}: {q.description} Params: "
-    + (", ".join(f"{p.name}{' (required)' if p.required else ''}" for p in q.params) or "none")
+    f"- {content.name}/{query.key}: {query.description} Params: "
+    + (", ".join(f"{param.name}{' (required)' if param.required else ''}" for param in query.params) or "none")
     for content in catalog.CONTENT.values()
-    for q in content.queries
+    for query in content.queries
 )
 
 
@@ -286,7 +286,7 @@ def submodules_query(db, org, caller, submodule: str, source: str, params: dict 
     return shared.query(db, int(org.id), str(org.prefix), submodule, source, params or {})
 
 
-_SOURCE_HELP = " ".join(f"{key}: {q.description}" for key, (_, q) in find.SOURCES.items())
+_SOURCE_HELP = " ".join(f"{key}: {query.description}" for key, (_, query) in find.SOURCES.items())
 
 
 @tool(

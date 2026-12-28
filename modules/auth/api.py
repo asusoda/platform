@@ -34,7 +34,7 @@ _login_codes: dict[str, tuple[float, str, str]] = {}
 # once and dies after 60 seconds can end up there, nobody can do anything with it.
 def _issue_login_code(access_token: str, refresh_token: str) -> str:
     now = time.monotonic()
-    for code in [c for c, entry in _login_codes.items() if entry[0] <= now]:
+    for code in [old_code for old_code, entry in _login_codes.items() if entry[0] <= now]:
         _login_codes.pop(code, None)
     code = secrets.token_urlsafe(32)
     _login_codes[code] = (now + LOGIN_CODE_SECONDS, access_token, refresh_token)
@@ -274,12 +274,12 @@ def list_app_tokens():
         return jsonify(
             [
                 {
-                    "id": t.id,
-                    "app_name": t.app_name,
-                    "created_at": t.created_at.isoformat() if t.created_at else None,
-                    "expires_at": t.expires_at.isoformat(),
+                    "id": token.id,
+                    "app_name": token.app_name,
+                    "created_at": token.created_at.isoformat() if token.created_at else None,
+                    "expires_at": token.expires_at.isoformat(),
                 }
-                for t in tokens
+                for token in tokens
             ]
         ), 200
     finally:

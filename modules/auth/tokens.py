@@ -47,8 +47,8 @@ class TokenManager:
                     public_key = f.read()
                 logger.info("Loaded existing RSA keys from %s", self.keys_path)
                 return private_key, public_key
-            except Exception as e:
-                logger.error("Error loading keys: %s. Generating new keys...", e)
+            except Exception as error:
+                logger.error("Error loading keys: %s. Generating new keys...", error)
 
         private_key, public_key = self.generate_keys()
         try:
@@ -59,8 +59,8 @@ class TokenManager:
                 f.write(public_key)
             os.chmod(self.private_key_file, 0o600)
             logger.info("Generated and saved new RSA keys to %s", self.keys_path)
-        except Exception as e:
-            logger.warning("Could not save keys to disk: %s", e)
+        except Exception as error:
+            logger.warning("Could not save keys to disk: %s", error)
 
         return private_key, public_key
 
@@ -111,9 +111,9 @@ class TokenManager:
                 )
             )
             db.commit()
-        except Exception as e:
+        except Exception as error:
             db.rollback()
-            logger.error("Error storing refresh token: %s", e)
+            logger.error("Error storing refresh token: %s", error)
             raise
         finally:
             db.close()
@@ -136,8 +136,8 @@ class TokenManager:
                 return None
 
             return self.generate_token(username=db_token.username, discord_id=db_token.discord_id, exp_minutes=30)
-        except Exception as e:
-            logger.error("Error refreshing access token: %s", e)
+        except Exception as error:
+            logger.error("Error refreshing access token: %s", error)
             return None
         finally:
             db.close()
@@ -152,9 +152,9 @@ class TokenManager:
                 db.commit()
                 return True
             return False
-        except Exception as e:
+        except Exception as error:
             db.rollback()
-            logger.error("Error revoking refresh token: %s", e)
+            logger.error("Error revoking refresh token: %s", error)
             return False
         finally:
             db.close()
@@ -169,9 +169,9 @@ class TokenManager:
             db.commit()
             if deleted:
                 logger.info("Cleaned up %s expired refresh tokens", deleted)
-        except Exception as e:
+        except Exception as error:
             db.rollback()
-            logger.error("Error cleaning up expired refresh tokens: %s", e)
+            logger.error("Error cleaning up expired refresh tokens: %s", error)
         finally:
             db.close()
 
@@ -278,9 +278,9 @@ class TokenManager:
             if not db.query(RevokedToken.id).filter(RevokedToken.token_hash == token_hash).first():
                 db.add(RevokedToken(token_hash=token_hash, expires_at=expires_at))
                 db.commit()
-        except Exception as e:
+        except Exception as error:
             db.rollback()
-            logger.error("Error storing token revocation: %s", e)
+            logger.error("Error storing token revocation: %s", error)
         finally:
             db.close()
 

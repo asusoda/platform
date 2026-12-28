@@ -41,14 +41,14 @@ ORG_HAS_PODS = "The org has apps or pods on a hosting provider. Delete them firs
 def _org_filters(table: Table, owned: dict[str, Any], org_id: int) -> list[Any]:
     """The conditions that select the rows of table that belong to the org, directly or through a parent row."""
     filters = []
-    for fk in table.foreign_keys:
-        parent = fk.column.table
+    for foreign_key in table.foreign_keys:
+        parent = foreign_key.column.table
         if parent.name == "organizations":
-            if fk.ondelete != "SET NULL":
-                filters.append(fk.parent == org_id)
+            if foreign_key.ondelete != "SET NULL":
+                filters.append(foreign_key.parent == org_id)
         elif parent.name in owned:
-            ids = select(fk.column).where(owned[parent.name])
-            filters.append(fk.parent.in_(ids))
+            ids = select(foreign_key.column).where(owned[parent.name])
+            filters.append(foreign_key.parent.in_(ids))
     return filters
 
 
@@ -75,9 +75,9 @@ def delete_organization(db, org_id: int) -> str:
     # sorted_tables gives parents first. for deleting we need it the other way around, children first, otherwise the
     # db says no because something still points at the row.
     for table in reversed(tables):
-        for fk in table.foreign_keys:
-            if fk.column.table.name == "organizations" and fk.ondelete == "SET NULL":
-                db.execute(update(table).where(fk.parent == org_id).values({fk.parent.name: None}))
+        for foreign_key in table.foreign_keys:
+            if foreign_key.column.table.name == "organizations" and foreign_key.ondelete == "SET NULL":
+                db.execute(update(table).where(foreign_key.parent == org_id).values({foreign_key.parent.name: None}))
         if table.name in owned:
             db.execute(delete(table).where(owned[table.name]))
     db.expunge(org)
@@ -106,8 +106,8 @@ def officer_orgs(directory, orgs: list[Organization], officer_id: object) -> lis
         try:
             if directory.check_user_membership(officer_id, org.guild_id):
                 found.append(org)
-        except (ValueError, DiscordUnavailable) as e:
-            logger.debug("officer org check skipped org_id=%s guild_id=%s: %s", org.id, org.guild_id, e)
+        except (ValueError, DiscordUnavailable) as error:
+            logger.debug("officer org check skipped org_id=%s guild_id=%s: %s", org.id, org.guild_id, error)
     return found
 
 
@@ -118,7 +118,7 @@ def guild_roles(directory, guild_id: int) -> list[dict]:
         for role in directory.get_guild_roles(guild_id)
         if role["name"] != "@everyone" and not role["managed"]
     ]
-    roles.sort(key=lambda x: x["position"], reverse=True)
+    roles.sort(key=lambda role: role["position"], reverse=True)
     return roles
 
 
@@ -147,9 +147,9 @@ def find_guild(directory, guild_id: object) -> dict:
     ready_directory(directory)
     try:
         number = int(str(guild_id))
-    except ValueError as e:
+    except ValueError as error:
         logger.warning("superadmin guild refused: guild_id=%r is not a number", guild_id)
-        raise ServiceError("Invalid guild ID format", 400) from e
+        raise ServiceError("Invalid guild ID format", 400) from error
     guild = directory.get_guild(number)
     if not guild:
         logger.warning("superadmin guild refused: the bot is not in guild_id=%s", number)
@@ -189,9 +189,9 @@ def set_officer_role(db, directory, org_id: int, data: Any) -> dict:
         if officer_role_id and not role_in_guild(directory, org.guild_id, officer_role_id):
             logger.warning("officer role refused: role_id=%s is not in guild_id=%s", officer_role_id, org.guild_id)
             raise ServiceError("Role not found in guild", 404)
-    except (ValueError, AttributeError) as e:
-        logger.warning("officer role refused: role_id=%r org_id=%s: %s", officer_role_id, org_id, e)
-        raise ServiceError("Invalid role ID format", 400) from e
+    except (ValueError, AttributeError) as error:
+        logger.warning("officer role refused: role_id=%r org_id=%s: %s", officer_role_id, org_id, error)
+        raise ServiceError("Invalid role ID format", 400) from error
     org.officer_role_id = officer_role_id
     db.commit()
     logger.info("officer role set org_id=%s role_id=%s", org_id, officer_role_id)
@@ -206,7 +206,12 @@ def change_errors(db, action: str, ids: Any) -> dict:
     """Resolve or reopen error groups of any org. Raises ServiceError: 404 for another action, 400 for bad ids."""
     if action not in ERROR_ACTIONS:
         raise ServiceError("Unknown action", 404)
-    if not isinstance(ids, list) or not ids or len(ids) > MAX_ERROR_IDS or not all(isinstance(i, int) for i in ids):
+    if (
+        not isinstance(ids, list)
+        or not ids
+        or len(ids) > MAX_ERROR_IDS
+        or not all(isinstance(error_id, int) for error_id in ids)
+    ):
         raise ServiceError(f"ids must be a list of 1 to {MAX_ERROR_IDS} error ids", 400)
     return {"changed": error_log.set_resolved(db, ids, resolved=action == "resolve", actor="superadmin")}
 
@@ -238,9 +243,9 @@ def add_organization(db, guild: dict) -> Organization:
             guild_id=str(guild["id"]),
             description=f"Discord server: {guild['name']}",
         )
-    except organizations.OrganizationError as e:
+    except organizations.OrganizationError as error:
         db.rollback()
-        raise ServiceError(str(e), 400) from e
+        raise ServiceError(str(error), 400) from error
     org.icon_url = guild.get("icon_url")
     db.commit()
     logger.info("org added id=%s prefix=%s guild=%s", org.id, org.prefix, org.guild_id)
@@ -287,7 +292,7 @@ def org_list(db) -> list[dict]:
                 "officer_role_id": org.officer_role_id,
                 "created_at": org.created_at.isoformat() if org.created_at else None,
                 "members": members.get(org.id, 0),
-                "modules_on": [m["name"] for m in organizations.module_states(org) if m["enabled"]],
+                "modules_on": [state["name"] for state in organizations.module_states(org) if state["enabled"]],
                 "near": org_limits(db, org)["near"],
                 "open_errors": errors.get(org.prefix, 0),
                 "last_activity": last.isoformat() if last else None,
@@ -371,7 +376,7 @@ def server_services(db) -> dict:
         orgs["prefix"][org.prefix] = brief
     services = [
         {
-            key: s.get(key)
+            key: service.get(key)
             for key in (
                 "name",
                 "kind",
@@ -386,9 +391,9 @@ def server_services(db) -> dict:
                 "domains",
             )
         }
-        | _owner_of(s, rows.get(s.get("name")), orgs)
-        for s in snapshot["services"]
-        if isinstance(s, dict) and s.get("name")
+        | _owner_of(service, rows.get(service.get("name")), orgs)
+        for service in snapshot["services"]
+        if isinstance(service, dict) and service.get("name")
     ]
     return {"agent": {"age_seconds": snapshot["age_seconds"], "stale": snapshot["stale"]}, "services": services}
 
@@ -433,7 +438,7 @@ def _target(name: str) -> tuple[str, str | None, str]:
     """How to control a service of the host agent's list: ("app", org or None, container), ("containers", None,
     name) or ("units", None, unit). Raises ServerError when the service cannot be controlled."""
     snapshot = host.agent_snapshot()
-    found = next((s for s in (snapshot or {}).get("services", []) if s.get("name") == name), None)
+    found = next((service for service in (snapshot or {}).get("services", []) if service.get("name") == name), None)
     if found is None:
         raise ServerError("No service with this name on the server", 404)
     if found.get("kind") == "container":
@@ -460,8 +465,8 @@ def service_action(db, name: str, action: object, actor: str | None) -> dict:
             result = {"name": name, "state": str((client.get_pod(target) or {}).get("state"))}
         else:
             result = runner.host_action(kind, target, str(action))
-    except hosting.HostingError as e:
-        raise ServerError(e.message, e.status or 502) from e
+    except hosting.HostingError as error:
+        raise ServerError(error.message, error.status or 502) from error
     logger.info("service %s name=%s actor=%s", action, name, actor)
     return result
 
@@ -473,5 +478,5 @@ def service_logs(db, name: str, lines: int = 200) -> dict:
         if kind == "app":
             return {"logs": runner.ServerClient(org).logs(target, lines)}
         return {"logs": runner.host_logs(kind, target, lines)}
-    except hosting.HostingError as e:
-        raise ServerError(e.message, e.status or 502) from e
+    except hosting.HostingError as error:
+        raise ServerError(error.message, error.status or 502) from error

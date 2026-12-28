@@ -69,8 +69,8 @@ def public_addresses(host: str, port: int) -> list[str]:
     """
     try:
         infos = socket.getaddrinfo(host, port)
-    except socket.gaierror as e:
-        raise NoHost(f"{host} does not resolve") from e
+    except socket.gaierror as error:
+        raise NoHost(f"{host} does not resolve") from error
     addresses = [str(info[4][0]).split("%")[0] for info in infos]
     for address in addresses:
         if not _is_public(address):

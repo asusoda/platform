@@ -18,8 +18,8 @@ def provider(name: object) -> hosting.HostingProvider:
     """The provider of this name. Raises AppError 400 for an unknown name."""
     try:
         return hosting.get(name)
-    except hosting.ProviderError as e:
-        raise AppError(e.message, e.status) from e
+    except hosting.ProviderError as error:
+        raise AppError(error.message, error.status) from error
 
 
 def provider_of(app: App) -> hosting.HostingProvider:

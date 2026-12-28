@@ -69,7 +69,9 @@ def ranked_members(
 def leaderboard(db, org, limit: int = 10) -> list[dict]:
     """Active members ranked by total points in this org. Names and totals only."""
     rows = ranked_members(db, org, limit=limit)
-    return [{"rank": i + 1, "name": row.name, "total_points": float(row.total_points)} for i, row in enumerate(rows)]
+    return [
+        {"rank": index + 1, "name": row.name, "total_points": float(row.total_points)} for index, row in enumerate(rows)
+    ]
 
 
 def public_leaderboard(db, org, show_details: bool) -> list[dict]:

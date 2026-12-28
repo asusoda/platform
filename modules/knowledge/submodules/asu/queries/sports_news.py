@@ -46,7 +46,7 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
     """Reads the official news feed and a news search feed."""
     sport = text(params, "sport").lower()
     keywords = text(params, "keywords")
-    query = " ".join(p for p in ('"Arizona State"', sport or "Sun Devils", keywords) if p)
+    query = " ".join(part for part in ('"Arizona State"', sport or "Sun Devils", keywords) if part)
     search = {"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"}
     coverage_url = f"{_COVERAGE}?{urllib.parse.urlencode(search)}"
     official = official_lines(get_xml(_OFFICIAL), sport, keywords)

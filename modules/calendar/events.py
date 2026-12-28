@@ -75,12 +75,12 @@ def extract_property(properties: dict, name: str, prop_type: str) -> Any | None:
             logger.warning("Unhandled property type '%s' requested for property '%s'.", prop_type, name)
             return None
 
-    except Exception as e:
-        capture_exception(e)
-        logger.error("Error extracting property '%s' of type '%s': %s", name, prop_type, e)
+    except Exception as error:
+        capture_exception(error)
+        logger.error("Error extracting property '%s' of type '%s': %s", name, prop_type, error)
         set_context(
             "property_error",
-            {"property_name": name, "property_type": prop_type, "raw_data": properties.get(name), "error": str(e)},
+            {"property_name": name, "property_type": prop_type, "raw_data": properties.get(name), "error": str(error)},
         )
         return None
 
@@ -168,7 +168,7 @@ class CalendarEventDTO:
         if self.description:
             gcal_event["description"] = self.description
 
-        return {k: v for k, v in gcal_event.items() if v is not None}
+        return {key: value for key, value in gcal_event.items() if value is not None}
 
     def to_frontend_format(self) -> dict[str, Any]:
         """The event as the website shows it, keyed by the Notion page id, without None values."""
@@ -185,4 +185,4 @@ class CalendarEventDTO:
             "gcal_id": self.gcal_id,
         }
 
-        return {k: v for k, v in frontend_event.items() if v is not None}
+        return {key: value for key, value in frontend_event.items() if value is not None}

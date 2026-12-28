@@ -91,12 +91,12 @@ def get(key: str) -> Submodule | None:
 
 def of(module: str) -> list[Submodule]:
     """The sub-modules of a module, in load order."""
-    return [s for s in SUBMODULES.values() if s.module == module]
+    return [submodule for submodule in SUBMODULES.values() if submodule.module == module]
 
 
 def shared() -> list[Submodule]:
     """The shared sub-modules of every module, in load order."""
-    return [s for s in SUBMODULES.values() if s.shared]
+    return [submodule for submodule in SUBMODULES.values() if submodule.shared]
 
 
 def attribute(key: str, name: str, default: Any = None) -> Any:
@@ -181,18 +181,18 @@ def subscribed_keys(db, org_id: int) -> set[str]:
         .filter(SubmoduleSubscription.organization_id == org_id)
         .all()
     )
-    return {str(r[0]) for r in rows}
+    return {str(row[0]) for row in rows}
 
 
-def set_subscription(db, org_id: int, sub: Submodule, on: bool, actor: str | None = None) -> None:
+def set_subscription(db, org_id: int, sub: Submodule, enabled: bool, actor: str | None = None) -> None:
     """Add or delete the org's subscription row of a shared sub-module. Checks the limit on add. Does not commit."""
     row = row_for(db, sub)
     current = db.query(SubmoduleSubscription).filter_by(organization_id=org_id, submodule_id=row.id).first()
-    if on and current is None:
+    if enabled and current is None:
         if row.status != "shared":
             raise SharedError(f"{sub.key} is not shared content", 409)
         limits.check(db, org_id, SUBSCRIPTIONS_LIMIT)
         db.add(SubmoduleSubscription(organization_id=org_id, submodule_id=row.id, created_by=actor))
-    elif not on and current is not None:
+    elif not enabled and current is not None:
         db.delete(current)
     db.flush()

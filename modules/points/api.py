@@ -49,8 +49,8 @@ def add_points_to_org(org_prefix):
         data = json_body()
         point = service.add_points(db, organization.id, data, awarded_by(data.get("awarded_by_officer")))
         return jsonify(point), 201
-    except service.PointsError as e:
-        return jsonify({"error": e.message}), e.status
+    except service.PointsError as error:
+        return jsonify({"error": error.message}), error.status
     except Exception:
         db.rollback()
         logger.exception("add_points failed org=%s", org_prefix)

@@ -282,7 +282,7 @@ def catalog() -> list[dict]:
             "paid_by": spec.paid_by,
             "integrations": list(spec.integrations),
         }
-        for spec in sorted(LIMITS.values(), key=lambda s: (s.module, s.key))
+        for spec in sorted(LIMITS.values(), key=lambda spec: (spec.module, spec.key))
     ]
 
 
@@ -351,7 +351,7 @@ def metering(integration: str) -> list[dict]:
     """The limits (key and label) that meter the deployment default of the integration."""
     return [
         {"key": spec.key, "label": spec.label}
-        for spec in sorted(LIMITS.values(), key=lambda s: s.key)
+        for spec in sorted(LIMITS.values(), key=lambda spec: spec.key)
         if integration in spec.integrations
     ]
 
@@ -359,7 +359,7 @@ def metering(integration: str) -> list[dict]:
 def for_module(module: str) -> list[dict]:
     """The module's limits from the catalog: key, label, window and paid_by."""
     return [
-        {"key": e["key"], "label": e["label"], "window": e["window"], "paid_by": e["paid_by"]}
-        for e in catalog()
-        if e["module"] == module
+        {"key": limit["key"], "label": limit["label"], "window": limit["window"], "paid_by": limit["paid_by"]}
+        for limit in catalog()
+        if limit["module"] == module
     ]

@@ -6,7 +6,7 @@ register before the blueprint is mounted.
 
 from flask import g, request
 
-from core.http.responses import error, error_handler
+from core.http.responses import error_handler, error_response
 from modules.auth.decorators import dual_auth_required
 from modules.auth.routes import member_view
 from modules.members.service import get_or_create_user
@@ -36,7 +36,7 @@ def get_member_orders(db, org, discord_id):
     """The signed-in member's orders."""
     user = get_or_create_user(db, discord_id, org.id)
     if not user:
-        return error(NO_USER, 500)
+        return error_response(NO_USER, 500)
     return service.member_orders(db, org.id, user.id)
 
 
@@ -47,12 +47,12 @@ def create_member_order(db, org, discord_id):
     """Place a pending order for the signed-in member. It holds its points until a cancel or a delete."""
     user = get_or_create_user(db, discord_id, org.id)
     if not user:
-        return error(NO_USER, 500)
+        return error_response(NO_USER, 500)
     data = request.get_json()
     if not data.get("total_amount"):
-        return error("Total amount is required", 400)
+        return error_response("Total amount is required", 400)
     if not data.get("items") or len(data["items"]) == 0:
-        return error("Order items are required", 400)
+        return error_response("Order items are required", 400)
     total_amount = service.parse_total(data["total_amount"])
     placed = service.checkout(
         db,
@@ -86,7 +86,7 @@ def get_user_points_public(db, org, discord_id):
 def _own_email(user_email):
     """The 403 response when the signed-in email is not user_email, else None."""
     if g.get("clerk_user_email") != user_email:
-        return error("Unauthorized: Email mismatch", 403)
+        return error_response("Unauthorized: Email mismatch", 403)
     return None
 
 

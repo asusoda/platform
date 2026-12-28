@@ -273,7 +273,7 @@ def _scope_groups() -> list[tuple[str, str, list[str]]]:
         by_integration.setdefault(integration, []).append(scope)
     titles = _integration_titles()
     note = "Tools of this connected service. The org sets its keys on the Integrations page."
-    for integration in sorted(by_integration, key=lambda k: titles.get(k, k).lower()):
+    for integration in sorted(by_integration, key=lambda module: titles.get(module, module).lower()):
         names = sorted(by_integration[integration], key=lambda s: (not scope_info.is_read(s), s))
         groups.append((titles.get(integration, integration), note, names))
     return groups
@@ -291,7 +291,7 @@ def _scope_box(scope: str, checked: bool, titles: dict[str, str]) -> str:
         tag = '<span class="tag read">read</span>'
     else:
         tag = '<span class="tag write">write</span>'
-    uses = ", ".join(titles.get(k, k) for k in scope_info.SCOPE_USES.get(scope, ()))
+    uses = ", ".join(titles.get(module, module) for module in scope_info.SCOPE_USES.get(scope, ()))
     if uses:
         uses = f'<span class="uses">Uses {html.escape(uses)}</span>'
     return (
@@ -391,7 +391,7 @@ def _signed_in(db, key: str, discord_id: str):
     if not orgs:
         oauth_requests.deny(db, row)
         return _message("Only an officer of an org can connect an MCP client. You are not an officer.", 403), None
-    consent_key = oauth_requests.signed_in(db, row, discord_id, [o.id for o in orgs])
+    consent_key = oauth_requests.signed_in(db, row, discord_id, [org.id for org in orgs])
     return _consent_page(db, row, consent_key), consent_key
 
 
@@ -432,9 +432,9 @@ def _decide(db, key: str, action: str, org: str, scopes: list[str], limits: dict
         org_id = 0
     try:
         code = oauth_requests.approve(db, row, org_id, scopes, limits)
-    except oauth.OAuthError as e:
+    except oauth.OAuthError as error:
         chosen = {"org": org, "scopes": scopes, "limits": texts}
-        return _consent_page(db, row, key, str(e), chosen), True
+        return _consent_page(db, row, key, str(error), chosen), True
     prefix = db.query(Organization.prefix).filter_by(id=org_id).scalar()
     audit.record(
         "mcp oauth approved",
@@ -454,7 +454,7 @@ async def consent(request: Request) -> Response:
     key = str(form.get("consent") or "")
     if not key or request.cookies.get(COOKIE) != key:
         return _message(f"This form did not come from this browser. {AGAIN}", 400)
-    scopes = [str(s) for s in form.getlist("scope")]
+    scopes = [str(scope) for scope in form.getlist("scope")]
     limits, texts = _limits_from_form(form)
     response, keep = await to_thread.run_sync(
         _session, _decide, key, str(form.get("action") or ""), str(form.get("org") or ""), scopes, limits, texts

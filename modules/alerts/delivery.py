@@ -70,7 +70,7 @@ class Target:
 
 
 def _embed_size(embed: dict) -> int:
-    fields = sum(len(f["name"]) + len(f["value"]) for f in embed.get("fields", []))
+    fields = sum(len(field["name"]) + len(field["value"]) for field in embed.get("fields", []))
     return (
         len(embed["title"]) + len(embed.get("description", "")) + fields + len(embed.get("footer", {}).get("text", ""))
     )
@@ -165,8 +165,8 @@ def post(kind: str, url: str, message: events.Message) -> str | None:
             break
     except net.NotPublic:
         return f"The {destination.label} host is not a public address"
-    except (requests.RequestException, ValueError) as e:
-        return f"Could not reach {destination.label}: {type(e).__name__}"
+    except (requests.RequestException, ValueError) as error:
+        return f"Could not reach {destination.label}: {type(error).__name__}"
     if response.status_code == 429:
         return f"{destination.label} rate limited the message twice (status 429)"
     if not 200 <= response.status_code < 300:
@@ -250,7 +250,7 @@ def _server_allowed() -> bool:
     """At most SERVER_PER_HOUR messages an hour to ERROR_WEBHOOK_URL. Kept in memory: only the worker sends them."""
     now = time.monotonic()
     with _server_lock:
-        _server_sent[:] = [t for t in _server_sent if now - t < 3600]
+        _server_sent[:] = [sent_at for sent_at in _server_sent if now - sent_at < 3600]
         if len(_server_sent) >= SERVER_PER_HOUR:
             return False
         _server_sent.append(now)

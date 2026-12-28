@@ -17,12 +17,12 @@ from modules.knowledge.submodules.asu.sources import (
 _MODULES = (library_hours, events, courses, scholarships, news, shuttles, jobs, sports)
 
 _ALL: tuple[Source, ...] = (
-    *(m.SOURCE for m in _MODULES),
+    *(module.SOURCE for module in _MODULES),
     *dining_hours.SOURCES,
     *pages.PAGES,
 )
 
-SOURCES: dict[str, Source] = {s.key: s for s in _ALL}
+SOURCES: dict[str, Source] = {source.key: source for source in _ALL}
 
 if len(SOURCES) != len(_ALL):
     raise ValueError("two sources share a key")

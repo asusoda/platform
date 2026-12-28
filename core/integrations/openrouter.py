@@ -45,8 +45,8 @@ def _test(db, org_id: int) -> str:
             timeout=TIMEOUT_SECONDS,
             allow_redirects=False,
         )
-    except requests.RequestException as e:
-        raise IntegrationError("OpenRouter could not be reached") from e
+    except requests.RequestException as error:
+        raise IntegrationError("OpenRouter could not be reached") from error
     if response.status_code == 401:
         raise IntegrationError("OpenRouter refused the key")
     if response.status_code != 200:

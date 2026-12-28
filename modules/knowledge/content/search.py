@@ -86,21 +86,21 @@ def search_json(url: str, public_only: bool) -> dict[str, Any]:
     if public_only:
         try:
             net.check_public(url)
-        except ValueError as e:
-            raise fetch.FetchRejected(str(e)) from e
+        except ValueError as error:
+            raise fetch.FetchRejected(str(error)) from error
     get = net.get if public_only else requests.get
     try:
         response = get(url, timeout=TIMEOUT_SECONDS, allow_redirects=False)
-    except net.NotPublic as e:
-        raise fetch.FetchRejected(str(e)) from e
-    except requests.RequestException as e:
-        raise fetch.FetchError("SearXNG could not be reached") from e
+    except net.NotPublic as error:
+        raise fetch.FetchRejected(str(error)) from error
+    except requests.RequestException as error:
+        raise fetch.FetchError("SearXNG could not be reached") from error
     if response.status_code != 200:
         raise fetch.FetchError(f"SearXNG returned {response.status_code}")
     try:
         found = response.json()
-    except ValueError as e:
-        raise fetch.FetchError("SearXNG did not return JSON. Turn on the json format in its settings.yml") from e
+    except ValueError as error:
+        raise fetch.FetchError("SearXNG did not return JSON. Turn on the json format in its settings.yml") from error
     if not isinstance(found, dict):
         raise fetch.FetchError("SearXNG sent an answer that is not an object")
     return found
@@ -112,8 +112,8 @@ def _test(db, org_id: int) -> str:
         raise IntegrationError("Set a SearXNG server first")
     try:
         found = search_json(f"{search.base_url.rstrip('/')}/search?q=test&format=json", search.public_only)
-    except (fetch.FetchError, fetch.FetchRejected) as e:
-        raise IntegrationError(str(e)) from e
+    except (fetch.FetchError, fetch.FetchRejected) as error:
+        raise IntegrationError(str(error)) from error
     return f"Connected. A test search found {len(found.get('results') or [])} results."
 
 

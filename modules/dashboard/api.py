@@ -89,7 +89,10 @@ def list_modules(db, org):
 def list_integrations(db, org):
     unlocks = service.unlocks()
     return {
-        "integrations": [i | {"unlocks": unlocks.get(i["key"], [])} for i in integrations.status(db, _org_id(org))],
+        "integrations": [
+            integration | {"unlocks": unlocks.get(integration["key"], [])}
+            for integration in integrations.status(db, _org_id(org))
+        ],
         "oauth": oauth.status(db, _org_id(org)),
         "secrets_key": secrets.configured(),
     }
@@ -148,8 +151,8 @@ def oauth_callback():
         org_id, key = oauth.finish(db, state, code)
         org = db.query(Organization).filter_by(id=org_id).first()
         prefix = str(org.prefix) if org else ""
-    except oauth.OAuthError as e:
-        return _oauth_page(e.message, e.status)
+    except oauth.OAuthError as error:
+        return _oauth_page(error.message, error.status)
     finally:
         db.close()
     if config.DASHBOARD_URL and prefix:
@@ -172,8 +175,8 @@ def save_integration(db, org, key):
 def test_integration(db, org, key):
     try:
         return {"ok": True, "message": integrations.test(db, _org_id(org), key)}
-    except integrations.IntegrationError as e:
-        return {"ok": False, "message": e.message}
+    except integrations.IntegrationError as error:
+        return {"ok": False, "message": error.message}
 
 
 @_route("/branding", ["GET"])
@@ -310,7 +313,7 @@ def search(db, org):
 @_route("/knowledge/documents", ["POST"], module="knowledge")
 def upload_documents(db, org):
     """Index uploaded files. Form fields: files (one or more), category, folder, public."""
-    uploads = [documents.Upload(f.filename or "document", f.read()) for f in request.files.getlist("files")]
+    uploads = [documents.Upload(file.filename or "document", file.read()) for file in request.files.getlist("files")]
     form = {"category": request.form.get("category"), "folder": request.form.get("folder")}
     form["public"] = request.form.get("public") == "true"
     return documents.upload(db, _org_id(org), str(org.prefix), uploads, form, embedder.for_org(db, _org_id(org)))

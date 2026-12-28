@@ -50,7 +50,7 @@ def parse(output: str) -> list[dict]:
         if not USERNAME_RE.match(name):
             continue
         sessions.append({"username": name, "is_admin": parts[0] == "admin", "seconds": int(parts[1])})
-    return sorted(sessions, key=lambda s: (-s["seconds"], s["username"]))
+    return sorted(sessions, key=lambda session: (-session["seconds"], session["username"]))
 
 
 def run(client: Any) -> list[dict]:
@@ -60,8 +60,8 @@ def run(client: Any) -> list[dict]:
         _, stdout, _ = client.exec_command(SCRIPT, timeout=TIMEOUT_SECONDS)  # nosec B601
         output = stdout.read(MAX_OUTPUT_BYTES)
         status = stdout.channel.recv_exit_status()
-    except (paramiko.SSHException, OSError) as e:
-        raise PresenceUnknown("The command on the pod failed", 502) from e
+    except (paramiko.SSHException, OSError) as error:
+        raise PresenceUnknown("The command on the pod failed", 502) from error
     if status == NO_CONTRACT_STATUS:
         raise PresenceUnknown("The pod image has no godfather-login, so its sessions cannot be read", 409)
     if status != 0:
@@ -73,8 +73,8 @@ def sessions(host: str, port: int, private_key: str, opener=None) -> list[dict]:
     """The live sessions on a pod at host and port. Raises PresenceUnknown."""
     try:
         client = (opener or files.open_ssh)(host, port, private_key, TIMEOUT_SECONDS)
-    except files.FilesError as e:
-        raise PresenceUnknown(e.message, e.status) from e
+    except files.FilesError as error:
+        raise PresenceUnknown(error.message, error.status) from error
     try:
         return run(client)
     finally:

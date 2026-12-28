@@ -39,8 +39,8 @@ class Session:
     def _post(self, body: dict) -> requests.Response:
         try:
             response = requests.post(self.url, json=body, headers=self.headers, timeout=TIMEOUT_SECONDS)
-        except requests.RequestException as e:
-            raise RemoteError("The server could not be reached") from e
+        except requests.RequestException as error:
+            raise RemoteError("The server could not be reached") from error
         if response.status_code in (401, 403):
             raise RemoteError("The server refused the org's key. Check it on the Integrations page", 502)
         if response.status_code >= 400:
@@ -97,8 +97,8 @@ def _answer(response: requests.Response, request_id: int) -> dict:
         raise RemoteError("The server sent no answer")
     try:
         message = response.json()
-    except ValueError as e:
-        raise RemoteError("The server did not send JSON") from e
+    except ValueError as error:
+        raise RemoteError("The server did not send JSON") from error
     if not isinstance(message, dict):
         raise RemoteError("The server sent an answer that is not an object")
     return message
@@ -111,7 +111,9 @@ def list_tools(url: str, headers: dict[str, str]) -> list[dict]:
     cursor = None
     for _ in range(MAX_PAGES):
         result = session.request("tools/list", {"cursor": cursor} if cursor else {})
-        tools += [t for t in result.get("tools") or [] if isinstance(t, dict) and isinstance(t.get("name"), str)]
+        tools += [
+            tool for tool in result.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)
+        ]
         cursor = result.get("nextCursor")
         if not cursor:
             break

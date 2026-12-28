@@ -38,7 +38,7 @@ class RateLimit:
         if not path.startswith(self.prefix + "/"):
             return None
         rest = path[len(self.prefix) :]
-        return next((r for r in RATE_LIMITS if rest == r or rest.startswith(r + "/")), None)
+        return next((limit for limit in RATE_LIMITS if rest == limit or rest.startswith(limit + "/")), None)
 
     # time is cut into windows. now // 60 gives the same number for a whole minute, so "same number" = "same
     # window". no timers, no reset job, an old number just doesnt match anymore.
@@ -53,7 +53,7 @@ class RateLimit:
             if ip not in table and len(table) >= self.MAX_KEYS:
                 # Prune at most once a second; while the table stays full, a new IP waits for the next window
                 if moment - self.pruned.get(rule, 0.0) >= 1:
-                    table = self.counts[rule] = {k: v for k, v in table.items() if v[0] == window}
+                    table = self.counts[rule] = {key: value for key, value in table.items() if value[0] == window}
                     self.pruned[rule] = moment
                 if len(table) >= self.MAX_KEYS:
                     return max(1, int((window + 1) * seconds - moment))

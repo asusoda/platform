@@ -65,8 +65,8 @@ def term_in(query: str) -> str | None:
     """The term query names, as the catalog spells it, such as Fall 2026."""
     words = query.split()
     for first, second in zip(words, words[1:], strict=False):
-        season = "".join(c for c in first if c.isalnum()).lower()
-        year = "".join(c for c in second if c.isdigit())
+        season = "".join(character for character in first if character.isalnum()).lower()
+        year = "".join(character for character in second if character.isdigit())
         if season in _SEASONS and len(year) == 4:
             return f"{season.capitalize()} {year}"
     return None
@@ -86,9 +86,15 @@ def _number(word: str) -> bool:
 # two ways people write it: CSE340 and CSE 340. first look for the glued one, then for two words next to each other.
 def code_in(query: str) -> str | None:
     """The course code query names, like CSE 310, written as the catalog spells it."""
-    words = [w for w in "".join(c if c.isascii() and c.isalnum() else " " for c in query).split() if w]
+    words = [
+        piece
+        for piece in "".join(
+            character if character.isascii() and character.isalnum() else " " for character in query
+        ).split()
+        if piece
+    ]
     for word in words:
-        split = next((i for i, c in enumerate(word) if c.isdigit()), None)
+        split = next((position for position, character in enumerate(word) if character.isdigit()), None)
         if split and _subject(word[:split]) and _number(word[split:]):
             return f"{word[:split].upper()} {word[split:]}"
     for first, second in zip(words, words[1:], strict=False):
@@ -98,7 +104,7 @@ def code_in(query: str) -> str | None:
 
 
 def _matchable(word: str) -> bool:
-    bare = "".join(c for c in word if c.isalnum()).lower()
+    bare = "".join(character for character in word if character.isalnum()).lower()
     if not bare or bare in _INTENT or bare in _SEASONS:
         return False
     # A four digit number is a year, which the term parameter carries.
@@ -110,7 +116,7 @@ def class_keywords(query: str) -> str:
     code = code_in(query)
     if code:
         return code
-    kept = [w for w in query.split() if _matchable(w)]
+    kept = [word for word in query.split() if _matchable(word)]
     return " ".join(kept) or query.strip()
 
 
@@ -146,8 +152,12 @@ _FILLER = (
 
 def topic(query: str) -> str:
     """The words of query that name its topic, without question words, time words and source nouns."""
-    kept = [w for w in query.split() if "".join(c for c in w if c.isalnum()).lower() not in _FILLER]
-    return " ".join(w.strip("?!.,") for w in kept if _matchable(w))
+    kept = [
+        word
+        for word in query.split()
+        if "".join(character for character in word if character.isalnum()).lower() not in _FILLER
+    ]
+    return " ".join(word.strip("?!.,") for word in kept if _matchable(word))
 
 
 # Short names students use for campus places, spelled as the campus map names them.
@@ -157,4 +167,4 @@ PLACE_ALIASES = {"mu": "Memorial Union", "sdfc": "Sun Devil Fitness Complex"}
 def place(query: str) -> str:
     """The place query asks about, with a known short name spelled out."""
     words = topic(query).split() or query.split()
-    return " ".join(PLACE_ALIASES.get(w.lower(), w) for w in words)
+    return " ".join(PLACE_ALIASES.get(word.lower(), word) for word in words)

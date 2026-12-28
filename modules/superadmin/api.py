@@ -102,8 +102,8 @@ def add_organization(guild_id):
     """Add an org for a guild the bot is in, with default settings. 409 when the prefix or the guild is taken."""
     try:
         guild = service.find_guild(discord_directory(), guild_id)
-    except ServiceError as e:
-        return jsonify({"error": e.message}), e.status
+    except ServiceError as error:
+        return jsonify({"error": error.message}), error.status
     return _run(lambda db: {"message": f"Organization {service.add_organization(db, guild).name} added successfully!"})
 
 

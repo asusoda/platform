@@ -172,7 +172,7 @@ def _still_officer(db, token: MachineToken) -> bool | None:
             exc_info=True,
         )
         return None
-    return token.organization_id in {o.id for o in orgs}
+    return token.organization_id in {org.id for org in orgs}
 
 
 def client_of_token(db, token_id: int) -> str | None:

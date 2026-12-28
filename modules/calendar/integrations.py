@@ -28,8 +28,8 @@ def _notion_test(db, org_id: int) -> str:
             headers={"Authorization": f"Bearer {token}", "Notion-Version": "2022-06-28"},
             timeout=TIMEOUT_SECONDS,
         )
-    except requests.RequestException as e:
-        raise IntegrationError("Notion could not be reached") from e
+    except requests.RequestException as error:
+        raise IntegrationError("Notion could not be reached") from error
     if response.status_code == 401:
         raise IntegrationError("Notion refused the token")
     if response.status_code != 200:
@@ -42,8 +42,8 @@ def _google_test(db, org_id: int) -> str:
     raw = secrets.get_secret(db, org_id, GOOGLE_SECRET)
     try:
         info = json.loads(raw) if raw else config.GOOGLE_SERVICE_ACCOUNT
-    except ValueError as e:
-        raise IntegrationError("The service account key is not JSON") from e
+    except ValueError as error:
+        raise IntegrationError("The service account key is not JSON") from error
     if not isinstance(info, dict) or not info.get("client_email"):
         raise IntegrationError("Set a Google service account key first")
     subject = secrets.get_secret(db, org_id, GOOGLE_SUBJECT) if raw else None
@@ -52,10 +52,10 @@ def _google_test(db, org_id: int) -> str:
         if subject:
             credentials = credentials.with_subject(subject)
         credentials.refresh(Request())
-    except (GoogleAuthError, ValueError) as e:
+    except (GoogleAuthError, ValueError) as error:
         if subject:
-            raise IntegrationError(f"Google refused to let the service account act as {subject}") from e
-        raise IntegrationError("Google refused the service account key") from e
+            raise IntegrationError(f"Google refused to let the service account act as {subject}") from error
+        raise IntegrationError("Google refused the service account key") from error
     if subject:
         return f"Connected as {info['client_email']}, acting as {subject}."
     return f"Connected as {info['client_email']}."

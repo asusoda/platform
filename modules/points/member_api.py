@@ -67,8 +67,8 @@ def member_login(org_prefix):
         session["member_user_id"] = body["user"]["id"]
         session["member_org_id"] = organization.id
         return jsonify(body), 200
-    except service.PointsError as e:
-        return jsonify({"error": e.message}), e.status
+    except service.PointsError as error:
+        return jsonify({"error": error.message}), error.status
     except Exception:
         db.rollback()
         logger.exception("member_login failed org=%s", org_prefix)
@@ -93,8 +93,8 @@ def get_member_profile(org_prefix):
         # As member_required: a Discord user must be in the org's server
         directory = discord_directory() if discord_id else None
         return jsonify(service.member_profile(db, organization, discord_id, member_user_id, directory)), 200
-    except service.PointsError as e:
-        return jsonify({"error": e.message}), e.status
+    except service.PointsError as error:
+        return jsonify({"error": error.message}), error.status
     except Exception:
         logger.exception("member_profile failed org=%s", org_prefix)
         return jsonify({"error": "An error occurred while retrieving user points across organizations"}), 500

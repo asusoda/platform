@@ -77,8 +77,8 @@ class DiscordDirectory:
                     raise DiscordUnavailable(f"rate limited for {retry_after}s")
                 time.sleep(retry_after)
                 response = self.http.get(f"{API}{path}", headers=headers, timeout=10)
-        except requests.RequestException as e:
-            raise DiscordUnavailable(str(e)) from e
+        except requests.RequestException as error:
+            raise DiscordUnavailable(str(error)) from error
         if response.status_code == 404:
             body = None
         elif response.status_code == 200:
@@ -102,29 +102,31 @@ class DiscordDirectory:
         guilds = self._get("/users/@me/guilds", ttl=300) or []
         return [
             {
-                "id": str(g["id"]),
-                "name": g["name"],
-                "icon_url": f"https://cdn.discordapp.com/icons/{g['id']}/{g['icon']}.png" if g.get("icon") else None,
+                "id": str(guild["id"]),
+                "name": guild["name"],
+                "icon_url": f"https://cdn.discordapp.com/icons/{guild['id']}/{guild['icon']}.png"
+                if guild.get("icon")
+                else None,
             }
-            for g in guilds
+            for guild in guilds
         ]
 
     def get_guild(self, guild_id) -> dict | None:
-        return next((g for g in self.list_guilds() if g["id"] == str(guild_id)), None)
+        return next((guild for guild in self.list_guilds() if guild["id"] == str(guild_id)), None)
 
     def get_guild_roles(self, guild_id) -> list[dict]:
         """Roles of a guild: [{id, name, color, position, permissions, managed}]."""
         roles = self._get(f"/guilds/{int(guild_id)}/roles", ttl=300) or []
         return [
             {
-                "id": str(r["id"]),
-                "name": r["name"],
-                "color": f"#{int(r.get('color', 0)):06x}",
-                "position": r.get("position", 0),
-                "permissions": int(r.get("permissions", 0)),
-                "managed": bool(r.get("managed")),
+                "id": str(role["id"]),
+                "name": role["name"],
+                "color": f"#{int(role.get('color', 0)):06x}",
+                "position": role.get("position", 0),
+                "permissions": int(role.get("permissions", 0)),
+                "managed": bool(role.get("managed")),
             }
-            for r in roles
+            for role in roles
         ]
 
     # Members
@@ -211,9 +213,9 @@ class DiscordDirectory:
                 continue
             try:
                 officer = self.check_user_officer_status(user_id, guild_id, role_id)
-            except DiscordUnavailable as e:
-                logger.warning("officer role check skipped guild=%s error=%s", guild_id, e)
-                failure = e
+            except DiscordUnavailable as error:
+                logger.warning("officer role check skipped guild=%s error=%s", guild_id, error)
+                failure = error
                 continue
             answered = True
             if officer:
@@ -230,8 +232,8 @@ def _call(method: str, path: str, token: str | None, payload: dict | None = None
         response = requests.request(
             method, f"{API}{path}", json=payload, headers={"Authorization": f"Bot {token}"}, timeout=10
         )
-    except requests.RequestException as e:
-        raise DiscordUnavailable(str(e)) from e
+    except requests.RequestException as error:
+        raise DiscordUnavailable(str(error)) from error
     if response.status_code >= 300:
         raise DiscordUnavailable(f"{method} {path} returned {response.status_code}")
     return response.json() if response.content else {}
@@ -257,8 +259,8 @@ def _test(db, org_id: int) -> str:
         bot = directory.identity().get("bot_name") or "The bot"
         guild_id = _guild_id(db, org_id)
         guild = directory.get_guild(guild_id) if guild_id else None
-    except DiscordUnavailable as e:
-        raise IntegrationError(f"Discord refused the bot token or could not be reached: {e}") from e
+    except DiscordUnavailable as error:
+        raise IntegrationError(f"Discord refused the bot token or could not be reached: {error}") from error
     if not guild:
         raise IntegrationError(
             f"{bot} is not in this org's Discord server. Invite it with the bot and applications.commands scopes"

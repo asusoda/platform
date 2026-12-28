@@ -58,7 +58,7 @@ def render(query: str, found: dict[str, Any], limit: int, snippet_chars: int) ->
     if not seen:
         # found nothing, or nobody answered? thats a big difference for whoever asked, so say which engines were
         # quiet.
-        down = ", ".join(e[0] for e in found.get("unresponsive_engines", []) if e)
+        down = ", ".join(engine[0] for engine in found.get("unresponsive_engines", []) if engine)
         reason = f" (engines not answering: {down})" if down else ""
         raise QueryError(f"the web search for {query!r} found nothing{reason}")
     return "\n".join(lines)

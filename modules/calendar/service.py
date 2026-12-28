@@ -55,7 +55,7 @@ def _finish(db, org: Organization, result: dict[str, Any], missing: list[Propert
     """Save the time, error and missing Notion properties of a sync, and send calendar.sync_failed on a failure."""
     failed = result.get("status") != "success"
     message = str(result.get("message") or "The sync failed")
-    labels = [p.label() for p in missing]
+    labels = [name.label() for name in missing]
     org.calendar_last_attempt_at = utcnow()
     org.calendar_last_error = message[:1000] if failed else None
     org.calendar_missing_properties = labels or None
@@ -175,7 +175,7 @@ class MultiOrgCalendarService:
             return {"status": "error", "message": "No Notion database is set"}
         notion = self.notion_for(db, org)
         missing.extend(notion.missing_properties(org.notion_database_id) or [])
-        required = [p.label() for p in missing if p.required]
+        required = [name.label() for name in missing if name.required]
         if required:
             return {"status": "error", "message": f"The Notion database is missing {', '.join(required)}"}
 
@@ -236,9 +236,9 @@ class MultiOrgCalendarService:
             return
         try:
             links = sync.event_links(self.gcal_for(db, org), cast(str, org.google_calendar_id), time_min)
-        except Exception as e:
+        except Exception as error:
             # The events are still useful without the links
-            self.logger.warning("calendar links not read org=%s %s: %s", org.id, type(e).__name__, e)
+            self.logger.warning("calendar links not read org=%s %s: %s", org.id, type(error).__name__, error)
             return
         for event in frontend_events:
             link = links.get(event["id"])

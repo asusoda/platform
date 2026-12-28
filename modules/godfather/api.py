@@ -96,7 +96,7 @@ def _with_owner(pod: dict) -> dict:
 
 @_officer_route("/pods", ["GET"])
 def list_pods(db, org):
-    return {"pods": [_with_owner(p) for p in service.list_pods(db, _org_id(org))]}
+    return {"pods": [_with_owner(pod) for pod in service.list_pods(db, _org_id(org))]}
 
 
 @_officer_route("/pods", ["POST"])
@@ -192,16 +192,16 @@ def find_members(db, org):
         return {"error": "Discord is not set up, so members cannot be looked up. Enter Discord ids."}, 503
     query = (request.args.get("q") or "").strip()[:100]
     role = (request.args.get("role") or "").strip()
-    ids = [i for i in (request.args.get("ids") or "").split(",") if i.isdigit()][:50]
+    ids = [part for part in (request.args.get("ids") or "").split(",") if part.isdigit()][:50]
     limit = max(1, min(request.args.get("limit", type=int) or 50, pod_spec.MAX_ALLOWED_USERS))
     try:
         if ids:
-            names = {i: directory.get_display_name(org.guild_id, i) for i in ids}
-            return {"members": [{"id": i, "name": name} for i, name in names.items() if name]}
+            names = {discord_id: directory.get_display_name(org.guild_id, discord_id) for discord_id in ids}
+            return {"members": [{"id": discord_id, "name": name} for discord_id, name in names.items() if name]}
         return members.member_page(directory, org.guild_id, query, role if role.isdigit() else "", limit)
-    except DiscordUnavailable as e:
-        logger.warning("member lookup failed for org %s: %s", org.id, e)
-        if "403" in str(e) and not query:
+    except DiscordUnavailable as error:
+        logger.warning("member lookup failed for org %s: %s", org.id, error)
+        if "403" in str(error) and not query:
             return {"error": _NO_MEMBERS_INTENT}, 503
         return {"error": "Discord did not answer the member search. Enter Discord ids."}, 503
 
@@ -406,8 +406,8 @@ def cli_sign_in(org_prefix):
             request.args.get("code_challenge"),
             request.args.get("code_challenge_method"),
         )
-    except ServiceError as e:
-        return _page(f"{e.message}. {_sign_in_again()}", status=400)
+    except ServiceError as error:
+        return _page(f"{error.message}. {_sign_in_again()}", status=400)
     state = secrets.token_urlsafe(24)
     session["godfather_cli_login"] = {"state": state, "org_prefix": org_prefix, "cli": cli}
     return redirect(sign_in.discord_consent_url(config.CLIENT_ID, state, _callback_url()))
@@ -471,9 +471,9 @@ def cli_token(org_prefix):
             return jsonify({"error": "Organization not found"}), 404, _NO_STORE
         try:
             token, discord_id = cli_login.redeem(db, _org_id(org), data.get("code"), data.get("code_verifier"))
-        except ServiceError as e:
+        except ServiceError as error:
             db.rollback()
-            return jsonify({"error": e.message}), e.status, _NO_STORE
+            return jsonify({"error": error.message}), error.status, _NO_STORE
     finally:
         db.close()
     audit.record("godfather cli token issued", source="http", org=org_prefix, actor_kind="member", actor_id=discord_id)

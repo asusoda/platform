@@ -96,12 +96,12 @@ def _check(name: str, data: Any) -> dict:
     """The template in a loaded file, checked. Raises ValueError when the file is not a valid template."""
     if not isinstance(data, dict) or not isinstance(data.get("template"), dict):
         raise ValueError(f"{name}: no template block")
-    manifest = {k: v for k, v in data.items() if k != "template"}
+    manifest = {key: value for key, value in data.items() if key != "template"}
     meta = data["template"]
     try:
         jsonschema.validate(meta, TEMPLATE_SCHEMA)
-    except jsonschema.ValidationError as e:
-        raise ValueError(f"{name}: template: {e.message}") from e
+    except jsonschema.ValidationError as error:
+        raise ValueError(f"{name}: template: {error.message}") from error
     inputs = meta["inputs"]
     for item in inputs:
         if item["kind"] in ("env", "secret") and "key" not in item:
@@ -113,11 +113,11 @@ def _check(name: str, data: Any) -> dict:
         raise ValueError(f"{name}: two inputs have the same key")
     # fill it with dummy values and check it when we load. so a broken template shows up right away, and not when an
     # officer clicks create.
-    sample = _fill(name, manifest, inputs, {_input_key(i): _SAMPLES.get(i["kind"], "x") for i in inputs})
+    sample = _fill(name, manifest, inputs, {_input_key(field): _SAMPLES.get(field["kind"], "x") for field in inputs})
     try:
         manifests.validated(sample)
-    except AppError as e:
-        raise ValueError(f"{name}: {e.message}") from e
+    except AppError as error:
+        raise ValueError(f"{name}: {error.message}") from error
     return {
         "name": name,
         "title": meta["title"],
@@ -125,8 +125,13 @@ def _check(name: str, data: Any) -> dict:
         "kind": manifest.get("kind", "service"),
         "tag": meta.get("tag"),
         "inputs": [
-            {"key": _input_key(i), "kind": i["kind"], "label": i["label"], "required": i.get("required", True)}
-            for i in inputs
+            {
+                "key": _input_key(input),
+                "kind": input["kind"],
+                "label": input["label"],
+                "required": input.get("required", True),
+            }
+            for input in inputs
         ],
         "manifest": manifest,
     }
@@ -145,7 +150,7 @@ def _load(root: Path = ROOT) -> dict[str, dict]:
 
 def list_templates() -> list[dict]:
     """Every template, by name."""
-    return [copy.deepcopy(t) for t in _load().values()]
+    return [copy.deepcopy(template) for template in _load().values()]
 
 
 def get_template(name: str) -> dict:
@@ -209,8 +214,8 @@ def create(
     for secret, value in saved.items():
         try:
             secrets.set_secret(db, org_id, secret, value, actor)
-        except secrets.SecretsError as e:
-            raise AppError(str(e), 503 if "SECRETS_KEY" in str(e) else 400) from e
+        except secrets.SecretsError as error:
+            raise AppError(str(error), 503 if "SECRETS_KEY" in str(error) else 400) from error
     app = service.put_app(db, org_id, name, manifest=manifest, provider=provider)
     logger.info("app created from template app=%s template=%s", name, template)
     return app | {"template": template, "suggested_tag": found["tag"]}

@@ -100,7 +100,10 @@ def officer_guilds(directory, discord_id) -> list:
 
     db = db_connect.SessionLocal()
     try:
-        org_roles = [(str(o.guild_id), o.officer_role_id) for o in db.query(Organization).filter_by(is_active=True)]
+        org_roles = [
+            (str(organization.guild_id), organization.officer_role_id)
+            for organization in db.query(Organization).filter_by(is_active=True)
+        ]
     finally:
         db.close()
     if is_superadmin(discord_id):
@@ -126,7 +129,7 @@ def officer_guild_ids(discord_id: str) -> frozenset[str] | None:
         return cache.get_or_compute(
             key,
             OFFICER_CACHE_SECONDS,
-            lambda: frozenset(str(g) for g in officer_guilds(directory, discord_id)),
+            lambda: frozenset(str(guild) for guild in officer_guilds(directory, discord_id)),
         )
     except DiscordUnavailable:
         logger.warning("Discord unavailable while checking officer guilds", exc_info=True)

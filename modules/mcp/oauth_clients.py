@@ -140,8 +140,8 @@ def client_from_document(url: str, fetched: Fetched) -> dict:
         raise OAuthError(f"The client metadata document is larger than {METADATA_MAX_BYTES} bytes")
     try:
         document = json.loads(fetched.body)
-    except ValueError as e:
-        raise OAuthError("The client metadata document is not JSON") from e
+    except ValueError as error:
+        raise OAuthError("The client metadata document is not JSON") from error
     if not isinstance(document, dict):
         raise OAuthError("The client metadata document must be a JSON object")
     # otherwise i could copy your document to my own site and say that im you.
@@ -160,7 +160,7 @@ def client_from_document(url: str, fetched: Fetched) -> dict:
     if method == KEY_CLIENT:
         check_client_keys(document)
     uris = document["redirect_uris"]
-    if not isinstance(uris, list) or not all(isinstance(u, str) for u in uris):
+    if not isinstance(uris, list) or not all(isinstance(item, str) for item in uris):
         raise OAuthError("redirect_uris must be a list of URLs")
     for uri in uris:
         check_redirect_uri(uri)
@@ -180,8 +180,8 @@ def client_from_document(url: str, fetched: Fetched) -> dict:
     }
     try:
         return OAuthClientInformationFull.model_validate(info).model_dump(mode="json", exclude_none=True)
-    except ValidationError as e:
-        raise OAuthError(f"The client metadata document is not valid: {e.errors()[0]['msg']}") from e
+    except ValidationError as error:
+        raise OAuthError(f"The client metadata document is not valid: {error.errors()[0]['msg']}") from error
 
 
 def check_client_keys(document: dict) -> None:
@@ -213,8 +213,8 @@ def resolve_client(db, client_id: str) -> dict | None:
         check_metadata_url(client_id)
         fetched = fetch_metadata_document(client_id)
         info = client_from_document(client_id, fetched)
-    except OAuthError as e:
-        logger.warning("client metadata document refused client_id=%s: %s", client_id, e)
+    except OAuthError as error:
+        logger.warning("client metadata document refused client_id=%s: %s", client_id, error)
         return None
     until = now + cache_time(fetched.headers)
     if row is None:

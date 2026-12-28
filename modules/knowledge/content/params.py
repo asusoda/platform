@@ -13,7 +13,7 @@ def text(params: dict[str, str], name: str) -> str:
 
 def codes(params: dict[str, str], name: str, mapping: dict[str, str]) -> list[str]:
     """The codes of a comma-separated list of choices."""
-    return [mapping[v.strip().lower()] for v in text(params, name).split(",") if v.strip()]
+    return [mapping[value.strip().lower()] for value in text(params, name).split(",") if value.strip()]
 
 
 def code(params: dict[str, str], name: str, mapping: dict[str, str]) -> str:
@@ -29,5 +29,5 @@ def choices(mapping: dict[str, str]) -> tuple[str, ...]:
 
 def url(base: str, pairs: Iterable[tuple[str, str]]) -> str:
     """base with every non-empty pair as a query parameter, in order, repeats kept."""
-    kept = [(k, v) for k, v in pairs if v]
+    kept = [(name, value) for name, value in pairs if value]
     return f"{base}?{urllib.parse.urlencode(kept)}" if kept else base

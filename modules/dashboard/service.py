@@ -58,8 +58,8 @@ def overview(db, org: Organization) -> dict:
         "modules": organizations.module_states(org),
         "sections": sections,
         "problems": notices.unresolved(org, _problems(sections)),
-        "activity": [e for e in entries if e.get("source") != "job"][:25],
-        "jobs": [e for e in entries if e.get("source") == "job"][:25],
+        "activity": [entry for entry in entries if entry.get("source") != "job"][:25],
+        "jobs": [entry for entry in entries if entry.get("source") == "job"][:25],
         "generated_at": now.isoformat(),
     }
 
@@ -71,7 +71,7 @@ def modules(db, org: Organization) -> dict:
         _card(db, org, name, category) for category, names in CATEGORIES.items() if category != CORE for name in names
     ]
     layers = [_card(db, org, name) for name in LAYERS]
-    return {"categories": [c for c in CATEGORIES if c != CORE], "modules": result, "layers": layers}
+    return {"categories": [name for name in CATEGORIES if name != CORE], "modules": result, "layers": layers}
 
 
 def _card(db, org: Organization, name: str, category: str | None = None) -> dict:
@@ -88,25 +88,30 @@ def _card(db, org: Organization, name: str, category: str | None = None) -> dict
         "parent": sub.module if sub else None,
         "switchable": name in organizations.OPTIONAL_MODULES or sub is not None,
         "enabled": organizations.module_enabled(org, name),
-        "ready": all(n["connected"] for n in needs if not n["optional"]),
+        "ready": all(item["connected"] for item in needs if not item["optional"]),
         "needs": needs,
         # The limits this module's use counts against, with who pays for each
         "limits": core_limits.for_module(name),
         "submodules": [
             {
-                "key": s.key,
-                "title": s.title,
-                "description": s.description,
-                "shared": s.shared,
-                "enabled": organizations.module_enabled(org, s.key),
+                "key": submodule.key,
+                "title": submodule.title,
+                "description": submodule.description,
+                "shared": submodule.shared,
+                "enabled": organizations.module_enabled(org, submodule.key),
             }
-            for s in submodules.of(name)
+            for submodule in submodules.of(name)
         ],
         # The shared sub-modules: content made once for every org, which the org subscribes to with the switch
         "shared_content": [
-            {"name": s.name, "key": s.key, "title": s.title, "description": s.description}
-            for s in submodules.of(name)
-            if s.shared
+            {
+                "name": submodule.name,
+                "key": submodule.key,
+                "title": submodule.title,
+                "description": submodule.description,
+            }
+            for submodule in submodules.of(name)
+            if submodule.shared
         ],
     }
 
@@ -172,37 +177,44 @@ def _godfather(db, org_id: int, now: datetime.datetime) -> dict:
         .all()
     )
     return {
-        "pods": [{"pod_id": p.pod_id, "name": p.name, "public": p.is_public} for p in pods],
+        "pods": [{"pod_id": pod.pod_id, "name": pod.name, "public": pod.is_public} for pod in pods],
         "sessions": [
-            {"pod_id": s.pod_id, "title": s.title, "start_at": iso(s.start_at), "stop_at": iso(s.stop_at)}
-            for s in upcoming
+            {
+                "pod_id": session.pod_id,
+                "title": session.title,
+                "start_at": iso(session.start_at),
+                "stop_at": iso(session.stop_at),
+            }
+            for session in upcoming
         ],
     }
 
 
 def _feeds(db, org_id: int, now: datetime.datetime) -> dict:
     on = feed_service.kinds_on(db, org_id)
-    feeds = [f for f in db.query(Feed).filter_by(organization_id=org_id).order_by(Feed.key) if f.kind in on]
+    feeds = [feed for feed in db.query(Feed).filter_by(organization_id=org_id).order_by(Feed.key) if feed.kind in on]
     since = now - datetime.timedelta(days=7)
     counts = dict(
         db.query(FeedPost.feed_id, func.count(FeedPost.id))
-        .filter(FeedPost.feed_id.in_([f.id for f in feeds]), FeedPost.posted.is_(True), FeedPost.created_at >= since)
+        .filter(
+            FeedPost.feed_id.in_([feed.id for feed in feeds]), FeedPost.posted.is_(True), FeedPost.created_at >= since
+        )
         .group_by(FeedPost.feed_id)
         .all()
     )
     return {
         "feeds": [
             {
-                "key": f.key,
-                "kind": f.kind,
+                "key": feed.key,
+                "kind": feed.kind,
                 "module": "feeds",
-                "enabled": f.enabled,
-                "every_hours": f.every_hours,
-                "last_run_at": iso(f.last_run_at),
-                "last_error": f.last_error,
-                "posted_7_days": counts.get(f.id, 0),
+                "enabled": feed.enabled,
+                "every_hours": feed.every_hours,
+                "last_run_at": iso(feed.last_run_at),
+                "last_error": feed.last_error,
+                "posted_7_days": counts.get(feed.id, 0),
             }
-            for f in feeds
+            for feed in feeds
         ]
     }
 
@@ -233,7 +245,9 @@ def _knowledge(db, org_id: int) -> dict:
     return {
         "sources": sources.count(),
         "crawled": crawled.count(),
-        "failing": [{"key": s.key, "url": s.url, "error": (s.last_error or "")[:300]} for s in failing],
+        "failing": [
+            {"key": source.key, "url": source.url, "error": (source.last_error or "")[:300]} for source in failing
+        ],
     }
 
 
@@ -247,11 +261,11 @@ def _tokens(db, org_id: int, now: datetime.datetime) -> dict:
     )
     return {
         "tokens": [
-            {"name": t.name, "kind": t.kind, "scopes": t.scopes, "last_used_at": iso(t.last_used_at)}
-            for t in rows
-            if t.kind != "cli"
+            {"name": token.name, "kind": token.kind, "scopes": token.scopes, "last_used_at": iso(token.last_used_at)}
+            for token in rows
+            if token.kind != "cli"
         ],
-        "cli_tokens": sum(1 for t in rows if t.kind == "cli"),
+        "cli_tokens": sum(1 for token in rows if token.kind == "cli"),
     }
 
 

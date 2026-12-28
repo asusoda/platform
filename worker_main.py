@@ -50,8 +50,8 @@ def main() -> int:
     error_alerts.setup("worker")
     try:
         concurrency = jobs.worker_concurrency()
-    except ValueError as e:
-        logger.error("job worker not started: %s", e)
+    except ValueError as error:
+        logger.error("job worker not started: %s", error)
         return 1
     load_jobs()
     logger.info(

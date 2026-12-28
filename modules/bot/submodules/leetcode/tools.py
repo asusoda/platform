@@ -35,5 +35,5 @@ def leetcode_settings(db, org, caller):
 def leetcode_update_settings(db, org, caller, **changes):
     try:
         return {"settings": service.save_settings(db, org, changes)}
-    except service.SettingsError as e:
-        raise ToolError(str(e), 400) from e
+    except service.SettingsError as error:
+        raise ToolError(str(error), 400) from error

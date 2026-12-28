@@ -60,24 +60,24 @@ def _dict(row: Destination) -> dict:
 def event_choices(org: Organization) -> list[dict]:
     """The events an officer can pick: each event whose module is on for the org."""
     return [
-        {"key": e.key, "label": e.label, "description": e.description, "module": e.module}
-        for e in events.EVENTS.values()
-        if e.module is None or organizations.module_enabled(org, e.module)
+        {"key": choice.key, "label": choice.label, "description": choice.description, "module": choice.module}
+        for choice in events.EVENTS.values()
+        if choice.module is None or organizations.module_enabled(org, choice.module)
     ]
 
 
 def _feeds(db, org: Organization) -> list[dict]:
     return [
         {
-            "key": f["key"],
-            "kind": f["kind"],
-            "enabled": f["enabled"],
-            "destination_id": f["destination_id"],
-            "webhook_set": f["webhook_set"],
-            "last_run_at": f["last_run_at"],
-            "last_error": f["last_error"],
+            "key": feed["key"],
+            "kind": feed["kind"],
+            "enabled": feed["enabled"],
+            "destination_id": feed["destination_id"],
+            "webhook_set": feed["webhook_set"],
+            "last_run_at": feed["last_run_at"],
+            "last_error": feed["last_error"],
         }
-        for f in feeds.list_feeds(db, org.id)
+        for feed in feeds.list_feeds(db, org.id)
     ]
 
 
@@ -87,7 +87,7 @@ def listing(db, org: Organization) -> dict:
     return {
         "webhooks": [_dict(row) for row in rows],
         "events": event_choices(org),
-        "kinds": [{"key": k.key, "label": k.label, "example": k.example} for k in delivery.KINDS.values()],
+        "kinds": [{"key": kind.key, "label": kind.label, "example": kind.example} for kind in delivery.KINDS.values()],
         "feeds": _feeds(db, org),
         "secrets_key": secrets.configured(),
     }
@@ -111,9 +111,9 @@ def _name(value: object) -> str:
 def _events(org: Organization, value: object, saved: object = ()) -> list[str]:
     """The chosen event keys, which may be none. Saved keys of a module that is off stay, as the officer cannot see
     them."""
-    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise WebhookError("events must be a list of event keys")
-    known = [e["key"] for e in event_choices(org)]
+    known = [choice["key"] for choice in event_choices(org)]
     hidden = [key for key in cast(list[str], saved or []) if key not in known]
     unknown = sorted(set(cast(list[str], value)) - set(known) - set(hidden))
     if unknown:
@@ -129,8 +129,8 @@ def _url(kind: str, value: object) -> tuple[str, str]:
     url = value.strip()
     try:
         net.check_public(url)
-    except ValueError as e:
-        raise WebhookError(str(e)) from e
+    except ValueError as choice:
+        raise WebhookError(str(choice)) from choice
     ciphertext = secrets.encrypt(url)
     if ciphertext is None:
         raise WebhookError("SECRETS_KEY is not configured on this server")
@@ -204,8 +204,8 @@ def send_test(db, org: Organization, webhook_id: int) -> dict:
     target = delivery.target_of(row)
     if target is None:
         return {"ok": False, "message": "The URL cannot be read with SECRETS_KEY. Save the URL again."}
-    labels = {e.key: e.label for e in events.EVENTS.values()}
-    chosen = ", ".join(labels.get(k, k) for k in row.events or [])
+    labels = {event.key: event.label for event in events.EVENTS.values()}
+    chosen = ", ".join(labels.get(event, event) for event in row.events or [])
     message = events.Message(
         title=f"Test from {org.name}",
         text=f"This webhook works. It sends: {chosen}." if chosen else "This webhook works. It gets no events.",
@@ -245,8 +245,8 @@ def _number(name: str, value: object, default: int | None = None) -> int | None:
         return default
     try:
         number = int(cast(str, value))
-    except (TypeError, ValueError) as e:
-        raise WebhookError(f"{name} must be a whole number") from e
+    except (TypeError, ValueError) as choice:
+        raise WebhookError(f"{name} must be a whole number") from choice
     if number < 1:
         raise WebhookError(f"{name} must be 1 or more")
     return number

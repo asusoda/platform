@@ -32,8 +32,8 @@ def allowed_users(value: object) -> list[str]:
     """The sorted, unique Discord ids of a request's allowed_users. Raises GodfatherError."""
     if not isinstance(value, list) or len(value) > MAX_ALLOWED_USERS:
         raise GodfatherError(f"allowed_users must be a list of at most {MAX_ALLOWED_USERS} Discord ids")
-    users = [str(v) for v in value]
-    if not all(u.isdigit() and 5 <= len(u) <= 25 for u in users):
+    users = [str(item) for item in value]
+    if not all(user.isdigit() and 5 <= len(user) <= 25 for user in users):
         raise GodfatherError("allowed_users must hold Discord ids")
     return sorted(set(users))
 
@@ -89,9 +89,11 @@ def pod_request(data: dict, backend_public: str, ca_public: str, image: str) -> 
     if cloud not in CLOUD_TYPES:
         raise GodfatherError("cloud_type must be COMMUNITY or SECURE")
     env = data.get("env", {})
-    if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+    if not isinstance(env, dict) or not all(
+        isinstance(name, str) and isinstance(value, str) for name, value in env.items()
+    ):
         raise GodfatherError("env must map names to text")
-    if any(k.startswith(POD_ENV_PREFIX) for k in env):
+    if any(name.startswith(POD_ENV_PREFIX) for name in env):
         raise GodfatherError(f"env names starting with {POD_ENV_PREFIX} are reserved")
     volume = 0 if cpu else _int(data, "volume_in_gb", 0, 0, 2000)
     if 0 < volume < MIN_VOLUME_GB:

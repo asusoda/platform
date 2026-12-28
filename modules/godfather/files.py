@@ -67,10 +67,10 @@ def open_ssh(host: str, port: int, private_key: str, timeout: float = CONNECT_TI
             look_for_keys=False,
             allow_agent=False,
         )
-    except (paramiko.SSHException, OSError) as e:
+    except (paramiko.SSHException, OSError) as error:
         client.close()
-        logger.warning("SSH to %s:%s failed: %s", host, port, e)
-        raise FilesError("Could not connect to the pod", 502) from e
+        logger.warning("SSH to %s:%s failed: %s", host, port, error)
+        raise FilesError("Could not connect to the pod", 502) from error
     return client
 
 
@@ -86,10 +86,10 @@ class PodFiles:
         client = open_ssh(host, port, private_key)
         try:
             return cls(client, client.open_sftp())
-        except (paramiko.SSHException, OSError) as e:
+        except (paramiko.SSHException, OSError) as error:
             client.close()
-            logger.warning("SFTP to %s:%s failed: %s", host, port, e)
-            raise FilesError("Could not connect to the pod", 502) from e
+            logger.warning("SFTP to %s:%s failed: %s", host, port, error)
+            raise FilesError("Could not connect to the pod", 502) from error
 
     def __enter__(self) -> "PodFiles":
         return self
@@ -107,20 +107,20 @@ class PodFiles:
     def _sftp_call(self, fn: Callable, *args) -> Any:
         try:
             return fn(*args)
-        except FileNotFoundError as e:
-            raise FilesError("No such file or directory", 404) from e
-        except PermissionError as e:
-            raise FilesError("Permission denied", 403) from e
-        except (OSError, paramiko.SSHException) as e:
-            raise FilesError(f"The pod refused: {e}", 409) from e
+        except FileNotFoundError as error:
+            raise FilesError("No such file or directory", 404) from error
+        except PermissionError as error:
+            raise FilesError("Permission denied", 403) from error
+        except (OSError, paramiko.SSHException) as error:
+            raise FilesError(f"The pod refused: {error}", 409) from error
 
     def _run(self, command: str) -> None:
         """Run a command on the pod as root. Every argument in command is quoted with shlex."""
         try:
             _, stdout, stderr = self._client.exec_command(command, timeout=COMMAND_TIMEOUT_SECONDS)  # nosec B601
             status = stdout.channel.recv_exit_status()
-        except (paramiko.SSHException, OSError) as e:
-            raise FilesError("The command on the pod failed", 502) from e
+        except (paramiko.SSHException, OSError) as error:
+            raise FilesError("The command on the pod failed", 502) from error
         if status != 0:
             raise FilesError(stderr.read().decode("utf-8", "replace").strip()[:300] or "The command failed", 409)
 
@@ -144,13 +144,13 @@ class PodFiles:
         entries = self._sftp_call(self._sftp.listdir_attr, clean_path(path))
         items = [
             {
-                "name": e.filename,
-                "type": "directory" if stat.S_ISDIR(e.st_mode or 0) else "file",
-                "size": e.st_size or 0,
-                "modified": e.st_mtime or 0,
-                "permissions": oct(e.st_mode or 0)[-3:],
+                "name": entry.filename,
+                "type": "directory" if stat.S_ISDIR(entry.st_mode or 0) else "file",
+                "size": entry.st_size or 0,
+                "modified": entry.st_mtime or 0,
+                "permissions": oct(entry.st_mode or 0)[-3:],
             }
-            for e in entries
+            for entry in entries
         ]
         return sorted(items, key=lambda item: (item["type"] == "file", item["name"]))
 

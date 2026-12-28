@@ -83,8 +83,8 @@ class Embedder:
         if self.public_only:
             try:
                 net.check_public(self.url)
-            except ValueError as e:
-                raise EmbeddingError(str(e)) from e
+            except ValueError as error:
+                raise EmbeddingError(str(error)) from error
             if self.api_key and not self.url.startswith("https://"):
                 raise EmbeddingError("The embeddings URL must be https: the key would be sent in clear text")
         post = net.post if self.public_only else requests.post
@@ -101,12 +101,12 @@ class Embedder:
             # the api gives every vector an index and we sort by it. if we just trust the order and its wrong once,
             # every text has somebody elses vector, and nothing crashes. search just gets weird.
             data = [row for _, row in sorted(rows, key=lambda pair: pair[1].get("index", pair[0]))]
-            vectors = [[float(x) for x in row["embedding"]] for row in data]
-        except net.NotPublic as e:
-            raise EmbeddingError(str(e)) from e
-        except (requests.RequestException, ValueError, KeyError, TypeError) as e:
-            logger.warning("embedding request failed: %s", e)
-            raise EmbeddingError("The embedding service failed") from e
+            vectors = [[float(number) for number in row["embedding"]] for row in data]
+        except net.NotPublic as error:
+            raise EmbeddingError(str(error)) from error
+        except (requests.RequestException, ValueError, KeyError, TypeError) as error:
+            logger.warning("embedding request failed: %s", error)
+            raise EmbeddingError("The embedding service failed") from error
         if len(vectors) != len(batch):
             raise EmbeddingError("The embedding service returned the wrong number of vectors")
         return vectors
@@ -158,8 +158,8 @@ def _test(db, org_id: int) -> str:
         raise IntegrationError("Set an embeddings service first")
     try:
         vector = embedder.embed(["test"])[0]
-    except EmbeddingError as e:
-        raise IntegrationError(str(e)) from e
+    except EmbeddingError as error:
+        raise IntegrationError(str(error)) from error
     if len(vector) != DIMENSIONS:
         raise IntegrationError(f"{embedder.model} returns {len(vector)} dimensions. Platform stores {DIMENSIONS}.")
     return f"Connected. {embedder.model} returns {len(vector)} dimensions."

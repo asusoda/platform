@@ -49,9 +49,9 @@ class GoogleCalendarClient:
         try:
             credentials = service_account.Credentials.from_service_account_info(info, scopes=self.SCOPES)
             self._service = build("calendar", "v3", credentials=credentials, cache_discovery=False)
-        except Exception as e:
+        except Exception as error:
             self.logger.error(
-                "google calendar: service account refused org_key=%s %s", bool(self.service_account_info), _why(e)
+                "google calendar: service account refused org_key=%s %s", bool(self.service_account_info), _why(error)
             )
             return None
         return self._service
@@ -66,8 +66,10 @@ class GoogleCalendarClient:
             created = (
                 service.events().insert(calendarId=calendar_id, body=event_data).execute(num_retries=EXECUTE_RETRIES)
             )
-        except Exception as e:
-            self.logger.error("google event not created calendar=%s page=%s %s", calendar_id, notion_page_id, _why(e))
+        except Exception as error:
+            self.logger.error(
+                "google event not created calendar=%s page=%s %s", calendar_id, notion_page_id, _why(error)
+            )
             return None
         self.logger.info(
             "google event created calendar=%s page=%s event=%s", calendar_id, notion_page_id, created["id"]
@@ -86,8 +88,8 @@ class GoogleCalendarClient:
                 .update(calendarId=calendar_id, eventId=event_id, body=event_data)
                 .execute(num_retries=EXECUTE_RETRIES)
             )
-        except Exception as e:
-            self.logger.error("google event not updated calendar=%s event=%s %s", calendar_id, event_id, _why(e))
+        except Exception as error:
+            self.logger.error("google event not updated calendar=%s event=%s %s", calendar_id, event_id, _why(error))
             return None
         self.logger.info("google event updated calendar=%s page=%s event=%s", calendar_id, notion_page_id, event_id)
         return updated.get("htmlLink")
@@ -117,8 +119,8 @@ class GoogleCalendarClient:
                 page_token = page.get("nextPageToken")
                 if not page_token:
                     break
-        except Exception as e:
-            self.logger.error("google events not read calendar=%s %s", calendar_id, _why(e))
+        except Exception as error:
+            self.logger.error("google events not read calendar=%s %s", calendar_id, _why(error))
             return None
         self.logger.info("google events read calendar=%s count=%s", calendar_id, len(events))
         return events
@@ -150,9 +152,9 @@ class GoogleCalendarClient:
                 batch.add(service.events().delete(calendarId=calendar_id, eventId=event_id))
             try:
                 batch.execute(num_retries=EXECUTE_RETRIES)
-            except Exception as e:
+            except Exception as error:
                 failed += len(chunk)
-                self.logger.error("google batch failed calendar=%s size=%s %s", calendar_id, len(chunk), _why(e))
+                self.logger.error("google batch failed calendar=%s size=%s %s", calendar_id, len(chunk), _why(error))
         self.logger.info("google %s calendar=%s deleted=%s failed=%s", description, calendar_id, deleted, failed)
         return deleted, failed
 
@@ -166,8 +168,8 @@ class GoogleCalendarClient:
         body = {"summary": calendar_name, "timeZone": timezone, **({"description": description} if description else {})}
         try:
             created = service.calendars().insert(body=body).execute(num_retries=EXECUTE_RETRIES)
-        except Exception as e:
-            self.logger.error("google calendar not created name=%s %s", calendar_name, _why(e))
+        except Exception as error:
+            self.logger.error("google calendar not created name=%s %s", calendar_name, _why(error))
             return None
         self.logger.info("google calendar created name=%s id=%s", calendar_name, created["id"])
         return created

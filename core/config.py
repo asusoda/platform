@@ -57,8 +57,10 @@ class Config:
             except FileNotFoundError:
                 logger.warning("google-secret.json not found. Google Calendar features will be disabled.")
                 self.GOOGLE_SERVICE_ACCOUNT = None
-            except Exception as e:
-                logger.warning("Error loading Google credentials: %s. Google Calendar features will be disabled.", e)
+            except Exception as error:
+                logger.warning(
+                    "Error loading Google credentials: %s. Google Calendar features will be disabled.", error
+                )
                 self.GOOGLE_SERVICE_ACCOUNT = None
 
             self.NOTION_API_KEY = os.environ.get("NOTION_API_KEY", "")
@@ -79,7 +81,7 @@ class Config:
 
             # Path prefixes that answer 404 like an unknown route, comma-separated. Empty turns none off
             self.DISABLED_ROUTES = tuple(
-                p.strip() for p in os.environ.get("DISABLED_ROUTES", "").split(",") if p.strip()
+                path.strip() for path in os.environ.get("DISABLED_ROUTES", "").split(",") if path.strip()
             )
 
             # Access checks (modules/auth/access.py): false logs refusals, true enforces them
@@ -108,8 +110,8 @@ class Config:
             self.LEETCODE_ROLE_PING = os.environ.get("LEETCODE_ROLE_PING")
             self.LEETCODE_DAILY_TIME = os.environ.get("LEETCODE_DAILY_TIME", "09:00")
 
-        except json.JSONDecodeError as e:
-            raise RuntimeError(f"Configuration error: {str(e)}") from e
+        except json.JSONDecodeError as error:
+            raise RuntimeError(f"Configuration error: {str(error)}") from error
 
 
 config = Config()
@@ -117,4 +119,4 @@ config = Config()
 
 def superadmin_ids() -> frozenset[str]:
     """The Discord user ids in SYS_ADMIN. It takes one id or a comma-separated list."""
-    return frozenset(i.strip() for i in str(config.SUPERADMIN_USER_ID or "").split(",") if i.strip())
+    return frozenset(user_id.strip() for user_id in str(config.SUPERADMIN_USER_ID or "").split(",") if user_id.strip())

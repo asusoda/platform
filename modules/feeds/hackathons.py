@@ -18,10 +18,10 @@ SOURCE_NAMES = {"hackclub": "Hack Club", "euro_hackathons": "Euro-Hackathons", "
 def validate(config: dict) -> dict:
     """The feed config with defaults filled in. Raises ValueError on a bad value."""
     sources = config.get("sources", list(SOURCES))
-    if not isinstance(sources, list) or not sources or any(s not in SOURCES for s in sources):
+    if not isinstance(sources, list) or not sources or any(source not in SOURCES for source in sources):
         raise ValueError(f"sources must be a list drawn from {', '.join(SOURCES)}")
     min_days, max_days = config.get("min_days_ahead", 0), config.get("max_days_ahead", 90)
-    if not all(isinstance(d, int) for d in (min_days, max_days)) or not 0 <= min_days <= max_days <= 365:
+    if not all(isinstance(days, int) for days in (min_days, max_days)) or not 0 <= min_days <= max_days <= 365:
         raise ValueError("min_days_ahead and max_days_ahead must be integers with 0 <= min <= max <= 365")
     return {"sources": sources, "min_days_ahead": min_days, "max_days_ahead": max_days}
 
@@ -36,8 +36,8 @@ def fetch(config: dict, get: Fetch, now: datetime.datetime) -> list[Item]:
     for source in config["sources"]:
         try:
             found.extend(READERS[source](get, now))
-        except (SourceError, ValueError, TypeError, KeyError) as e:
-            failures.append(f"{source}: {e}")
+        except (SourceError, ValueError, TypeError, KeyError) as listing:
+            failures.append(f"{source}: {listing}")
     # one site down is normal, use the other two. only when all of them are down its really an error.
     if failures and len(failures) == len(config["sources"]):
         raise SourceError("; ".join(failures))
@@ -45,7 +45,7 @@ def fetch(config: dict, get: Fetch, now: datetime.datetime) -> list[Item]:
     end = now + datetime.timedelta(days=config["max_days_ahead"])
     unique: dict[str, dict] = {}
     # the same hackathon can be on two sites. so the name is the key and the first one wins.
-    for event in sorted(found, key=lambda e: e["start"]):
+    for event in sorted(found, key=lambda listing: listing["start"]):
         key = name_key(event["name"])
         if key and key not in unique and start <= event["start"] <= end:
             unique[key] = event
@@ -67,8 +67,8 @@ def _naive(value: str) -> datetime.datetime:
 def _json(get: Fetch, url: str):
     try:
         return json.loads(get(url))
-    except json.JSONDecodeError as e:
-        raise SourceError(f"{url} did not return JSON") from e
+    except json.JSONDecodeError as listing:
+        raise SourceError(f"{url} did not return JSON") from listing
 
 
 def read_hackclub(get: Fetch, now: datetime.datetime) -> list[dict]:
@@ -84,7 +84,7 @@ def read_hackclub(get: Fetch, now: datetime.datetime) -> list[dict]:
             kind = "Hybrid"
         else:
             kind = "In person" if event.get("city") else "Online"
-        place = ", ".join(str(event[k]) for k in ("city", "state", "country") if event.get(k)) or "Online"
+        place = ", ".join(str(event[name]) for name in ("city", "state", "country") if event.get(name)) or "Online"
         events.append(_event(event.get("name"), start, end, place, kind, event.get("website"), "hackclub"))
     return events
 

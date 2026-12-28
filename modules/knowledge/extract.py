@@ -44,7 +44,7 @@ def extract_text(html: bytes | str, *, main_only: bool = True, keep_forms: bool 
     keep_forms keeps form elements, for pages that render their results inside a form.
     """
     soup = BeautifulSoup(html, "lxml")
-    dropped = tuple(t for t in _DROP_TAGS if not (keep_forms and t == "form"))
+    dropped = tuple(name for name in _DROP_TAGS if not (keep_forms and name == "form"))
     for tag in soup(dropped):
         tag.decompose()
     root = soup
@@ -78,7 +78,7 @@ def chunk_text(text: str, *, max_chars: int = 1200, overlap_chars: int = 200) ->
         raise ValueError("max_chars must be positive")
     overlap_chars = max(0, min(overlap_chars, max_chars // 2))
     pieces: list[str] = []
-    for paragraph in (p.strip() for p in text.split("\n")):
+    for paragraph in (line.strip() for line in text.split("\n")):
         if paragraph:
             pieces.extend(_split_long(paragraph, max_chars))
 
@@ -121,7 +121,7 @@ def _split_long(paragraph: str, max_chars: int) -> list[str]:
                 end = cut + 1
         out.append(paragraph[start:end].strip())
         start = end
-    return [o for o in out if o]
+    return [other for other in out if other]
 
 
 # whole lines only, starting from the bottom.

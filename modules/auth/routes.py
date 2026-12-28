@@ -9,7 +9,7 @@ from flask import Blueprint, Response, g, jsonify
 
 from core.db import db_connect
 from core.errors import ServiceError
-from core.http.responses import error
+from core.http.responses import error_response
 from modules.auth.decorators import auth_required, machine_scope_required, member_required
 from modules.organizations import service as organizations
 from modules.organizations.models import Organization
@@ -20,7 +20,7 @@ INACTIVE_ORG = "The token's organization is inactive or gone"
 def module_off(org: Organization, module: str | None):
     """A 404 response when the optional module is off for the org, else None."""
     if module and not organizations.module_enabled(org, module):
-        return error(f"The {module} feature is turned off for this organization", 404)
+        return error_response(f"The {module} feature is turned off for this organization", 404)
     return None
 
 
@@ -39,9 +39,9 @@ def respond(db, view, *args, **kwargs):
             body, *rest = result
             return (body if isinstance(body, Response) else jsonify(body), *rest)
         return jsonify(result)
-    except ServiceError as e:
+    except ServiceError as error:
         db.rollback()
-        return error(e.message, e.status)
+        return error_response(error.message, error.status)
 
 
 # all the *_route helpers below do the same dance: open a session -> find the org -> check the module is on -> run
@@ -58,7 +58,7 @@ def machine_route(blueprint: Blueprint, rule: str, scope: str, methods: list[str
             try:
                 org = token_org(db)
                 if org is None:
-                    return error(INACTIVE_ORG, 403)
+                    return error_response(INACTIVE_ORG, 403)
                 return module_off(org, module) or respond(db, view, org, **kwargs)
             finally:
                 db.close()
@@ -82,7 +82,7 @@ def officer_route(blueprint: Blueprint, rule: str, methods: list[str], *, module
             try:
                 org = organizations.find_by_prefix(db, org_prefix, active_only=True)
                 if org is None:
-                    return error("Organization not found", 404)
+                    return error_response("Organization not found", 404)
                 return module_off(org, module) or respond(db, view, org, **kwargs)
             finally:
                 db.close()
@@ -103,7 +103,7 @@ def public_route(blueprint: Blueprint, rule: str, methods: list[str]):
             try:
                 org = organizations.find_by_prefix(db, org_prefix)
                 if org is None:
-                    return error("Organization not found", 404)
+                    return error_response("Organization not found", 404)
                 return respond(db, view, org, **kwargs)
             finally:
                 db.close()
@@ -127,7 +127,7 @@ def org_id_route(blueprint: Blueprint, rule: str, methods: list[str]):
             try:
                 org = organizations.active_org(db, org_id)
                 if org is None:
-                    return error("Organization not found", 404)
+                    return error_response("Organization not found", 404)
                 return respond(db, view, org, **kwargs)
             finally:
                 db.close()

@@ -187,8 +187,8 @@ def resolve(reference: str) -> ImageInfo:
             return _fetch(ref)
         except ImageError:
             raise
-        except (requests.RequestException, ValueError) as e:
-            raise ImageError(f"Could not read {ref.repository} from {ref.registry}") from e
+        except (requests.RequestException, ValueError) as error:
+            raise ImageError(f"Could not read {ref.repository} from {ref.registry}") from error
 
     return cache.get_or_compute(("godfather.image", reference.strip()), CACHE_SECONDS, fetch)
 

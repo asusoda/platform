@@ -36,8 +36,8 @@ def check(org, headers: dict[str, str], tool_name: str, target: str | None, argu
             _check_branch(token, target, arguments.get("branch"))
         else:
             _check_merge(token, target, arguments.get("pullNumber"))
-    except IntegrationError as e:
-        raise ToolError(f"github: {e}", 502) from e
+    except IntegrationError as error:
+        raise ToolError(f"github: {error}", 502) from error
 
 
 def _check_branch(token: str, repo: str, branch: object) -> None:

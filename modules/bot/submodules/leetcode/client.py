@@ -46,8 +46,8 @@ async def fetch_daily_question() -> dict:
         raise RuntimeError(f"LeetCode GraphQL errors: {data['errors']}")
     try:
         return data["data"]["activeDailyCodingChallengeQuestion"]["question"]
-    except (KeyError, TypeError) as exc:
-        raise RuntimeError(f"Unexpected LeetCode API response: {data}") from exc
+    except (KeyError, TypeError) as error:
+        raise RuntimeError(f"Unexpected LeetCode API response: {data}") from error
 
 
 # theres no "give me a random one". so ask how many there are, roll a number, and ask for the one at that place.
@@ -103,8 +103,8 @@ async def fetch_random_question(difficulty: str | None = None) -> dict:
             raise RuntimeError(f"LeetCode GraphQL errors: {count_data['errors']}")
         try:
             total = count_data["data"]["problemsetQuestionList"]["total"]
-        except (KeyError, TypeError) as exc:
-            raise RuntimeError(f"Unexpected LeetCode API response: {count_data}") from exc
+        except (KeyError, TypeError) as error:
+            raise RuntimeError(f"Unexpected LeetCode API response: {count_data}") from error
         if total <= 0:
             raise RuntimeError("No LeetCode questions found for the selected filters.")
         random_skip = secrets.randbelow(total)
@@ -131,8 +131,8 @@ async def fetch_random_question(difficulty: str | None = None) -> dict:
         raise RuntimeError(f"LeetCode GraphQL errors: {data['errors']}")
     try:
         return data["data"]["problemsetQuestionList"]["questions"][0]
-    except (KeyError, TypeError, IndexError) as exc:
-        raise RuntimeError(f"Unexpected LeetCode API response: {data}") from exc
+    except (KeyError, TypeError, IndexError) as error:
+        raise RuntimeError(f"Unexpected LeetCode API response: {data}") from error
 
 
 async def fetch_recent_ac_submissions(username: str, limit: int = 20) -> list[dict]:

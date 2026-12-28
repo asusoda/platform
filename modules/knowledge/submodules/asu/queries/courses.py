@@ -70,9 +70,9 @@ def section_line(row: dict[str, Any]) -> str:
     clas = row.get("CLAS") or {}
     seats = row.get("seatInfo") or {}
     cap, taken = seats.get("ENRL_CAP", clas.get("ENRLCAP")), seats.get("ENRL_TOT", clas.get("ENRLTOT"))
-    days = " ".join(d for d in row.get("DAYLIST") or [] if d)
+    days = " ".join(day for day in row.get("DAYLIST") or [] if day)
     when = f"{days} {clas.get('STARTTIME') or ''}-{clas.get('ENDTIME') or ''}".strip(" -") if days else "no set times"
-    places = ", ".join(p.get("ADDRESS") or p.get("NAME") or "" for p in row.get("LOCATIONBUILDING") or [])
+    places = ", ".join(place.get("ADDRESS") or place.get("NAME") or "" for place in row.get("LOCATIONBUILDING") or [])
     people = ", ".join(clas.get("INSTRUCTORSLIST") or []) or "staff"
     try:
         left = f"{int(cap) - int(taken)} of {int(cap)} seats open"
@@ -86,7 +86,7 @@ def section_line(row: dict[str, Any]) -> str:
         people,
         left,
     ]
-    return " | ".join(p for p in parts if p)
+    return " | ".join(part for part in parts if part)
 
 
 def _open(row: dict[str, Any]) -> bool:
@@ -105,13 +105,13 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
     if not isinstance(rows, list):
         raise QueryError("the ASU class search sent no class list")
     if text(params, "open_only").lower() == "true":
-        rows = [r for r in rows if isinstance(r, dict) and _open(r)]
+        rows = [row for row in rows if isinstance(row, dict) and _open(row)]
     if not rows:
         # an agent reads this, so tell it what to try next.
         raise QueryError(
             "no section matches in that term; try the course code like CSE 310, another term, or fewer words"
         )
-    lines = [section_line(r) for r in rows[:MAX_SECTIONS] if isinstance(r, dict)]
+    lines = [section_line(row) for row in rows[:MAX_SECTIONS] if isinstance(row, dict)]
     if len(rows) > MAX_SECTIONS:
         lines.append(f"[{len(rows) - MAX_SECTIONS} more sections not shown]")
     return url(_PAGE, [("advanced", "true"), *query]), "\n".join(lines)

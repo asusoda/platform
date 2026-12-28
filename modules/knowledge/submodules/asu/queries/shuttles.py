@@ -51,20 +51,20 @@ def render(
 ) -> str:
     """One block per route in service: every stop with its next two buses, soonest first."""
     # the arrival times only have stop ids, the names are in another list. so make a small lookup first.
-    names = {s["stopID"]: s.get("longName", "") for s in stops}
+    names = {stop["stopID"]: stop.get("longName", "") for stop in stops}
     lines = [f"Live shuttle times as of {clock(now)} Arizona time."]
     for route in routes:
         name = route.get("longName") or route.get("shortName", "")
         if route.get("hidden") or route.get("disabled") or (wanted and name != wanted):
             continue
         lines.append(f"\nRoute: {name}")
-        upcoming = [e for e in etas if e.get("routeID") == route.get("routeID")]
-        upcoming.sort(key=lambda e: e.get("ETA1") or float("inf"))
+        upcoming = [arrival for arrival in etas if arrival.get("routeID") == route.get("routeID")]
+        upcoming.sort(key=lambda arrival: arrival.get("ETA1") or float("inf"))
         if not upcoming:
             lines.append("No bus is scheduled on this route now.")
         for eta in upcoming:
             times = [_at(eta.get(k)) for k in ("ETA1", "ETA2")]
-            shown = ", then ".join(t for t in times if t) or "no bus scheduled"
+            shown = ", then ".join(time for time in times if time) or "no bus scheduled"
             lines.append(f"{names.get(eta.get('stopID'), 'Unnamed stop')}: next {shown}")
     if len(lines) == 1:
         lines.append("No route matched.")

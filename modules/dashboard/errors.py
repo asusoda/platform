@@ -39,7 +39,9 @@ def _org_prefix(value: str | None) -> str | None:
 
 
 def _message(group: dict) -> events.Message:
-    where = " · ".join(p for p in (group["source"], group.get("org"), group.get("route") or group.get("location")) if p)
+    where = " · ".join(
+        part for part in (group["source"], group.get("org"), group.get("route") or group.get("location")) if part
+    )
     return events.Message(title=str(group["kind"]), text=str(group["message"]), color=events.RED, footer=where or None)
 
 
@@ -76,7 +78,7 @@ def _sends_errors(db, org_id: int) -> bool:
 
 
 def _ids(value: object) -> list[int]:
-    if not isinstance(value, list) or not value or len(value) > 200 or not all(isinstance(i, int) for i in value):
+    if not isinstance(value, list) or not value or len(value) > 200 or not all(isinstance(item, int) for item in value):
         raise ErrorLogError("ids must be a list of 1 to 200 error ids")
     return cast(list[int], value)
 
@@ -99,10 +101,10 @@ def report(org: Organization, body: object) -> dict:
     if not isinstance(body, dict):
         raise ErrorLogError("Send a JSON object with kind and message")
     data = cast(dict[str, object], body)
-    fields = {k: data.get(k) for k in ("kind", "message", "stack", "page")}
+    fields = {name: data.get(name) for name in ("kind", "message", "stack", "page")}
     if not isinstance(fields["kind"], str) or not isinstance(fields["message"], str) or not fields["message"]:
         raise ErrorLogError("kind and message must be text")
-    if any(v is not None and not isinstance(v, str) for v in fields.values()):
+    if any(field is not None and not isinstance(field, str) for field in fields.values()):
         raise ErrorLogError("kind, message, stack and page must be text")
     page = cast(str | None, fields["page"])
     error_log.capture(

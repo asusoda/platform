@@ -88,8 +88,8 @@ def _call(token: str | None, name: str, arguments: dict | None) -> types.CallToo
             return _error("A valid machine token is required")
         try:
             result = runtime.call(db, caller, name, arguments, source="mcp")
-        except ToolError as e:
-            return _error(e.message)
+        except ToolError as error:
+            return _error(error.message)
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(result, default=str))],
             structured_content=result if isinstance(result, dict) else {"result": result},
@@ -189,7 +189,9 @@ def build_app(host: str = "0.0.0.0"):  # nosec B104 - the container binds all in
     )
     # The SDK's protected resource metadata has no scopes_supported, so oauth_discovery.resource_metadata replaces it
     resource_path = oauth_discovery.resource_metadata_path()
-    app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != resource_path]
+    app.router.routes[:] = [
+        existing for existing in app.router.routes if getattr(existing, "path", "") != resource_path
+    ]
     app.router.routes.append(
         Route(
             resource_path, endpoint=cors_middleware(_resource_metadata, ["GET", "OPTIONS"]), methods=["GET", "OPTIONS"]
@@ -216,8 +218,8 @@ async def _revoke(provider, authenticator, request) -> Response:
     that has none, so this one replaces it. An unknown token, or one of another client, still gets 200."""
     try:
         client = await authenticator.authenticate_request(request)
-    except AuthenticationError as e:
-        return JSONResponse({"error": "invalid_client", "error_description": e.message}, status_code=401)
+    except AuthenticationError as error:
+        return JSONResponse({"error": "invalid_client", "error_description": error.message}, status_code=401)
     form = await request.form()
     token = form.get("token")
     if not isinstance(token, str) or not token:

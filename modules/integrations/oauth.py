@@ -89,8 +89,8 @@ def _load(db, org_id: int, name: str) -> dict | None:
 def _save(db, org_id: int, name: str, value: dict, actor: str | None) -> None:
     try:
         secrets.set_secret(db, org_id, name, json.dumps(value), actor)
-    except secrets.SecretsError as e:
-        raise OAuthError(str(e)) from e
+    except secrets.SecretsError as error:
+        raise OAuthError(str(error)) from error
 
 
 def _service(key: str) -> Service:
@@ -179,8 +179,8 @@ def _register(meta: dict) -> dict:
     try:
         response = requests.post(str(endpoint), json=body, timeout=TIMEOUT_SECONDS)
         client = response.json()
-    except (requests.RequestException, ValueError) as e:
-        raise OAuthError("The service could not be reached", 502) from e
+    except (requests.RequestException, ValueError) as error:
+        raise OAuthError("The service could not be reached", 502) from error
     if response.status_code >= 400 or not isinstance(client, dict) or not client.get("client_id"):
         raise OAuthError("The service refused to register Platform as a client", 502)
     return client
@@ -317,8 +317,8 @@ def access_token(db, org_id: int, key: str) -> str | None:
         return None
     try:
         body = _token_request(saved, {"grant_type": "refresh_token", "refresh_token": saved["refresh_token"]})
-    except OAuthError as e:
-        logger.warning("oauth refresh failed org=%s key=%s reason=%s", org_id, key, e.message)
+    except OAuthError as error:
+        logger.warning("oauth refresh failed org=%s key=%s reason=%s", org_id, key, error.message)
         return None
     saved |= {
         "access_token": body["access_token"],

@@ -34,8 +34,8 @@ async def client(session, mix, weights, until_warm, until_end, out, rnd, think):
             async with session.request(r["method"], r["url"], headers=r.get("headers"), json=r.get("json")) as resp:
                 await resp.read()
                 status = resp.status
-        except Exception as e:  # noqa: BLE001 - a failed request is counted, not raised
-            status = type(e).__name__
+        except Exception as error:  # noqa: BLE001 - a failed request is counted, not raised
+            status = type(error).__name__
         t1 = time.perf_counter()
         # the first seconds are cold (empty caches, new connections), so they dont count.
         if t0 >= until_warm and t1 <= until_end:
@@ -89,7 +89,7 @@ def main():
     procs = min(a.procs, a.concurrency)
     split = [a.concurrency // procs + (1 if i < a.concurrency % procs else 0) for i in range(procs)]
     with mp.Pool(procs) as pool:
-        parts = pool.map(worker, [(mix, n, a.warmup, a.duration, i + 1, a.think) for i, n in enumerate(split)])
+        parts = pool.map(worker, [(mix, n, a.warmup, a.duration, index + 1, a.think) for index, n in enumerate(split)])
     samples = [s for part in parts for s in part]
     ok = sorted(1000 * t for t, st in samples if isinstance(st, int) and st < 400)
     errors: dict = {}

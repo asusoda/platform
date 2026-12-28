@@ -39,18 +39,18 @@ def fetch(url: str, timeout: float) -> Result:
             return Result(error=f"No answer in {timeout:g} seconds")
         try:
             net.check_public(url)
-        except ValueError as e:
-            return Result(error=str(e))
+        except ValueError as error:
+            return Result(error=str(error))
         try:
             response = net.get(
                 url, headers={"User-Agent": USER_AGENT}, timeout=left, allow_redirects=False, stream=True
             )
-        except net.NotPublic as e:
-            return Result(error=str(e))
+        except net.NotPublic as error:
+            return Result(error=str(error))
         except requests.Timeout:
             return Result(error=f"No answer in {timeout:g} seconds")
-        except requests.RequestException as e:
-            return Result(error=f"Could not connect: {type(e).__name__}")
+        except requests.RequestException as error:
+            return Result(error=f"Could not connect: {type(error).__name__}")
         response.close()
         location = response.headers.get("location")
         if response.is_redirect and location:

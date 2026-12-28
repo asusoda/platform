@@ -97,8 +97,8 @@ class LeetCodeCog(commands.Cog):
         # An unknown username makes the submissions fetch raise RuntimeError
         try:
             await fetch_recent_ac_submissions(username, limit=1)
-        except RuntimeError as exc:
-            msg = str(exc)
+        except RuntimeError as error:
+            msg = str(error)
             if "not found" in msg.lower():
                 await ctx.followup.send(f"❌ LeetCode username `{username}` not found.", ephemeral=True)
             else:
@@ -148,8 +148,8 @@ class LeetCodeCog(commands.Cog):
 
         medals = {0: "🥇", 1: "🥈", 2: "🥉"}
         lines = []
-        for i, (discord_id, username, count) in enumerate(rows):
-            prefix = medals.get(i, f"`#{i + 1}`")
+        for index, (discord_id, username, count) in enumerate(rows):
+            prefix = medals.get(index, f"`#{index + 1}`")
             display = self._resolve_display_name(ctx.guild, discord_id, username)
             lines.append(f"{prefix} **{display}** (`{username}`) — {count} solved")
         embed.description = "\n".join(lines)

@@ -46,8 +46,8 @@ def _remote_tools(db, server: RemoteServer, org_id: int) -> list[dict]:
         return cached[1]
     try:
         tools = mcp_client.list_tools(server.url(), headers)
-    except mcp_client.RemoteError as e:
-        logger.warning("remote tool list failed server=%s org=%s reason=%s", server.key, org_id, e)
+    except mcp_client.RemoteError as error:
+        logger.warning("remote tool list failed server=%s org=%s reason=%s", server.key, org_id, error)
         return []
     _cache[(server.key, org_id)] = (time.monotonic(), tools)
     return tools
@@ -108,7 +108,7 @@ def tools_for(db, org_id: int, caller: MachineCaller) -> list[ToolSpec]:
             if (write and not can_write) or (not write and not can_read):
                 continue
             name = f"{server.key}.{tool['name']}"
-            if name_limits is not None and not any(fnmatch.fnmatchcase(name, p) for p in name_limits):
+            if name_limits is not None and not any(fnmatch.fnmatchcase(name, parameter) for parameter in name_limits):
                 continue
             if target_limits is not None and not _takes_target(server, tool):
                 continue
@@ -123,8 +123,12 @@ def find(db, org_id: int, caller: MachineCaller, name: str) -> ToolSpec | None:
 
 
 def _text(result: dict) -> str:
-    parts = [c.get("text", "") for c in result.get("content") or [] if isinstance(c, dict) and c.get("type") == "text"]
-    return "\n".join(p for p in parts if isinstance(p, str))
+    parts = [
+        block.get("text", "")
+        for block in result.get("content") or []
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    return "\n".join(part for part in parts if isinstance(part, str))
 
 
 # what if a github action printed our own key in its log? then the log goes to the agent with the key in it. so look
@@ -155,9 +159,9 @@ def _call(server: RemoteServer, tool_name: str, write: bool, db, org, caller: Ma
         server.guard(org, headers, tool_name, target, arguments)
     try:
         result = mcp_client.call_tool(server.url(), headers, tool_name, arguments)
-    except mcp_client.RemoteError as e:
-        raise ToolError(f"{server.key}: {e}", e.status) from e
-    hidden = [v for v in secrets.org_values(db, int(org.id)) if len(v) >= MIN_SECRET_CHARS]
+    except mcp_client.RemoteError as error:
+        raise ToolError(f"{server.key}: {error}", error.status) from error
+    hidden = [value for value in secrets.org_values(db, int(org.id)) if len(value) >= MIN_SECRET_CHARS]
     text = _masked(_text(result), hidden)
     if result.get("isError") is True:
         raise ToolError(f"{server.key}: {text[:1000] or 'the tool failed'}", 422)

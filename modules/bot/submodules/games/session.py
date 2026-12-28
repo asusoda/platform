@@ -193,8 +193,8 @@ class GameSession:
             raise ValueError("No teams are set up in the game.")
         for team in self.game.teams:
             team.members.clear()
-        for i, member in enumerate(members):
-            self.game.teams[i % team_count].members.append(member)
+        for index, member in enumerate(members):
+            self.game.teams[index % team_count].members.append(member)
 
     async def assign_roles(self) -> None:
         for team in self.game.teams:
@@ -357,7 +357,11 @@ class GameSession:
         players = {str(member.id): member for member in each(guild.get_member, "players")}
         session.game.players = list(players.values())
         for team in session.game.teams:
-            team.members = [players[i] for i in (helper.get("teams") or {}).get(team.name, []) if i in players]
+            team.members = [
+                players[member_id]
+                for member_id in (helper.get("teams") or {}).get(team.name, [])
+                if member_id in players
+            ]
         if session.game.is_started:
             session.game.attach_roles(session.roles)
         announcements = session.announcement_channel

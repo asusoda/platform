@@ -53,8 +53,8 @@ def org_create(name, prefix, guild_id, officer_role_id, description, modules_on,
         )
         click.echo(f"Created {org.name} (id {org.id}, prefix {org.prefix})")
         _print_modules(org)
-    except service.OrganizationError as e:
-        raise click.ClickException(str(e)) from e
+    except service.OrganizationError as error:
+        raise click.ClickException(str(error)) from error
     finally:
         db.close()
 
@@ -62,7 +62,7 @@ def org_create(name, prefix, guild_id, officer_role_id, description, modules_on,
 def _print_modules(org) -> None:
     from modules.organizations import service
 
-    states = ", ".join(f"{m['name']}={'on' if m['enabled'] else 'off'}" for m in service.module_states(org))
+    states = ", ".join(f"{state['name']}={'on' if state['enabled'] else 'off'}" for state in service.module_states(org))
     click.echo(f"  modules: {states}")
 
 
@@ -98,8 +98,8 @@ def org_modules(prefix, modules_on, modules_off):
         if changes:
             try:
                 service.set_modules(db, org, changes)
-            except service.ModuleError as e:
-                raise click.ClickException(str(e)) from e
+            except service.ModuleError as error:
+                raise click.ClickException(str(error)) from error
         _print_modules(org)
     finally:
         db.close()
@@ -133,8 +133,8 @@ def jobs_run(name, args):
         kwargs[key] = int(value) if value.lstrip("-").isdigit() else value
     try:
         jobs._execute(entry, kwargs)
-    except Exception as e:
-        raise click.ClickException(f"{name} failed: {e}") from e
+    except Exception as error:
+        raise click.ClickException(f"{name} failed: {error}") from error
     click.echo(f"{name} finished")
 
 
@@ -172,8 +172,8 @@ def config_check():
         report(
             "ok" if secrets.configured() else "WARN", f"SECRETS_KEY {'valid' if secrets.configured() else 'missing'}"
         )
-    except ValueError as e:
-        report("FAIL", f"SECRETS_KEY invalid: {e}")
+    except ValueError as error:
+        report("FAIL", f"SECRETS_KEY invalid: {error}")
 
     if not getattr(config, "ACCESS_ENFORCE", False):
         report("WARN", "ACCESS_ENFORCE is off: access checks only log")
@@ -198,8 +198,8 @@ def _check_discord(report) -> None:
         return
     try:
         who = DiscordDirectory(config.BOT_TOKEN).identity()
-    except DiscordUnavailable as e:
-        report("FAIL", f"BOT_TOKEN refused by Discord: {e}")
+    except DiscordUnavailable as error:
+        report("FAIL", f"BOT_TOKEN refused by Discord: {error}")
         return
     report("ok", f"Discord bot {who['bot_name']} of app {who['app_name']} ({who['app_id']})")
     client_id = os.environ.get("CLIENT_ID")
@@ -217,8 +217,8 @@ def _check_database(report) -> None:
     try:
         with db_connect.engine.connect() as conn:
             current = MigrationContext.configure(conn).get_current_revision()
-    except Exception as e:
-        report("FAIL", f"database unreachable: {e}")
+    except Exception as error:
+        report("FAIL", f"database unreachable: {error}")
         return
     report("ok", "database reachable (postgresql)")
     head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
@@ -239,8 +239,8 @@ def _check_database(report) -> None:
         report("FAIL", "procrastinate_jobs does not exist: run `alembic upgrade head`")
     try:
         slots = jobs.worker_concurrency()
-    except ValueError as e:
-        report("FAIL", str(e))
+    except ValueError as error:
+        report("FAIL", str(error))
         return
     report("ok", f"worker concurrency {slots[jobs.DEFAULT_QUEUE]}, heavy {slots[jobs.HEAVY_QUEUE]}")
 

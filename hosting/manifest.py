@@ -179,13 +179,13 @@ def validated(manifest: Any, provider: str | None = None) -> dict:
     """The manifest after the schema check and, with provider, that provider's own check."""
     try:
         jsonschema.validate(manifest, MANIFEST_SCHEMA)
-    except jsonschema.ValidationError as e:
-        raise AppError(f"Invalid manifest: {e.message}") from e
+    except jsonschema.ValidationError as error:
+        raise AppError(f"Invalid manifest: {error.message}") from error
     if provider is not None:
         try:
             base.provider(provider).validate(manifest)
-        except hosting.HostingError as e:
-            raise AppError(f"Invalid manifest: {e.message}") from e
+        except hosting.HostingError as error:
+            raise AppError(f"Invalid manifest: {error.message}") from error
     return manifest
 
 
@@ -205,8 +205,8 @@ def fetch_manifest(db, org_id: int | None, repo: str, path: str, ref: str | None
         headers["Authorization"] = f"Bearer {token}"
     try:
         response = requests.get(url, params={"ref": ref} if ref else {}, headers=headers, timeout=15)
-    except requests.RequestException as e:
-        raise AppError("GitHub could not be reached", 502) from e
+    except requests.RequestException as error:
+        raise AppError("GitHub could not be reached", 502) from error
     where = f"{repo} at {ref or 'its default branch'}"
     if response.status_code == 404:
         raise AppError(f"{path} was not found in {where}; private repos need the org secret {GITHUB_SECRET}", 422)
@@ -216,9 +216,9 @@ def fetch_manifest(db, org_id: int | None, repo: str, path: str, ref: str | None
         raise AppError(f"{path} is larger than {MAX_MANIFEST_BYTES} bytes", 422)
     try:
         manifest = yaml.safe_load(response.text)
-    except yaml.YAMLError as e:
-        raise AppError(f"{path} in {where} is not valid YAML", 422) from e
+    except yaml.YAMLError as error:
+        raise AppError(f"{path} in {where} is not valid YAML", 422) from error
     try:
         return validated(manifest)
-    except AppError as e:
-        raise AppError(f"{path} in {where}: {e.message}", 422) from e
+    except AppError as error:
+        raise AppError(f"{path} in {where}: {error.message}", 422) from error

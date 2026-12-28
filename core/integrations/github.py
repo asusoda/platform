@@ -28,8 +28,8 @@ def _test(db, org_id: int) -> str:
             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
             timeout=TIMEOUT_SECONDS,
         )
-    except requests.RequestException as e:
-        raise IntegrationError("GitHub could not be reached") from e
+    except requests.RequestException as error:
+        raise IntegrationError("GitHub could not be reached") from error
     if response.status_code == 401:
         raise IntegrationError("GitHub refused the token")
     if response.status_code != 200:
@@ -75,8 +75,8 @@ def _get(token: str, path: str, params: dict | None = None) -> dict:
             },
             timeout=TIMEOUT_SECONDS,
         )
-    except requests.RequestException as e:
-        raise IntegrationError("GitHub could not be reached") from e
+    except requests.RequestException as error:
+        raise IntegrationError("GitHub could not be reached") from error
     if response.status_code != 200:
         raise IntegrationError(f"GitHub answered {response.status_code} for {path}")
     body = response.json()
@@ -106,12 +106,16 @@ def unmet_checks(token: str, repo: str, number: int) -> str | None:
     # both.
     if not runs and not statuses:
         return "no checks ran on it"
-    pending = [r.get("name") for r in runs if r.get("status") != "completed"]
-    failed = [r.get("name") for r in runs if r.get("status") == "completed" and r.get("conclusion") not in PASSED]
-    failed += [s.get("context") for s in statuses if s.get("state") in ("failure", "error")]
-    pending += [s.get("context") for s in statuses if s.get("state") == "pending"]
+    pending = [run.get("name") for run in runs if run.get("status") != "completed"]
+    failed = [
+        run.get("name") for run in runs if run.get("status") == "completed" and run.get("conclusion") not in PASSED
+    ]
+    failed += [
+        status_check.get("context") for status_check in statuses if status_check.get("state") in ("failure", "error")
+    ]
+    pending += [status_check.get("context") for status_check in statuses if status_check.get("state") == "pending"]
     if failed:
-        return "checks failed: " + ", ".join(str(n) for n in failed)
+        return "checks failed: " + ", ".join(str(name) for name in failed)
     if pending:
-        return "checks still running: " + ", ".join(str(n) for n in pending)
+        return "checks still running: " + ", ".join(str(name) for name in pending)
     return None

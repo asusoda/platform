@@ -74,7 +74,7 @@ def member_for(db, org_id: int, token: str | None) -> str | None:
 def loopback(port: object, state: object, challenge: object, method: object) -> dict | None:
     """The loopback sign-in parameters, None when none are sent. Raises ServiceError for a partial or bad set."""
     values = (port, state, challenge, method)
-    if all(v is None for v in values):
+    if all(value is None for value in values):
         return None
     try:
         number = int(str(port))

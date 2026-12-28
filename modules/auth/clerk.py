@@ -56,8 +56,8 @@ def verify_clerk_token(token):
             return None
         try:
             user = clerk.users.get(user_id=user_id)
-        except Exception as e:
-            logger.error("Failed to fetch Clerk user for id %s: %s", user_id, e)
+        except Exception as error:
+            logger.error("Failed to fetch Clerk user for id %s: %s", user_id, error)
             return None
         # Resolve the primary email address from the user object
         email = None
@@ -83,6 +83,6 @@ def verify_clerk_token(token):
         logger.info("Successfully verified token for: %s", email)
         return email, user
 
-    except Exception as e:
-        logger.error("Error verifying token: %s", e)
+    except Exception as error:
+        logger.error("Error verifying token: %s", error)
         return None

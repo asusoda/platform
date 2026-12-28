@@ -7,7 +7,7 @@ from flask import Blueprint, g, jsonify, request
 
 from core.db import db_connect
 from core.errors import ServiceError
-from core.http.responses import error, error_handler
+from core.http.responses import error_handler, error_response
 from modules.auth.access import decide
 from modules.auth.decorators import auth_required, dual_auth_required, org_officer_required
 from modules.organizations.service import find_by_prefix
@@ -25,11 +25,11 @@ def in_org(org_prefix, view, *args):
     try:
         org = find_by_prefix(db, org_prefix)
         if not org:
-            return error("Organization not found", 404)
+            return error_response("Organization not found", 404)
         result = view(db, org, *args)
-    except ServiceError as e:
+    except ServiceError as error:
         db.rollback()
-        return error(e.message, e.status)
+        return error_response(error.message, error.status)
     finally:
         db.close()
     body, status = result if isinstance(result, tuple) else (result, 200)
@@ -105,8 +105,8 @@ def get_orders(org_prefix):
 
     def view(db, org):
         orders = service.orders(db, org.id)
-        held = service.held_points(db, org.id, [o.id for o in orders])
-        return [service.order_dict(o, held[o.id]) for o in orders]
+        held = service.held_points(db, org.id, [order.id for order in orders])
+        return [service.order_dict(order, held[order.id]) for order in orders]
 
     return in_org(org_prefix, view)
 
@@ -127,7 +127,7 @@ def create_order(org_prefix):
     data = request.get_json()
     user_email = g.get("clerk_user_email")
     if not user_email or "@" not in user_email:
-        return error("Authenticated user email is missing or invalid", 400)
+        return error_response("Authenticated user email is missing or invalid", 400)
     total_amount = service.order_totals(data)
     return place_order(
         org_prefix, total_amount, data["items"], lambda db, org: service.clerk_buyer(db, org.id, user_email, None)

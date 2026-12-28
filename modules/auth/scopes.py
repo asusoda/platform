@@ -41,7 +41,11 @@ def is_read(name: str) -> bool:
 
 def groups() -> list[tuple[str, list[str]]]:
     """The scopes that no integration owns, in the groups of GROUPS, read scopes first. Other has the rest."""
-    order = {prefix: (n, i) for n, (_, prefixes) in enumerate(GROUPS) for i, prefix in enumerate(prefixes)}
+    order = {
+        prefix: (group, position)
+        for group, (_, prefixes) in enumerate(GROUPS)
+        for position, prefix in enumerate(prefixes)
+    }
     found: list[tuple[str, list[str]]] = [(title, []) for title, _ in GROUPS] + [("Other", [])]
     for name in SCOPES:
         if name not in INTEGRATION_SCOPES:
@@ -54,7 +58,7 @@ def groups() -> list[tuple[str, list[str]]]:
 def presets() -> dict[str, tuple[str, list[str]]]:
     """The presets of the Connections page and the consent page: the label of each one and the scopes it chooses."""
     return {
-        "read": ("Read only", sorted(s for s in SCOPES if is_read(s))),
-        "write": ("Read and write", sorted(s for s in SCOPES if s not in ADMIN)),
+        "read": ("Read only", sorted(scope for scope in SCOPES if is_read(scope))),
+        "write": ("Read and write", sorted(scope for scope in SCOPES if scope not in ADMIN)),
         "all": ("All", sorted(SCOPES)),
     }

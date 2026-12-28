@@ -32,8 +32,8 @@ def _time(data: dict, key: str) -> datetime.datetime:
         raise base.GodfatherError(f"{key} must be an ISO 8601 time with a timezone")
     try:
         parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as e:
-        raise base.GodfatherError(f"{key} must be an ISO 8601 time with a timezone") from e
+    except ValueError as error:
+        raise base.GodfatherError(f"{key} must be an ISO 8601 time with a timezone") from error
     if parsed.tzinfo is None:
         raise base.GodfatherError(f"{key} needs a timezone, such as -07:00 or Z")
     return parsed.astimezone(datetime.UTC).replace(tzinfo=None)
@@ -173,8 +173,8 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
     # look at all sessions of one pod together. two workshops can overlap, and the end of the first one shouldnt
     # kill the second.
     for (org_id, pod_id), rows in pods.items():
-        active = [r for r in rows if r.stop_at > now]
-        ended = [r for r in rows if r.stop_at <= now]
+        active = [session for session in rows if session.stop_at > now]
+        ended = [session for session in rows if session.stop_at <= now]
         try:
             pod = db.query(ComputePod).filter_by(organization_id=org_id, pod_id=pod_id).first()
             if pod is None:
@@ -185,22 +185,22 @@ def run(db, now=None, client_for: Callable[[Any, int, str], hosting.HostingClien
             if (org_id, provider) not in clients:
                 clients[(org_id, provider)] = client_for(db, org_id, provider)
             client = clients[(org_id, provider)]
-            if active and not all(r.started for r in active):
+            if active and not all(session.started for session in active):
                 if base.pod_status(base.call(client.get_pod, pod_id), provider) != "RUNNING":
                     base.call(client.start_pod, pod_id)
                     result["started"].append(pod_id)
                     base.announce(org_id, str(pod.name), pod_id, "start", "the session schedule")
                 for r in active:
                     r.started = True
-            if ended and not active and any(r.started for r in ended):
+            if ended and not active and any(session.started for session in ended):
                 base.call(client.stop_pod, pod_id)
                 result["stopped"].append(pod_id)
                 base.announce(org_id, str(pod.name), pod_id, "stop", "the session schedule")
             for r in ended:
                 r.finished = True
         # nothing gets marked as done here, so the next run just tries again.
-        except base.GodfatherError as e:
-            logger.warning("godfather schedule failed org=%s pod=%s: %s", org_id, pod_id, e.message)
+        except base.GodfatherError as error:
+            logger.warning("godfather schedule failed org=%s pod=%s: %s", org_id, pod_id, error.message)
             result["failed"].append(pod_id)
         db.commit()
     if result["started"] or result["stopped"]:

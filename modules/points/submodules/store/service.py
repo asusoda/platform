@@ -80,7 +80,7 @@ def price_items(db, organization_id, items) -> tuple[list[OrderItem], list[tuple
     priced: list[tuple[Product, int, float]] = []
     wanted: Counter[int] = Counter()
     for item in items:
-        if not isinstance(item, dict) or not all(k in item for k in ("product_id", "quantity", "price")):
+        if not isinstance(item, dict) or not all(name in item for name in ("product_id", "quantity", "price")):
             raise StoreError("Each item must have product_id, quantity, and price")
         try:
             product_id = int(item["product_id"])
@@ -172,7 +172,9 @@ def held_points(db, organization_id, order_ids) -> dict[int, float]:
     ids = list(order_ids)
     if not ids:
         return {}
-    keyed = {purchase_event(i): i for i in ids} | {refund_event(i): i for i in ids}
+    keyed = {purchase_event(product_id): product_id for product_id in ids} | {
+        refund_event(product_id): product_id for product_id in ids
+    }
     rows = (
         db.query(Points.event, func.sum(Points.points))
         .filter(Points.organization_id == organization_id, Points.event.in_(list(keyed)))
@@ -329,8 +331,13 @@ def order_dict(order: Order, points_held: float = 0) -> dict:
         "user_name": order.user.name if order.user else "Unknown User",
         "user_email": order.user.email if order.user else None,
         "items": [
-            {"id": i.id, "product_id": i.product_id, "quantity": i.quantity, "price_at_time": i.price_at_time}
-            for i in order.items
+            {
+                "id": product_id.id,
+                "product_id": product_id.product_id,
+                "quantity": product_id.quantity,
+                "price_at_time": product_id.price_at_time,
+            }
+            for product_id in order.items
         ],
         "points_held": points_held,
     }
@@ -430,7 +437,7 @@ def _all(db, model, ids: list[int], organization_id, label: str, for_update: boo
     rows = (query.with_for_update() if for_update else query).all()
     missing = sorted(set(ids) - {row.id for row in rows})
     if missing:
-        raise StoreError(f"No {label} with ids {', '.join(str(i) for i in missing)}", 404)
+        raise StoreError(f"No {label} with ids {', '.join(str(product_id) for product_id in missing)}", 404)
     return rows
 
 
@@ -469,9 +476,9 @@ def delete_products(db, organization_id, ids: list[int]) -> dict:
 
 def order_list(db, organization_id, status: str | None = None) -> list[dict]:
     """The org's orders, newest first. status keeps the orders with that status."""
-    rows = [o for o in orders(db, organization_id) if status is None or o.status == status]
-    held = held_points(db, organization_id, [o.id for o in rows])
-    return [order_dict(o, held[o.id]) for o in sorted(rows, key=lambda o: o.id, reverse=True)]
+    rows = [order for order in orders(db, organization_id) if status is None or order.status == status]
+    held = held_points(db, organization_id, [order.id for order in rows])
+    return [order_dict(order, held[order.id]) for order in sorted(rows, key=lambda order: order.id, reverse=True)]
 
 
 def update_orders(db, organization_id, ids: list[int], data: dict) -> list[dict]:
@@ -508,7 +515,7 @@ def catalog_json(found: Product) -> dict:
 
 def product_list(db, organization_id) -> list[dict]:
     """Every product of the org."""
-    return [catalog_json(p) for p in products(db, organization_id)]
+    return [catalog_json(product) for product in products(db, organization_id)]
 
 
 def product_detail(db, product_id, organization_id) -> dict:
@@ -571,8 +578,13 @@ def order_detail(db, order_id, organization_id) -> dict:
         "updated_at": _iso(found.updated_at),
         "organization_id": found.organization_id,
         "items": [
-            {"id": i.id, "product_id": i.product_id, "quantity": i.quantity, "price_at_time": i.price_at_time}
-            for i in found.items
+            {
+                "id": product_id.id,
+                "product_id": product_id.product_id,
+                "quantity": product_id.quantity,
+                "price_at_time": product_id.price_at_time,
+            }
+            for product_id in found.items
         ],
     }
 
@@ -628,7 +640,7 @@ def store_front(db, org, timestamps: bool = False) -> dict:
     """The org and its products in stock. timestamps adds created_at and updated_at to each product."""
     return {
         "organization": {"name": org.name, "prefix": org.prefix, "description": org.description},
-        "products": [_store_product(p, timestamps) for p in products(db, org.id) if p.stock > 0],
+        "products": [_store_product(product, timestamps) for product in products(db, org.id) if product.stock > 0],
     }
 
 
@@ -709,19 +721,19 @@ def member_orders(db, organization_id, user_id) -> list[dict]:
         .order_by(Order.created_at.desc())
         .all()
     )
-    held = held_points(db, organization_id, [o.id for o in rows])
+    held = held_points(db, organization_id, [order.id for order in rows])
     return [
         {
-            "id": o.id,
-            "total_amount": o.total_amount,
-            "status": o.status,
-            "message": o.message,
-            "created_at": o.created_at.isoformat(),
-            "updated_at": _iso(o.updated_at),
-            "items": _member_items(o),
-            "points_held": held[o.id],
+            "id": order.id,
+            "total_amount": order.total_amount,
+            "status": order.status,
+            "message": order.message,
+            "created_at": order.created_at.isoformat(),
+            "updated_at": _iso(order.updated_at),
+            "items": _member_items(order),
+            "points_held": held[order.id],
         }
-        for o in rows
+        for order in rows
     ]
 
 
@@ -766,8 +778,13 @@ def wallet(db, organization_id, user: User) -> dict:
         "email": user.email,
         "total_points": total,
         "points_breakdown": [
-            {"points": p.points, "event": p.event, "timestamp": _iso(p.timestamp), "awarded_by": p.awarded_by_officer}
-            for p in rows
+            {
+                "points": row.points,
+                "event": row.event,
+                "timestamp": _iso(row.timestamp),
+                "awarded_by": row.awarded_by_officer,
+            }
+            for row in rows
         ],
     }
 

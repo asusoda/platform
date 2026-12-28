@@ -38,7 +38,7 @@ def status(db, org_id: int, embedder: Embedder | None) -> dict:
         "passages": total,
         "embedded": matching,
         "stale": total - matching if current else 0,
-        "models": [{"model": m or None, "passages": n} for m, n in sorted(models.items())],
+        "models": [{"model": model or None, "passages": count} for model, count in sorted(models.items())],
     }
 
 
@@ -64,7 +64,7 @@ def run(db, org_id: int, embedder: Embedder | None) -> dict:
     for version in _stale_versions(db, org_id, embedder.model):
         chunks = db.query(KnowledgeChunk).filter_by(version_id=version.id).order_by(KnowledgeChunk.ordinal).all()
         try:
-            vectors = embedder.embed([cast(str, c.content) for c in chunks]) if chunks else []
+            vectors = embedder.embed([cast(str, item.content) for item in chunks]) if chunks else []
             for chunk, vector in zip(chunks, vectors, strict=True):
                 chunk.embedding = _vector(vector, "embedding from the embedding service")
             # commit after every source. so if it dies at 80%, the 80% stay, and the next run only sees whats left.
@@ -72,10 +72,10 @@ def run(db, org_id: int, embedder: Embedder | None) -> dict:
             db.commit()
             done += 1
             passages += len(chunks)
-        except (EmbeddingError, KnowledgeError, ValueError) as e:
+        except (EmbeddingError, KnowledgeError, ValueError) as error:
             db.rollback()
             failed += 1
-            logger.warning("re-embed failed org=%s version=%s: %s", org_id, version.id, e)
+            logger.warning("re-embed failed org=%s version=%s: %s", org_id, version.id, error)
     return {"sources": done, "failed": failed, "passages": passages, "model": embedder.model}
 
 

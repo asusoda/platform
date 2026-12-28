@@ -31,8 +31,8 @@ def list_tools():
             return jsonify({"error": "A valid machine token is required"}), 401
         try:
             return jsonify({"tools": [runtime.describe(spec) for spec in runtime.listed(db, caller)]})
-        except ToolError as e:
-            return jsonify({"error": e.message}), e.status
+        except ToolError as error:
+            return jsonify({"error": error.message}), error.status
     finally:
         db.close()
 
@@ -49,8 +49,8 @@ def call_tool(name):
             return jsonify({"error": "Body must be a JSON object of arguments"}), 400
         try:
             return jsonify({"result": runtime.call(db, caller, name, arguments, source="api")})
-        except ToolError as e:
-            return jsonify({"error": e.message}), e.status
+        except ToolError as error:
+            return jsonify({"error": error.message}), error.status
     finally:
         db.close()
 

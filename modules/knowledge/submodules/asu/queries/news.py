@@ -22,7 +22,7 @@ def to_url(params: dict[str, str]) -> str:
 
 def news_topic(query: str) -> str:
     """The topic words of query, without words that only ask for recent stories."""
-    return " ".join(w for w in topic(query).split() if w.lower() not in _NOT_A_TOPIC)
+    return " ".join(word for word in topic(query).split() if word.lower() not in _NOT_A_TOPIC)
 
 
 QUERY = QuerySource(

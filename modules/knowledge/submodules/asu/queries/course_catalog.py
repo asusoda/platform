@@ -39,7 +39,10 @@ def course_line(course: dict[str, Any]) -> str:
     head = f"{course.get('SUBJECT', '')} {course.get('CATALOGNBR', '')}: {course.get('COURSETITLELONG', '')}"
     parts = [head.strip(), f"{course.get('HOURS') or '?'} credit hours"]
     colleges = course.get("COLLEGEMAP") or []
-    needs = next((c.get("INFO", {}).get("ENROLLREQ") for c in colleges if c.get("INFO", {}).get("ENROLLREQ")), "")
+    needs = next(
+        (college.get("INFO", {}).get("ENROLLREQ") for college in colleges if college.get("INFO", {}).get("ENROLLREQ")),
+        "",
+    )
     if needs:
         parts.append(needs)
     if course.get("DESCRLONG"):
@@ -55,7 +58,7 @@ def answer(params: dict[str, str]) -> tuple[str, str]:
         raise QueryError("the ASU catalog sent no course list")
     if not courses:
         raise QueryError("no course in the ASU catalog matches; try the course code like CSE 310 or fewer words")
-    lines = [course_line(c) for c in courses[:MAX_COURSES] if isinstance(c, dict)]
+    lines = [course_line(course) for course in courses[:MAX_COURSES] if isinstance(course, dict)]
     if len(courses) > MAX_COURSES:
         lines.append(f"[{len(courses) - MAX_COURSES} more courses not shown]")
     return url(_PAGE, query), "\n".join(lines)

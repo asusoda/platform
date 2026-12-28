@@ -168,6 +168,11 @@ def listing(db, org_id: int) -> list[dict]:
     """Each provider with its title, its integration key and whether the org configured it."""
     load()
     return [
-        {"name": p.name, "title": p.title, "integration": p.integration, "configured": p.configured(db, org_id)}
-        for p in sorted(PROVIDERS.values(), key=lambda p: p.title.lower())
+        {
+            "name": provider.name,
+            "title": provider.title,
+            "integration": provider.integration,
+            "configured": provider.configured(db, org_id),
+        }
+        for provider in sorted(PROVIDERS.values(), key=lambda provider: provider.title.lower())
     ]

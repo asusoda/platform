@@ -65,8 +65,8 @@ def fetch_runs(repo: str, token: str | None) -> dict:
             headers=headers,
             timeout=10,
         )
-    except requests.RequestException as e:
-        return {"repo": repo, "runs": [], "error": f"GitHub unreachable: {e}"}
+    except requests.RequestException as error:
+        return {"repo": repo, "runs": [], "error": f"GitHub unreachable: {error}"}
     if response.status_code == 404:
         return {"repo": repo, "runs": [], "error": "Not found; private repositories need the github_token secret"}
     if response.status_code != 200:

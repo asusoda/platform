@@ -53,12 +53,12 @@ class Embedding(TypeDecorator):
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
-        return "[" + ",".join(repr(float(x)) for x in value) + "]"
+        return "[" + ",".join(repr(float(number)) for number in value) + "]"
 
     def process_result_value(self, value, dialect):
         if value is None:
             return None
-        return [float(x) for x in json.loads(value)]
+        return [float(number) for number in json.loads(value)]
 
 
 class KnowledgeSource(Base):

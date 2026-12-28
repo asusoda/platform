@@ -61,14 +61,14 @@ def call(method: str, path: str, body: dict | None = None, socket_path: str | No
         connection.request(method, path, body=data, headers=headers)
         response = connection.getresponse()
         raw = response.read()
-    except OSError as e:
-        raise RunnerError(f"The This server runner is not reachable: {type(e).__name__}", 503) from e
+    except OSError as error:
+        raise RunnerError(f"The This server runner is not reachable: {type(error).__name__}", 503) from error
     finally:
         connection.close()
     try:
         answer = json.loads(raw or b"{}")
-    except ValueError as e:
-        raise RunnerError("The runner sent an answer that is not JSON", 502) from e
+    except ValueError as error:
+        raise RunnerError("The runner sent an answer that is not JSON", 502) from error
     if response.status >= 400:
         raise RunnerError(str(answer.get("error") or f"The runner answered {response.status}"), response.status)
     return answer
@@ -85,7 +85,7 @@ def _app_path(pod_id: str, org: str | None) -> str:
     """The runner path of an app from its container name. The runner checks the container's labels against the org
     of the path, so a legacy name that another org's container also has reaches only this org's container."""
     prefixes = ("shared-",) if org is None else (f"app-{org}--", f"app-{org}-")
-    prefix = next((p for p in prefixes if pod_id.startswith(p)), None)
+    prefix = next((candidate for candidate in prefixes if pod_id.startswith(candidate)), None)
     app = pod_id[len(prefix) :] if prefix else ""
     if not app or app.startswith("-") or "--" in app:
         raise RunnerError("This container is not an app of this org", 404)
@@ -102,14 +102,14 @@ class ServerClient:
     def list_pods(self) -> list[dict]:
         apps = call("GET", "/apps")["apps"]
         if self.org is None:
-            return [a for a in apps if a.get("shared")]
-        return [a for a in apps if a.get("org") == self.org]
+            return [app for app in apps if app.get("shared")]
+        return [app for app in apps if app.get("org") == self.org]
 
     def get_pod(self, pod_id: str) -> dict | None:
         try:
             return call("GET", _app_path(pod_id, self.org))
-        except RunnerError as e:
-            if e.status == 404:
+        except RunnerError as error:
+            if error.status == 404:
                 return None
             raise
 
@@ -195,7 +195,9 @@ class ServerProvider:
     def proxy_url(self, pod_id: str, port: int, path: str) -> str:
         """The address of a published port from a Platform container. Raises RunnerError when it is not published."""
         pod = call("GET", _app_path(pod_id, _org_of(pod_id)))
-        host = next((p["host"] for p in pod.get("ports") or [] if p.get("container") == port), None)
+        host = next(
+            (published["host"] for published in pod.get("ports") or [] if published.get("container") == port), None
+        )
         if host is None:
             raise RunnerError(f"Port {port} of {pod_id} is not published on this server", 409)
         return f"http://{HOST_ADDRESS}:{host}{path}"
@@ -209,8 +211,8 @@ class ServerProvider:
             if path == "running":
                 return self.status(call("GET", _app_path(pod_id, org))) == "RUNNING"
             answer = call("GET", _app_path(pod_id, org) + "/health?" + urlencode(query))
-        except RunnerError as e:
-            logger.info("health check failed pod=%s error=%s", pod_id, e.message)
+        except RunnerError as error:
+            logger.info("health check failed pod=%s error=%s", pod_id, error.message)
             return False
         return bool(answer.get("ok"))
 
@@ -233,9 +235,9 @@ class ServerProvider:
         client: hosting.HostingClient | None,
     ):
         """The runner request a deploy makes, as (method, path, body). The runner needs no catalog: client is unused."""
-        container_ports = [int(p.split("/")[0]) for p in manifest.get("ports") or []]
-        published = {int(k): int(v) for k, v in (manifest.get("publish") or {}).items()}
-        ports = [{"container": c, "host": published.get(c)} for c in sorted({*container_ports, *published})]
+        container_ports = [int(port.split("/")[0]) for port in manifest.get("ports") or []]
+        published = {int(port): int(host_port) for port, host_port in (manifest.get("publish") or {}).items()}
+        ports = [{"container": port, "host": published.get(port)} for port in sorted({*container_ports, *published})]
         body: dict[str, Any] = {
             "image": image,
             "env": env,

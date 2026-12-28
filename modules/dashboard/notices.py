@@ -124,9 +124,9 @@ def problems(db, org_id: int) -> list[dict]:
         .filter(Feed.last_error.isnot(None))
         .order_by(Feed.key)
     )
-    for f in rows:
-        if f.kind in on:
-            found.append(_notice("feeds", cast(str, f.key), cast(str, f.last_error), FEED_PAGES[str(f.kind)]))
+    for feed in rows:
+        if feed.kind in on:
+            found.append(_notice("feeds", cast(str, feed.key), cast(str, feed.last_error), FEED_PAGES[str(feed.kind)]))
     for app in db.query(App).filter_by(organization_id=org_id).order_by(App.name):
         latest = db.query(AppDeployment).filter_by(app_id=app.id).order_by(AppDeployment.started_at.desc()).first()
         if latest and latest.status == "failed":
@@ -138,12 +138,14 @@ def problems(db, org_id: int) -> list[dict]:
         .order_by(KnowledgeSource.key)
         .limit(MAX_KNOWLEDGE)
     )
-    found += [_notice("knowledge", cast(str, s.key), (s.last_error or "")[:300], "knowledge") for s in sources]
+    found += [
+        _notice("knowledge", cast(str, source.key), (source.last_error or "")[:300], "knowledge") for source in sources
+    ]
     org = db.get(Organization, org_id)
     if org is not None and org.calendar_last_error and org.calendar_sync_enabled:
         missing = list(org.calendar_missing_properties or [])
         message = str(org.calendar_last_error)
-        if missing and not any(m in message for m in missing):
+        if missing and not any(name in message for name in missing):
             message += f". Missing Notion properties: {', '.join(missing)}"
         found.append(_notice("calendar", "Calendar sync", message[:300], "calendar"))
     return found
@@ -152,29 +154,39 @@ def problems(db, org_id: int) -> list[dict]:
 def _resolved(org: Organization) -> dict[str, dict]:
     config = cast(dict, org.config) or {}
     entries = (config.get("dashboard") or {}).get("resolved") or []
-    return {e["id"]: e for e in entries if isinstance(e, dict) and "id" in e}
+    return {entry["id"]: entry for entry in entries if isinstance(entry, dict) and "id" in entry}
 
 
 def unresolved(org: Organization, found: list[dict]) -> list[dict]:
     """The notifications in found that no officer marked resolved."""
     resolved = _resolved(org)
-    return [p for p in found if p.get("id", notice_id(p["module"], p["subject"], p["message"])) not in resolved]
+    return [
+        notice
+        for notice in found
+        if notice.get("id", notice_id(notice["module"], notice["subject"], notice["message"])) not in resolved
+    ]
 
 
 def listing(db, org: Organization) -> dict:
     """Open and resolved notifications of the org, with who resolved each one and when."""
     resolved = _resolved(org)
     notices = []
-    for p in current(db, org.id):
-        entry = resolved.get(p["id"])
+    for notice in current(db, org.id):
+        entry = resolved.get(notice["id"])
         notices.append(
-            p | {"resolved_at": entry.get("at") if entry else None, "resolved_by": entry.get("by") if entry else None}
+            notice
+            | {"resolved_at": entry.get("at") if entry else None, "resolved_by": entry.get("by") if entry else None}
         )
-    return {"notifications": notices, "open": sum(1 for n in notices if not n["resolved_at"])}
+    return {"notifications": notices, "open": sum(1 for notice in notices if not notice["resolved_at"])}
 
 
 def _ids(value: object) -> list[str]:
-    if not isinstance(value, list) or not value or len(value) > MAX_IDS or not all(isinstance(i, str) for i in value):
+    if (
+        not isinstance(value, list)
+        or not value
+        or len(value) > MAX_IDS
+        or not all(isinstance(item, str) for item in value)
+    ):
         raise NoticeError(f"ids must be a list of 1 to {MAX_IDS} notification ids")
     return cast(list[str], value)
 
@@ -182,7 +194,7 @@ def _ids(value: object) -> list[str]:
 # keep only the ids that still exist, otherwise the list of resolved ones grows forever.
 def _save(db, org: Organization, kept: dict[str, dict], ids: set[str]) -> None:
     config = dict(cast(dict, org.config) or {})
-    entries = [e for i, e in kept.items() if i in ids]
+    entries = [entry for notice_id, entry in kept.items() if notice_id in ids]
     config["dashboard"] = {**(config.get("dashboard") or {}), "resolved": entries}
     org.config = config
     flag_modified(org, "config")
@@ -192,18 +204,18 @@ def _save(db, org: Organization, kept: dict[str, dict], ids: set[str]) -> None:
 def resolve(db, org: Organization, ids: object, actor: str) -> dict:
     """Mark notifications resolved. Ids that match no current problem are ignored."""
     wanted = set(_ids(ids))
-    ids = {p["id"] for p in current(db, org.id)}
+    ids = {notice["id"] for notice in current(db, org.id)}
     kept = _resolved(org)
     at = iso(utcnow())
-    for i in wanted & ids:
-        kept.setdefault(i, {"id": i, "by": actor, "at": at})
+    for notice_id in wanted & ids:
+        kept.setdefault(notice_id, {"id": notice_id, "by": actor, "at": at})
     _save(db, org, kept, ids)
     return listing(db, org)
 
 
 def delete(db, org: Organization, ids: object) -> dict:
     """Delete events by id. A problem cannot be deleted, so its id is ignored; resolve it instead."""
-    rows = [int(i[6:]) for i in _ids(ids) if i.startswith("event-") and i[6:].isdigit()]
+    rows = [int(notice_id[6:]) for notice_id in _ids(ids) if notice_id.startswith("event-") and notice_id[6:].isdigit()]
     if rows:
         db.query(events.Notification).filter(
             events.Notification.organization_id == org.id, events.Notification.id.in_(rows)
@@ -215,7 +227,7 @@ def delete(db, org: Organization, ids: object) -> dict:
 def reopen(db, org: Organization, ids: object) -> dict:
     """Mark resolved notifications open again."""
     wanted = set(_ids(ids))
-    ids = {p["id"] for p in current(db, org.id)}
-    kept = {i: e for i, e in _resolved(org).items() if i not in wanted}
+    ids = {notice["id"] for notice in current(db, org.id)}
+    kept = {notice_id: entry for notice_id, entry in _resolved(org).items() if notice_id not in wanted}
     _save(db, org, kept, ids)
     return listing(db, org)

@@ -24,8 +24,8 @@ def to_url(params: dict[str, str]) -> str:
     date = text(params, "date")
     try:
         datetime.date.fromisoformat(date)
-    except ValueError as e:
-        raise QueryError(f"date must look like 2026-09-14, got {date!r}") from e
+    except ValueError as error:
+        raise QueryError(f"date must look like 2026-09-14, got {date!r}") from error
     lid, gid = ids.split(":")
     return url(
         "https://asu.libcal.com/r/accessible/availability",

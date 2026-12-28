@@ -44,7 +44,7 @@ def public_cards(fetched: Fetched) -> str:
             _clean(card.select_one(".views-field-field-asu-events-location")),
             urljoin(_PUBLIC, href.split("&")[0] if isinstance(href, str) else ""),
         ]
-        out.append(" | ".join(p for p in parts if p))
+        out.append(" | ".join(part for part in parts if part))
     return "\n".join(out) if out else extract_events(fetched)
 
 

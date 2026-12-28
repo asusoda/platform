@@ -72,5 +72,5 @@ def discord_user_id(client_id: str, client_secret: str, code: str, redirect_uri:
         me = requests.get(DISCORD_ME, headers={"Authorization": f"Bearer {access}"}, timeout=TIMEOUT_SECONDS)
         me.raise_for_status()
         return str(me.json()["id"])
-    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
-        raise SignInError("Discord sign-in failed") from e
+    except (requests.RequestException, ValueError, KeyError, TypeError) as error:
+        raise SignInError("Discord sign-in failed") from error

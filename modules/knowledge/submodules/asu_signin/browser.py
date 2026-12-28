@@ -109,8 +109,8 @@ class Chromium:
                 return context.storage_state()
         except SignInFailed:
             raise
-        except (sso.api().Error, browsers.BrowserConfigError) as e:
-            raise SignInFailed(_reason(e)) from e
+        except (sso.api().Error, browsers.BrowserConfigError) as error:
+            raise SignInFailed(_reason(error)) from error
 
     def load(self, state: dict, url: str) -> Loaded:
         try:
@@ -132,5 +132,5 @@ class Chromium:
                 if sso.is_login_url(again.url):
                     return again
                 return Loaded(url=again.url, status=again.status, html=again.html, state=context.storage_state())
-        except (sso.api().Error, browsers.BrowserConfigError) as e:
-            raise LoadFailed(_reason(e)) from e
+        except (sso.api().Error, browsers.BrowserConfigError) as error:
+            raise LoadFailed(_reason(error)) from error

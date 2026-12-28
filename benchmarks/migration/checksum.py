@@ -44,7 +44,7 @@ def canon(column, v) -> str:
         return repr(float(v))
     if type(t).__name__ == "NullType":  # vector: compare the numbers
         text = v if isinstance(v, str) else "[" + ",".join(str(x) for x in v) + "]"
-        return ",".join(f"{float(x):.4f}" for x in text.strip("[]").split(",") if x)
+        return ",".join(f"{float(part):.4f}" for part in text.strip("[]").split(",") if part)
     if isinstance(v, bytes | memoryview):
         return bytes(v).hex()
     if isinstance(v, decimal.Decimal):
@@ -53,11 +53,11 @@ def canon(column, v) -> str:
 
 
 def table_digest(engine, name, columns) -> tuple[int, str]:
-    names = ", ".join(f'"{c.name}"' for c in columns)
+    names = ", ".join(f'"{column.name}"' for column in columns)
     with engine.connect() as conn:
         rows = conn.exec_driver_sql(f'SELECT {names} FROM "{name}"').all()  # nosec B608 - names from the schema
     # the two databases dont promise the same row order, so sort before hashing.
-    lines = sorted("\x1f".join(canon(c, v) for c, v in zip(columns, row, strict=True)) for row in rows)
+    lines = sorted("\x1f".join(canon(column, v) for column, v in zip(columns, row, strict=True)) for row in rows)
     h = hashlib.sha256()
     for line in lines:
         h.update(line.encode())
@@ -77,7 +77,7 @@ def main() -> int:
         if table.name.startswith(SKIP):
             continue
         pg_table = pg_meta.tables[table.name]
-        columns = [pg_table.c[c.name] for c in table.columns if c.name in pg_table.c]
+        columns = [pg_table.c[column.name] for column in table.columns if column.name in pg_table.c]
         n_src, d_src = table_digest(source, table.name, columns)
         n_pg, d_pg = table_digest(target, table.name, columns)
         same = (n_src, d_src) == (n_pg, d_pg)

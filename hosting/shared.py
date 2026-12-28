@@ -79,8 +79,12 @@ def get_shared(db, name: str) -> dict:
     return service.get_app(db, None, name) | {
         "secrets": _secret_keys(db, name),
         "subscribers": [
-            {"org_id": s.organization_id, "invited": len(s.invited or []), "since": iso(s.created_at)}
-            for s in db.query(SharedAppSubscription).filter_by(app_id=app.id).all()
+            {
+                "org_id": subscription.organization_id,
+                "invited": len(subscription.invited or []),
+                "since": iso(subscription.created_at),
+            }
+            for subscription in db.query(SharedAppSubscription).filter_by(app_id=app.id).all()
         ],
     }
 
@@ -127,8 +131,8 @@ def set_secrets(db, name: str, values: Any, actor: str | None) -> dict:
                 secrets.delete_deployment_secret(db, secret)
             else:
                 secrets.set_deployment_secret(db, secret, value, actor)
-        except secrets.SecretsError as e:
-            raise SharedAppError(str(e), 503) from e
+        except secrets.SecretsError as error:
+            raise SharedAppError(str(error), 503) from error
     return {"secrets": _secret_keys(db, name)}
 
 
@@ -139,8 +143,11 @@ def for_org(db, org_id: int) -> list[dict]:
     """The deployed shared apps that orgs subscribe to (those with an access kind), and whether the org subscribes
     and whom it invited. Others, such as the embedding server, are the deployment's own."""
     apps = db.query(App).filter(App.organization_id.is_(None), App.current_tag.isnot(None)).order_by(App.name).all()
-    apps = [a for a in apps if (base.manifest_of(a).get("access") or {}).get("kind")]
-    mine = {s.app_id: s for s in db.query(SharedAppSubscription).filter_by(organization_id=org_id).all()}
+    apps = [shared_app for shared_app in apps if (base.manifest_of(shared_app).get("access") or {}).get("kind")]
+    mine = {
+        subscription.app_id: subscription
+        for subscription in db.query(SharedAppSubscription).filter_by(organization_id=org_id).all()
+    }
     out = []
     for app in apps:
         sub = mine.get(app.id)
@@ -176,16 +183,16 @@ def _vaultwarden_invite(db, app: App, emails: list[str]) -> dict[str, str]:
     session.headers["User-Agent"] = "Platform shared apps"
     try:
         login = session.post(f"{url}/admin", data={"token": token}, timeout=TIMEOUT_SECONDS, allow_redirects=False)
-    except requests.RequestException as e:
-        raise SharedAppError(f"The vault did not answer: {type(e).__name__}", 502) from e
+    except requests.RequestException as error:
+        raise SharedAppError(f"The vault did not answer: {type(error).__name__}", 502) from error
     if login.status_code >= 400 or "VW_ADMIN" not in session.cookies:
         raise SharedAppError("The vault refused the admin token. Ask the superadmin to save it again", 502)
     results = {}
     for email in emails:
         try:
             response = session.post(f"{url}/admin/invite", json={"email": email}, timeout=TIMEOUT_SECONDS)
-        except requests.RequestException as e:
-            results[email] = f"not invited: {type(e).__name__}"
+        except requests.RequestException as error:
+            results[email] = f"not invited: {type(error).__name__}"
             continue
         if response.status_code < 400:
             results[email] = "invited"

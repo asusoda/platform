@@ -84,7 +84,7 @@ def alerts_delete(db, org, caller, ids: list[int]):
     known = {row.id for row in rows}
     missing = sorted(set(ids) - known)
     if missing:
-        raise ToolError(f"No destinations with ids {', '.join(str(i) for i in missing)}", 404)
+        raise ToolError(f"No destinations with ids {', '.join(str(missing_id) for missing_id in missing)}", 404)
     for destination_id in sorted(known):
         service.delete(db, org, destination_id)
     return {"deleted": sorted(known)}

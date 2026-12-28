@@ -54,7 +54,9 @@ def _server_apps(db, org_id: int) -> list[App]:
 
 def server_memory(db, org_id: int, skip: str | None = None) -> int:
     """The memory in MB of the org's apps on This server, from their manifests, without the app named skip."""
-    return sum(int(json.loads(str(a.manifest)).get("memory") or 0) for a in _server_apps(db, org_id) if a.name != skip)
+    return sum(
+        int(json.loads(str(app.manifest)).get("memory") or 0) for app in _server_apps(db, org_id) if app.name != skip
+    )
 
 
 limits.declare(
@@ -87,16 +89,16 @@ def check_server(db, org_id: int, name: str, manifest: dict, new: bool) -> None:
     limits.check(db, org_id, SERVER_MEMORY_LIMIT, add=after - current)
 
 
-def deployment_dict(d: AppDeployment) -> dict:
+def deployment_dict(deployment: AppDeployment) -> dict:
     return {
-        "id": d.id,
-        "tag": d.tag,
-        "status": d.status,
-        "actor": d.actor,
-        "error": d.error,
-        "manifest_ref": d.manifest_ref,
-        "started_at": iso(d.started_at),
-        "finished_at": iso(d.finished_at),
+        "id": deployment.id,
+        "tag": deployment.tag,
+        "status": deployment.status,
+        "actor": deployment.actor,
+        "error": deployment.error,
+        "manifest_ref": deployment.manifest_ref,
+        "started_at": iso(deployment.started_at),
+        "finished_at": iso(deployment.finished_at),
     }
 
 
@@ -195,15 +197,15 @@ def _take_pod(db, org_id: int | None, app: App, pod_id: Any) -> None:
         raise AppError("The app already has a pod", 409)
     try:
         found = base.client_for(db, org_id, hosting.DEFAULT).get_pod(pod_id)
-    except hosting.HostingError as e:
-        raise AppError(e.message, 502) from e
+    except hosting.HostingError as error:
+        raise AppError(error.message, 502) from error
     if found is None:
         raise AppError("The org's RunPod key finds no pod with this id", 404)
     app.pod_id = pod_id
 
 
 def list_apps(db, org_id: int | None) -> list[dict]:
-    return [app_dict(db, a) for a in db.query(App).filter_by(organization_id=org_id).order_by(App.name).all()]
+    return [app_dict(db, app) for app in db.query(App).filter_by(organization_id=org_id).order_by(App.name).all()]
 
 
 def get_app(db, org_id: int | None, name: str) -> dict:
@@ -218,9 +220,9 @@ def delete_app(db, org_id: int | None, name: str) -> dict:
     if pod_id and app.provider == SERVER:
         try:
             base.client_for(db, org_id, SERVER).delete_pod(str(pod_id))
-        except hosting.HostingError as e:
-            if e.status != 404:
-                raise AppError(f"The container was not removed: {e.message}", 502) from e
+        except hosting.HostingError as error:
+            if error.status != 404:
+                raise AppError(f"The container was not removed: {error.message}", 502) from error
         pod_id = None
     db.query(AppDeployment).filter_by(app_id=app.id).delete(synchronize_session=False)
     if org_id is not None:
@@ -239,7 +241,7 @@ def deployments(db, org_id: int | None, name: str, limit: int = 20) -> list[dict
         .limit(max(1, min(limit, 100)))
         .all()
     )
-    return [deployment_dict(d) for d in rows]
+    return [deployment_dict(deployment) for deployment in rows]
 
 
 def pod(db, org_id: int | None, name: str) -> dict | None:
@@ -248,8 +250,8 @@ def pod(db, org_id: int | None, name: str) -> dict | None:
         return None
     try:
         return base.client_for(db, org_id, str(app.provider)).get_pod(str(app.pod_id))
-    except hosting.HostingError as e:
-        raise AppError(e.message, 502) from e
+    except hosting.HostingError as error:
+        raise AppError(error.message, 502) from error
 
 
 ACTIONS = ("start", "stop", "restart")
@@ -273,8 +275,8 @@ def app_action(db, org_id: int | None, name: str, action: Any) -> dict:
     try:
         act(pod_id)
         found = client.get_pod(pod_id)
-    except hosting.HostingError as e:
-        raise AppError(f"{action.capitalize()} failed: {e.message}", 502) from e
+    except hosting.HostingError as error:
+        raise AppError(f"{action.capitalize()} failed: {error.message}", 502) from error
     logger.info("app %s app=%s org=%s", action, name, org_id)
     return {"action": action, "pod": found}
 
@@ -290,5 +292,5 @@ def app_logs(db, org_id: int | None, name: str, lines: Any = 200) -> dict:
         raise AppError(f"{base.provider_of(app).title} shows logs in its own console", 409)
     try:
         return {"logs": read(str(app.pod_id), max(1, min(lines, MAX_LOG_LINES)))}
-    except hosting.HostingError as e:
-        raise AppError(f"Logs could not be read: {e.message}", 502) from e
+    except hosting.HostingError as error:
+        raise AppError(f"Logs could not be read: {error.message}", 502) from error

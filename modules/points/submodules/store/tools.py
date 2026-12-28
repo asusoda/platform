@@ -22,7 +22,7 @@ PRODUCT = {
     module="points.store",
 )
 def store_products(db, org, caller):
-    return {"products": [service.product_dict(p) for p in service.products(db, int(org.id))]}
+    return {"products": [service.product_dict(product) for product in service.products(db, int(org.id))]}
 
 
 @tool(

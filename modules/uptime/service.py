@@ -93,9 +93,9 @@ def _check_url(url: object) -> str:
     except net.NoHost:
         # A host that does not resolve now can resolve later. Each check reports it as down.
         pass
-    except ValueError as e:
+    except ValueError as error:
         # NotPublic, and the ValueError of a bad port, IPv6 address or host name
-        raise UptimeError(str(e) or "target must be an http or https URL") from e
+        raise UptimeError(str(error) or "target must be an http or https URL") from error
     return url
 
 
@@ -162,7 +162,11 @@ def _uptime(db, ids: list[int], since: datetime.datetime) -> dict[int, float]:
         .group_by(UptimeCheck.monitor_id)
         .all()
     )
-    return {int(monitor_id): round(100 * int(up or 0) / int(total), 2) for monitor_id, total, up in rows if total}
+    return {
+        int(monitor_id): round(100 * int(up_count or 0) / int(total), 2)
+        for monitor_id, total, up_count in rows
+        if total
+    }
 
 
 # we need the newest N, but in the order they happened. so sort newest first, take N, and flip it.
@@ -195,16 +199,19 @@ def _describe(monitor: UptimeMonitor, recent: list[UptimeCheck], day: float | No
         "last_check": _check_dict(last) if last else None,
         "uptime_24h": day,
         "uptime_7d": week,
-        "recent": [_check_dict(c) for c in recent],
+        "recent": [_check_dict(check) for check in recent],
     }
 
 
 def _describe_all(db, monitors: list[UptimeMonitor], limit: int, now: datetime.datetime | None = None) -> list[dict]:
     now = now or utcnow()
-    ids = [m.id for m in monitors]
+    ids = [monitor.id for monitor in monitors]
     day = _uptime(db, ids, now - datetime.timedelta(days=1))
     week = _uptime(db, ids, now - datetime.timedelta(days=7))
-    return [_describe(m, _recent(db, m.id, limit), day.get(m.id), week.get(m.id)) for m in monitors]
+    return [
+        _describe(monitor, _recent(db, monitor.id, limit), day.get(monitor.id), week.get(monitor.id))
+        for monitor in monitors
+    ]
 
 
 def list_monitors(db, org_id: int) -> list[dict]:
@@ -257,7 +264,10 @@ def watch_app(db, org_id: int, name: str) -> None:
 def forget_app(db, org_id: int, name: str) -> None:
     """Delete the monitors of a Hosting app and their checks. The caller commits."""
     ids = [
-        i for (i,) in db.query(UptimeMonitor.id).filter_by(organization_id=org_id, target_kind="app", target=name).all()
+        monitor_id
+        for (monitor_id,) in db.query(UptimeMonitor.id)
+        .filter_by(organization_id=org_id, target_kind="app", target=name)
+        .all()
     ]
     if ids:
         db.query(UptimeCheck).filter(UptimeCheck.monitor_id.in_(ids)).delete(synchronize_session=False)
@@ -302,7 +312,7 @@ def delete_monitors(db, org_id: int, monitor_ids: list[int]) -> dict:
         db.query(UptimeCheck).filter_by(monitor_id=monitor.id).delete()
         db.delete(monitor)
     db.commit()
-    return {"deleted": [m.id for m in monitors]}
+    return {"deleted": [row.id for row in monitors]}
 
 
 def _app_url(app: App) -> tuple[str | None, str | None]:
@@ -313,11 +323,11 @@ def _app_url(app: App) -> tuple[str | None, str | None]:
         try:
             provider = hosting.get(str(app.provider or hosting.DEFAULT))
             return provider.proxy_url(str(app.pod_id), int(health["port"]), str(health["path"])), None
-        except hosting.ProviderError as e:
-            return None, e.message
-        except hosting.HostingError as e:
+        except hosting.ProviderError as error:
+            return None, error.message
+        except hosting.HostingError as error:
             if not manifest.get("url"):
-                return None, e.message
+                return None, error.message
     if manifest.get("url"):
         return str(manifest["url"]), None
     return None, f"The app {app.name} has no pod and no url yet"
@@ -362,7 +372,7 @@ def _run(job: tuple[Job, int]) -> probe.Result:
 
 def _announce(monitor: UptimeMonitor, check: UptimeCheck) -> None:
     """Send monitor.down or monitor.up for a monitor whose state changed. emit() also saves the notification."""
-    up = bool(check.up)
+    up_count = bool(check.up)
     fields = [("Target", str(monitor.target))]
     if check.status_code is not None:
         fields.append(("Status", str(check.status_code)))
@@ -371,11 +381,11 @@ def _announce(monitor: UptimeMonitor, check: UptimeCheck) -> None:
     if check.error:
         fields.append(("Error", str(check.error)))
     message = events.Message(
-        title=f"Monitor {monitor.name} is {'up' if up else 'down'}",
+        title=f"Monitor {monitor.name} is {'up' if up_count else 'down'}",
         fields=tuple(fields),
-        color=events.GREEN if up else events.RED,
+        color=events.GREEN if up_count else events.RED,
     )
-    events.emit(monitor.organization_id, "monitor.up" if up else "monitor.down", message)
+    events.emit(monitor.organization_id, "monitor.up" if up_count else "monitor.down", message)
 
 
 def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = None) -> list[dict]:
@@ -395,21 +405,21 @@ def check(db, monitors: list[UptimeMonitor], now: datetime.datetime | None = Non
     out = []
     for monitor, result in zip(monitors, results, strict=True):
         error = result.error
-        up = bool(result.ok)
+        up_count = bool(result.ok)
         if result.ok is None and result.status_code is not None:
-            up = status_matches(str(monitor.expected_status), result.status_code)
-            if not up:
+            up_count = status_matches(str(monitor.expected_status), result.status_code)
+            if not up_count:
                 error = f"Status {result.status_code}, expected {monitor.expected_status}"
         row = UptimeCheck(
             monitor_id=monitor.id,
             checked_at=now,
-            up=up,
+            up=up_count,
             status_code=result.status_code,
             latency_ms=result.latency_ms,
             error=error[:500] if error else None,
         )
         db.add(row)
-        state = "up" if up else "down"
+        state = "up" if up_count else "down"
         if state != monitor.state:
             # a brand new monitor thats up is not news. a brand new monitor thats down is.
             if monitor.state is not None or state == "down":
@@ -459,7 +469,7 @@ def check_due(db, now: datetime.datetime | None = None) -> dict:
     if not monitors:
         return {"checked": 0, "down": 0}
     results = check(db, monitors, now)
-    counts = {"checked": len(results), "down": sum(1 for r in results if not r["up"])}
+    counts = {"checked": len(results), "down": sum(1 for result in results if not result["up"])}
     logger.info("uptime checks %s", counts)
     return counts
 

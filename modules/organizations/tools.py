@@ -14,7 +14,7 @@ def org_info(db, org, caller):
         "name": org.name,
         "prefix": org.prefix,
         "description": org.description,
-        "modules": {m["name"]: m["enabled"] for m in service.module_states(org)},
+        "modules": {state["name"]: state["enabled"] for state in service.module_states(org)},
     }
 
 
@@ -32,8 +32,8 @@ def org_info(db, org, caller):
 def org_set_modules(db, org, caller, modules: dict):
     try:
         return {"modules": service.set_modules(db, org, modules)}
-    except service.ModuleError as e:
-        raise ToolError(str(e), 400) from e
+    except service.ModuleError as error:
+        raise ToolError(str(error), 400) from error
 
 
 @tool(
@@ -124,8 +124,8 @@ def secrets_list(db, org, caller):
 def secrets_set(db, org, caller, name: str, value: str):
     try:
         service.save_secret(db, int(org.id), name, value, caller.actor)
-    except secrets.SecretsError as e:
-        raise ToolError(str(e), 503 if "SECRETS_KEY" in str(e) else 400) from e
+    except secrets.SecretsError as error:
+        raise ToolError(str(error), 503 if "SECRETS_KEY" in str(error) else 400) from error
     return {"name": name, "set": True}
 
 

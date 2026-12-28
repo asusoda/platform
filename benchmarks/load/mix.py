@@ -23,16 +23,16 @@ def main():
     a = p.parse_args()
     auth = {"Authorization": f"Bearer {token_manager.generate_token(username='bench', discord_id=OFFICER)}"}
     orgs = range(a.orgs)
-    public = [{"method": "GET", "url": f"{a.base}/api/public/org{i}/leaderboard"} for i in orgs]
-    users = [{"method": "GET", "url": f"{a.base}/api/points/org{i}/users", "headers": auth} for i in orgs]
+    public = [{"method": "GET", "url": f"{a.base}/api/public/org{org_id}/leaderboard"} for org_id in orgs]
+    users = [{"method": "GET", "url": f"{a.base}/api/points/org{org_id}/users", "headers": auth} for org_id in orgs]
     assign = [
         {
             "method": "POST",
-            "url": f"{a.base}/api/points/org{i}/assign_points",
+            "url": f"{a.base}/api/points/org{org_id}/assign_points",
             "headers": auth,
-            "json": {"user_identifier": f"m{j}@org{i}.test", "points": 1, "event": "bench"},
+            "json": {"user_identifier": f"m{j}@org{org_id}.test", "points": 1, "event": "bench"},
         }
-        for i in orgs
+        for org_id in orgs
         for j in range(0, a.members, max(1, a.members // 50))
     ]
     if a.scenario == "public_leaderboard":
@@ -42,7 +42,9 @@ def main():
     elif a.scenario == "assign_points":
         mix = assign
     else:  # 90% officer member-list reads, 10% point awards, across all orgs
-        mix = [{**r, "weight": 90 / len(users)} for r in users] + [{**r, "weight": 10 / len(assign)} for r in assign]
+        mix = [{**user, "weight": 90 / len(users)} for user in users] + [
+            {**r, "weight": 10 / len(assign)} for r in assign
+        ]
     print(json.dumps(mix))
 
 

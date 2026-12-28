@@ -50,7 +50,7 @@ def _meminfo() -> dict[str, int]:
 def _load() -> list[float] | None:
     raw = _read("/proc/loadavg")
     try:
-        return [float(x) for x in raw.split()[:3]] if raw else None
+        return [float(number) for number in raw.split()[:3]] if raw else None
     except ValueError:
         return None
 

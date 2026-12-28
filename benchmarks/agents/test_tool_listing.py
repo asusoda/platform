@@ -22,7 +22,9 @@ OUT = Path(os.environ.get("LISTING_OUT", Path(__file__).with_name("tool_listing.
 
 
 def size(tools) -> int:
-    keep = [{k: t.get(k) for k in ("name", "description", "input_schema", "inputSchema") if k in t} for t in tools]
+    keep = [
+        {k: tool.get(k) for k in ("name", "description", "input_schema", "inputSchema") if k in tool} for tool in tools
+    ]
     return len(json.dumps(keep, separators=(",", ":")).encode())
 
 

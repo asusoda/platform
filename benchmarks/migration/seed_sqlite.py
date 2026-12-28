@@ -46,8 +46,8 @@ BATCH = 1000
 # something up that fits.
 def value(column, rnd: random.Random, pools: dict[tuple[str, str], list]):
     """A random value for column that Postgres accepts, or a foreign key to an existing row."""
-    for fk in column.foreign_keys:
-        ids = pools.get((fk.column.table.name, fk.column.name))
+    for foreign_key in column.foreign_keys:
+        ids = pools.get((foreign_key.column.table.name, foreign_key.column.name))
         if ids:
             return rnd.choice(ids)
         return None if column.nullable else 1
@@ -127,19 +127,34 @@ def main() -> None:
         "points": a.orgs * a.members * a.points_per_member,
     }
     pools: dict[tuple[str, str], list] = {}
-    referenced = {(fk.column.table.name, fk.column.name) for t in types.sorted_tables for fk in t.foreign_keys}
+    referenced = {
+        (foreign_key.column.table.name, foreign_key.column.name)
+        for candidate in types.sorted_tables
+        for foreign_key in candidate.foreign_keys
+    }
     written, refused = {}, {}
     with lite.begin() as conn:
         for table in types.sorted_tables:
             if table.name in SKIP or table.name not in lite_meta.tables:
                 continue
             target = lite_meta.tables[table.name]
-            columns = [c for c in table.columns if c.name in target.c and not (c.primary_key and c.autoincrement)]
-            pk_auto = [c for c in table.primary_key.columns if c.autoincrement is not False and c.name == "id"]
+            columns = [
+                column
+                for column in table.columns
+                if column.name in target.c and not (column.primary_key and column.autoincrement)
+            ]
+            pk_auto = [
+                column
+                for column in table.primary_key.columns
+                if column.autoincrement is not False and column.name == "id"
+            ]
             if not pk_auto:
-                columns = [c for c in table.columns if c.name in target.c]
+                columns = [column for column in table.columns if column.name in target.c]
             n = size.get(table.name, a.rows)
-            rows = [{c.name: as_stored(target.c[c.name], value(c, rnd, pools)) for c in columns} for _ in range(n)]
+            rows = [
+                {column.name: as_stored(target.c[column.name], value(column, rnd, pools)) for column in columns}
+                for _ in range(n)
+            ]
             ok = 0
             for i in range(0, len(rows), BATCH):
                 chunk = rows[i : i + BATCH]

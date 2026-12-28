@@ -40,7 +40,7 @@ CHECK_MARK = "✅"
 def question_embed(question: dict, is_daily: bool = False) -> dict:
     """The Discord embed for a question, as the API's JSON."""
     # Topics give away the intended approach, so they sit behind a spoiler
-    tags = " ".join(f"`{t['name']}`" for t in question.get("topicTags", []))
+    tags = " ".join(f"`{tag['name']}`" for tag in question.get("topicTags", []))
     title_prefix = "\U0001f4c5 Daily Challenge" if is_daily else "\U0001f3b2 Random Problem"
     embed: dict[str, Any] = {
         "title": f"{title_prefix} — {question['title']}",
@@ -80,7 +80,7 @@ def _zone() -> ZoneInfo:
 
 def _time(value: object, name: str) -> datetime.time:
     try:
-        hour, minute = (int(x) for x in str(value).split(":")[:2])
+        hour, minute = (int(part) for part in str(value).split(":")[:2])
         return datetime.time(hour, minute)
     except ValueError:
         logger.warning("%s %r is not HH:MM, using 09:00", name, value)
@@ -180,11 +180,11 @@ def _post(db, target: Target, today: datetime.date, question: dict, send, react)
     title = f"Daily LeetCode: {question['title']}"
     try:
         message = send(config.BOT_TOKEN, target.channel_id, payload)
-    except DiscordUnavailable as e:
+    except DiscordUnavailable as error:
         # Give the day back so the next run tries again
         db.query(LeetCodeDaily).filter_by(post_date=today, scope=target.scope).delete()
         db.commit()
-        _log_failure(db, target, today, title, f"{type(e).__name__}: {e}")
+        _log_failure(db, target, today, title, f"{type(error).__name__}: {error}")
         raise
     row = db.get(LeetCodeDaily, (today, target.scope))
     row.message_id = str(message["id"])
@@ -271,8 +271,8 @@ def verify(
     posts = [p for p in db.query(LeetCodeDaily).filter_by(post_date=today) if p.message_id is not None]
     if not posts:
         return {"checked": 0, "verified": 0}
-    slugs = {str(p.title_slug) for p in posts}
-    if is_member is None and any(str(p.scope).startswith("org:") for p in posts):
+    slugs = {str(daily.title_slug) for daily in posts}
+    if is_member is None and any(str(daily.scope).startswith("org:") for daily in posts):
         is_member = _member_check()
     pending = service.unsolved_links(db, today)
     verified = 0

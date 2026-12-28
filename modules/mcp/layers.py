@@ -49,7 +49,7 @@ def layer(spec: ToolSpec) -> str:
 def grouped(specs: list[ToolSpec], kind: str) -> dict[str, list[ToolSpec]]:
     """The tools of one layer by domain, in name order."""
     found: dict[str, list[ToolSpec]] = {}
-    for spec in sorted(specs, key=lambda s: s.name):
+    for spec in sorted(specs, key=lambda tool: tool.name):
         if layer(spec) == kind:
             found.setdefault(domain(spec.name), []).append(spec)
     return found
@@ -64,10 +64,10 @@ def owner(name: str, specs: list[ToolSpec]) -> str:
     of its tools belong to, else the domain name.
     """
     found = [spec.module for spec in specs if spec.module]
-    named = [m for m in found if m == name or m.endswith(f".{name}")]
+    named = [module for module in found if module == name or module.endswith(f".{name}")]
     if named:
         return named[0]
-    if any(m.partition(".")[0] == name for m in found):
+    if any(module.partition(".")[0] == name for module in found):
         return name
     counts = Counter(found)
     return counts.most_common(1)[0][0] if counts else name

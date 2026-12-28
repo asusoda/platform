@@ -80,9 +80,10 @@ def officer_orgs(db, discord_id: str, org_id: int | None = None) -> list[Organiz
     if not directory.is_ready():
         raise DiscordUnavailable("BOT_TOKEN is not set")
     guilds = {
-        str(g) for g in directory.officer_guilds(discord_id, [(str(o.guild_id), o.officer_role_id) for o in orgs])
+        str(guild)
+        for guild in directory.officer_guilds(discord_id, [(str(org.guild_id), org.officer_role_id) for org in orgs])
     }
-    return [o for o in orgs if str(o.guild_id) in guilds]
+    return [org for org in orgs if str(org.guild_id) in guilds]
 
 
 def signed_in(db, row: OAuthRequest, discord_id: str, org_ids: list[int]) -> str:
@@ -108,8 +109,8 @@ def approve(db, row: OAuthRequest, organization_id: int, scopes: list[str], limi
         raise OAuthError("Choose one or more scopes")
     try:
         cleaned = machine_tokens.check_limits(limits)
-    except machine_tokens.TokenError as e:
-        raise OAuthError(str(e)) from e
+    except machine_tokens.TokenError as error:
+        raise OAuthError(str(error)) from error
     code = secrets.token_urlsafe(32)
     row.organization_id = organization_id
     row.scopes = chosen

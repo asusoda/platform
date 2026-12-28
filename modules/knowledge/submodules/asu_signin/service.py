@@ -113,8 +113,8 @@ def _saved(db, org_id: int) -> dict | None:
 def _save(db, org_id: int, value: dict, actor: str | None) -> None:
     try:
         secrets.set_secret(db, org_id, SECRET, json.dumps(value), actor)
-    except secrets.SecretsError as e:
-        raise AsuError(str(e), 409) from e
+    except secrets.SecretsError as error:
+        raise AsuError(str(error), 409) from error
 
 
 def subscribed(db, org_id: int) -> bool:
@@ -216,12 +216,12 @@ def _run(org_id: int, netid: str, password: str, actor: str | None) -> None:
     except BadPassword:
         _fail(org_id, "ASU did not accept the NetID or the password")
         return
-    except (SignInFailed, AsuError) as e:
-        _fail(org_id, _scrub(str(e), netid, password))
+    except (SignInFailed, AsuError) as error:
+        _fail(org_id, _scrub(str(error), netid, password))
         return
     # only the type of the error goes in the log, not its message. we dont know whats inside.
-    except Exception as e:
-        logger.warning("asu sign-in failed org=%s error=%s", org_id, type(e).__name__)
+    except Exception as error:
+        logger.warning("asu sign-in failed org=%s error=%s", org_id, type(error).__name__)
         _fail(org_id, "The sign-in failed on the API. See the error log")
         return
     _update(org_id, state="done", code=None, message="Signed in to ASU.", finished_at=_now())
@@ -275,8 +275,8 @@ def read(db, org_id: int, org_prefix: str, url: str) -> Fetched:
         raise SessionExpired(EXPIRED, 409)
     try:
         loaded = browser().load(saved["state"], url)
-    except LoadFailed as e:
-        raise AsuError(f"Sun Devil Central did not load: {e}", 502) from e
+    except LoadFailed as error:
+        raise AsuError(f"Sun Devil Central did not load: {error}", 502) from error
     if sso.is_login_url(loaded.url):
         _expire(db, org_id, org_prefix)
         raise SessionExpired(EXPIRED, 409)

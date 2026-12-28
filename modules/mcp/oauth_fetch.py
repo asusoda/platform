@@ -51,17 +51,17 @@ def fetch_public(url: str, limit: int) -> Fetched:
     host, port = str(parts.hostname), parts.port or 443
     try:
         address = net.public_addresses(host, port)[0]
-    except (net.NoHost, net.NotPublic) as e:
-        raise OAuthError(str(e)) from e
+    except (net.NoHost, net.NotPublic) as error:
+        raise OAuthError(str(error)) from error
     target = parts.path + (f"?{parts.query}" if parts.query else "")
     connection = _PinnedHTTPSConnection(host, port, address, TIMEOUT_SECONDS)
     try:
         connection.request("GET", target, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
         response = connection.getresponse()
         body = response.read(limit + 1)
-        return Fetched(response.status, {k.lower(): v for k, v in response.getheaders()}, body)
-    except (OSError, http.client.HTTPException) as e:
-        raise OAuthError(f"{url} could not be fetched: {type(e).__name__}") from e
+        return Fetched(response.status, {name.lower(): value for name, value in response.getheaders()}, body)
+    except (OSError, http.client.HTTPException) as error:
+        raise OAuthError(f"{url} could not be fetched: {type(error).__name__}") from error
     finally:
         connection.close()
 

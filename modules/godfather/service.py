@@ -152,9 +152,9 @@ def create_pod(
         db.add(row)
         try:
             db.commit()
-        except IntegrityError as e:
+        except IntegrityError as error:
             db.rollback()
-            raise GodfatherError(CREATE_RUNS, 409) from e
+            raise GodfatherError(CREATE_RUNS, 409) from error
     try:
         created = _launch(db, org_id, provider, client, body)
     except Exception:
@@ -198,16 +198,18 @@ def _launch(db, org_id: int, provider: hosting.HostingProvider, client: hosting.
     """Create the pod on the provider. After a timeout or a 5xx, adopt a pod with the same name that no row has."""
     try:
         created = client.create_pod(body)
-    except hosting.HostingError as e:
-        if not hosting.retryable(e):
-            raise base.hosting_error(e) from e
+    except hosting.HostingError as error:
+        if not hosting.retryable(error):
+            raise base.hosting_error(error) from error
         try:
             created = hosting.find_by_name(provider, client, str(body["name"]), _held(db, org_id, provider.name))
         except hosting.HostingError:
             created = None
         if created is None:
-            raise base.hosting_error(e) from e
-        logger.warning("Godfather create failed, adopted the pod org=%s pod=%s: %s", org_id, created["id"], e.message)
+            raise base.hosting_error(error) from error
+        logger.warning(
+            "Godfather create failed, adopted the pod org=%s pod=%s: %s", org_id, created["id"], error.message
+        )
     if not isinstance(created, dict) or not created.get("id"):
         raise GodfatherError(f"{provider.title} did not return a pod id", 424)
     return created
@@ -251,7 +253,7 @@ def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.H
     provider = base.provider_of(old)
     client = client or base.get_client(db, org_id, provider.name)
     saved = cast(dict, old.config) or {}
-    data = {k: saved[k] for k in RECREATE_KEYS if k in saved}
+    data = {key: saved[key] for key in RECREATE_KEYS if key in saved}
     body, settings, info = _prepare(db, org_id, data, default_image)
     created = _launch(db, org_id, provider, client, body)
     row = _row(org_id, provider, settings, info)
@@ -269,9 +271,9 @@ def recreate(db, org_id: int, pod_id: str, default_image: str, client: hosting.H
     db.commit()
     try:
         client.delete_pod(pod_id)
-    except hosting.HostingError as e:
-        if e.status != 404:
-            logger.warning("Godfather recreate left the old pod org=%s pod=%s: %s", org_id, pod_id, e.message)
+    except hosting.HostingError as error:
+        if error.status != 404:
+            logger.warning("Godfather recreate left the old pod org=%s pod=%s: %s", org_id, pod_id, error.message)
     logger.info("Godfather pod recreated org=%s old=%s new=%s", org_id, pod_id, row.pod_id)
     base.announce(org_id, str(row.name), str(row.pod_id), "recreate", "an officer or a tool")
     return {"id": row.pod_id, "replaced": pod_id, "env_not_copied": list(saved.get("env_names") or [])}
@@ -311,7 +313,7 @@ def update_pod(db, org_id: int, pod_id: str, data: object) -> dict:
         setup = member_setup(data["member_setup"])
         if setup and not setup_supported(row.image_version):
             raise GodfatherError(f"{SETUP_NEEDS_IMAGE}. Recreate the pod first.", 422)
-        saved = {k: v for k, v in (cast(dict, row.config) or {}).items() if k != "member_setup"}
+        saved = {key: value for key, value in (cast(dict, row.config) or {}).items() if key != "member_setup"}
         # member_setup_clear asks the next connection to remove the files from the pod
         saved |= {"member_setup": setup} if setup else {"member_setup_clear": True}
         row.config = saved
@@ -347,11 +349,11 @@ def act(
     else:
         try:
             client.delete_pod(pod_id)
-        except hosting.HostingError as e:
+        except hosting.HostingError as error:
             # we wanted it gone, and its gone. so thats a success.
             # A pod already deleted on the provider is forgotten here too
-            if e.status != 404:
-                raise base.hosting_error(e) from e
+            if error.status != 404:
+                raise base.hosting_error(error) from error
             logger.info("Godfather pod already gone on %s org=%s pod=%s", row.provider, org_id, pod_id)
         from modules.godfather.schedule import delete_pod_sessions
 

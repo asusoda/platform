@@ -70,16 +70,16 @@ def declare_prefix(prefix: str, description: str) -> None:
 def _allowed(name: str) -> bool:
     if name in KNOWN:
         return True
-    return any(name.startswith(p) and len(name) > len(p) and len(name) <= 100 for p in PREFIXES)
+    return any(name.startswith(prefix) and len(name) > len(prefix) and len(name) <= 100 for prefix in PREFIXES)
 
 
 # a list of keys, thats how you change the key without downtime. MultiFernet encrypts with the first one and tries
 # all of them to decrypt. put the new one in front, save everything again, remove the old one.
 def _fernet() -> MultiFernet | None:
-    keys = [k.strip() for k in os.environ.get("SECRETS_KEY", "").split(",") if k.strip()]
+    keys = [key.strip() for key in os.environ.get("SECRETS_KEY", "").split(",") if key.strip()]
     if not keys:
         return None
-    return MultiFernet([Fernet(k) for k in keys])
+    return MultiFernet([Fernet(key) for key in keys])
 
 
 def configured() -> bool:
@@ -216,4 +216,4 @@ def delete_deployment_secret(db, name: str) -> bool:
 
 def deployment_secret_names(db, prefix: str) -> list[str]:
     """The names of the deployment secrets that start with prefix. Never the values."""
-    return sorted(n for (n,) in db.query(DeploymentSecret.name).filter(DeploymentSecret.name.startswith(prefix)))
+    return sorted(name for (name,) in db.query(DeploymentSecret.name).filter(DeploymentSecret.name.startswith(prefix)))

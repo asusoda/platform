@@ -227,7 +227,7 @@ def _matching(db, organization_id, ids: list[int] | None, event: str | None) -> 
     rows = query.order_by(Points.id).all()
     missing = sorted(set(ids or []) - {cast(int, row.id) for row in rows})
     if missing:
-        raise PointsError(f"No point entries with ids {', '.join(str(i) for i in missing)}", 404)
+        raise PointsError(f"No point entries with ids {', '.join(str(user_id) for user_id in missing)}", 404)
     if not rows:
         raise PointsError("No point entries match", 404)
     return rows
@@ -396,7 +396,7 @@ def member_points(db, organization: Organization, user_identifier: str, show_det
         "user": {"id": user.id, "name": user.name, "email": user.email, "username": user.username, **details},
         "organization": _org_json(organization),
         "total_points": total_points(db, user.id, organization.id) or 0,
-        "points_history": [history_json(r) for r in history(db, user.id, organization.id)],
+        "points_history": [history_json(entry) for entry in history(db, user.id, organization.id)],
     }
 
 
@@ -436,7 +436,7 @@ def member_profile(db, organization: Organization, discord_id, member_user_id, d
         raise PointsError("User not found", 404)
     membership = users.active_membership(db, user.id, organization.id)
     orgs = member_orgs(db, user.id, organization.id)
-    current_points = next((o["points"] for o in orgs if o["is_current"]), 0)
+    current_points = next((org["points"] for org in orgs if org["is_current"]), 0)
     return {
         "user": {
             **member_json(user, membership),
@@ -449,5 +449,5 @@ def member_profile(db, organization: Organization, discord_id, member_user_id, d
             "points": current_points,
         },
         "organizations": orgs,
-        "total_points_all_orgs": sum(o["points"] for o in orgs),
+        "total_points_all_orgs": sum(org["points"] for org in orgs),
     }

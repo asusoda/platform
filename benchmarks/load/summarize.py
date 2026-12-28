@@ -23,13 +23,13 @@ def main():
         "| variant | scenario | clients | runs | req/s median (min-max) | p50 ms | p95 ms | p99 ms (min-max) | errors |"
     )
     print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-    for (variant, scenario, c), rs in sorted(groups.items()):
-        rps = [r["rps_ok"] for r in rs]
-        p99 = [r["p99_ms"] for r in rs if r["p99_ms"] is not None]
-        med = lambda k, rs=rs: statistics.median(r[k] for r in rs if r[k] is not None)  # noqa: E731
-        errors = sum(sum(r["errors"].values()) for r in rs)
+    for (variant, scenario, c), rows in sorted(groups.items()):
+        rps = [r["rps_ok"] for r in rows]
+        p99 = [r["p99_ms"] for r in rows if r["p99_ms"] is not None]
+        med = lambda k, rows=rows: statistics.median(r[k] for r in rows if r[k] is not None)  # noqa: E731
+        errors = sum(sum(r["errors"].values()) for r in rows)
         print(
-            f"| {variant} | {scenario} | {c} | {len(rs)} | {statistics.median(rps):.1f} ({min(rps):.1f}-{max(rps):.1f}) "
+            f"| {variant} | {scenario} | {c} | {len(rows)} | {statistics.median(rps):.1f} ({min(rps):.1f}-{max(rps):.1f}) "
             f"| {med('p50_ms'):.1f} | {med('p95_ms'):.1f} | {statistics.median(p99):.1f} ({min(p99):.1f}-{max(p99):.1f}) "
             f"| {errors} |"
         )

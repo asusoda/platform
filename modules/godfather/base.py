@@ -57,8 +57,8 @@ def get_provider(name: object) -> hosting.HostingProvider:
     """The hosting provider of this name, when it can run Godfather pods. Raises GodfatherError."""
     try:
         provider = hosting.get(name)
-    except hosting.ProviderError as e:
-        raise GodfatherError(e.message, e.status) from e
+    except hosting.ProviderError as error:
+        raise GodfatherError(error.message, error.status) from error
     if not provider.godfather:
         raise GodfatherError(f"{provider.title} cannot run Godfather pods: they need an SSH address", 400)
     return provider
@@ -72,8 +72,8 @@ def get_client(db, org_id: int, provider: str = hosting.DEFAULT) -> hosting.Host
     """The org's client of a provider. Raises GodfatherError when the org has no key for it."""
     try:
         return get_provider(provider).client(db, org_id)
-    except hosting.ProviderError as e:
-        raise GodfatherError(e.message, e.status) from e
+    except hosting.ProviderError as error:
+        raise GodfatherError(error.message, error.status) from error
 
 
 def hosting_error(e: hosting.HostingError) -> GodfatherError:
@@ -86,8 +86,8 @@ def call(fn, *args):
     """Call a provider client method. A HostingError becomes a GodfatherError."""
     try:
         return fn(*args)
-    except hosting.HostingError as e:
-        raise hosting_error(e) from e
+    except hosting.HostingError as error:
+        raise hosting_error(error) from error
 
 
 class Clients:

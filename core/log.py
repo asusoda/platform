@@ -27,7 +27,7 @@ class JsonFormatter(logging.Formatter):
             "msg": message,
         }
         if record.name in _STRUCTURED_LOGGERS:
-            entry.update({k: (None if v == "None" else v) for k, v in _PAIR.findall(message)})
+            entry.update({key: (None if value == "None" else value) for key, value in _PAIR.findall(message)})
         if record.exc_info:
             entry["exc"] = self.formatException(record.exc_info)
         return json.dumps(entry, default=str)

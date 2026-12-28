@@ -39,7 +39,7 @@ _MODULES = (
 )
 
 QUERIES: tuple[QuerySource, ...] = (
-    *(m.QUERY for m in _MODULES),
+    *(module.QUERY for module in _MODULES),
     sun_devil_central.CLUBS,
     sun_devil_central.CLUB_EVENTS,
 )

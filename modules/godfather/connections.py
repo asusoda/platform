@@ -21,7 +21,7 @@ MEMBER_CONNECTIONS = 10
 
 def accessible_pods(db, org_id: int, discord_id: str, client: hosting.HostingClient | None = None) -> list[dict]:
     """Running pods this member may connect to."""
-    rows = [r for r in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(r, discord_id)]
+    rows = [pod for pod in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(pod, discord_id)]
     if not rows:
         return []
     clients = base.Clients(db, org_id, client)
@@ -35,10 +35,10 @@ def accessible_pods(db, org_id: int, discord_id: str, client: hosting.HostingCli
 
 def member_pods(db, org_id: int, discord_id: str, client: hosting.HostingClient | None = None) -> list[dict]:
     """Every pod this member may connect to, in any state. A provider error gives the pod status UNKNOWN."""
-    rows = [r for r in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(r, discord_id)]
+    rows = [pod for pod in db.query(ComputePod).filter_by(organization_id=org_id) if base.may_connect(pod, discord_id)]
     clients = base.Clients(db, org_id, client)
     pods = []
-    for row in sorted(rows, key=lambda r: str(r.name)):
+    for row in sorted(rows, key=lambda pod: str(pod.name)):
         try:
             status = base.pod_status(base.call(clients(row).get_pod, str(row.pod_id)), str(row.provider))
         except base.GodfatherError:
@@ -64,7 +64,7 @@ def member_connections(db, org_id: int, discord_id: str) -> list[dict]:
         .limit(MEMBER_CONNECTIONS)
         .all()
     )
-    names = {str(r.pod_id): r.name for r in db.query(ComputePod).filter_by(organization_id=org_id)}
+    names = {str(pod.pod_id): pod.name for pod in db.query(ComputePod).filter_by(organization_id=org_id)}
     return [
         {
             "pod_id": row.pod_id,
@@ -157,11 +157,11 @@ def _send_member_setup(db, org_id: int, row: ComputePod, address: tuple[str, int
     try:
         with PodFiles.open(address[0], address[1], backend_private) as pod:
             pod.put_member_setup(setup)
-    except ServiceError as e:
-        logger.warning("godfather member setup not sent org=%s pod=%s: %s", org_id, row.pod_id, e.message)
+    except ServiceError as error:
+        logger.warning("godfather member setup not sent org=%s pod=%s: %s", org_id, row.pod_id, error.message)
         return
     if not setup:
-        row.config = {k: v for k, v in saved.items() if k != "member_setup_clear"}
+        row.config = {key: value for key, value in saved.items() if key != "member_setup_clear"}
         flag_modified(row, "config")
 
 

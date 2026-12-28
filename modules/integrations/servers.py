@@ -152,7 +152,7 @@ def _check_list(value: object, name: str, pattern: re.Pattern, example: str) -> 
 def _github_limits(value: object) -> dict:
     if not isinstance(value, dict) or set(value) - {"repos", "tools"}:
         raise machine_tokens.TokenError("github limits take repos and tools")
-    given: dict[str, object] = {str(k): v for k, v in value.items()}
+    given: dict[str, object] = {str(key): item for key, item in value.items()}
     cleaned = {}
     if given.get("repos") is not None:
         cleaned["repos"] = _check_list(

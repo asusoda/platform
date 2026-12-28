@@ -81,36 +81,38 @@ def view_function(endpoint):
 
 def main_() -> None:
     manifest.load_tools()
-    rules = [r for r in main.app.url_map.iter_rules() if r.endpoint != "static"]
-    route_methods = sum(len((r.methods or set()) - {"HEAD", "OPTIONS"}) for r in rules)
+    rules = [rule for rule in main.app.url_map.iter_rules() if rule.endpoint != "static"]
+    route_methods = sum(len((rule.methods or set()) - {"HEAD", "OPTIONS"}) for rule in rules)
     known = service_functions()
 
     tools = list(TOOLS.values())
-    writes = [t for t in tools if not t.read_only]
-    tool_calls = {t.name: called(t.func, known) for t in writes}
-    for t in writes:  # the preview of a confirm tool often calls the same service
-        if t.preview:
-            tool_calls[t.name] |= called(t.preview, known)
+    writes = [tool for tool in tools if not tool.read_only]
+    tool_calls = {tool.name: called(tool.func, known) for tool in writes}
+    for tool in writes:  # the preview of a confirm tool often calls the same service
+        if tool.preview:
+            tool_calls[tool.name] |= called(tool.preview, known)
 
     officer_writes = []
-    for r in rules:
-        methods = (r.methods or set()) & WRITE
-        if not methods or not ("<string:org_prefix>" in r.rule or "<int:org_id>" in r.rule or "<org_prefix>" in r.rule):
+    for rule in rules:
+        methods = (rule.methods or set()) & WRITE
+        if not methods or not (
+            "<string:org_prefix>" in rule.rule or "<int:org_id>" in rule.rule or "<org_prefix>" in rule.rule
+        ):
             continue
-        view = view_function(r.endpoint)
+        view = view_function(rule.endpoint)
         mod = getattr(view, "__module__", "")
-        if ".public" in mod or "member" in r.endpoint:
+        if ".public" in mod or "member" in rule.endpoint:
             continue
         calls = called(view, known)
-        covered = sorted(n for n, c in tool_calls.items() if calls & c)
-        for m in sorted(methods):
-            officer_writes.append({"route": f"{m} {r.rule}", "service_calls": sorted(calls), "tools": covered})
+        covered = sorted(name for name, count in tool_calls.items() if calls & count)
+        for method in sorted(methods):
+            officer_writes.append({"route": f"{method} {rule.rule}", "service_calls": sorted(calls), "tools": covered})
 
-    reachable = [w for w in officer_writes if w["tools"]]
+    reachable = [route for route in officer_writes if route["tools"]]
     out = {
         "modules_in_catalog": len(manifest.CATALOG),
         "layers": len(manifest.LAYERS),
-        "submodules": sum(len(v) for v in manifest.SUBMODULES.values())
+        "submodules": sum(len(names) for names in manifest.SUBMODULES.values())
         if isinstance(manifest.SUBMODULES, dict)
         else None,
         "routes": len(rules),
@@ -118,15 +120,15 @@ def main_() -> None:
         "tools_registered": len(tools),
         "tools_read_only": len(tools) - len(writes),
         "tools_write": len(writes),
-        "tools_need_confirm": sum(1 for t in tools if t.confirm),
-        "tool_groups": len({t.group for t in tools}),
-        "tools_by_group": dict(Counter(t.group for t in tools).most_common()),
+        "tools_need_confirm": sum(1 for tool in tools if tool.confirm),
+        "tool_groups": len({tool.group for tool in tools}),
+        "tools_by_group": dict(Counter(tool.group for tool in tools).most_common()),
         "scopes_declared": len(scopes.SCOPES),
         "admin_scopes": sorted(scopes.ADMIN),
-        "tools_with_admin_scope": sum(1 for t in tools if t.scope in scopes.ADMIN),
+        "tools_with_admin_scope": sum(1 for tool in tools if tool.scope in scopes.ADMIN),
         "officer_write_actions": len(officer_writes),
         "officer_write_actions_reachable_by_tool": len(reachable),
-        "officer_write_actions_without_service_call": sum(1 for w in officer_writes if not w["service_calls"]),
+        "officer_write_actions_without_service_call": sum(1 for route in officer_writes if not route["service_calls"]),
         "detail": officer_writes,
     }
     print(json.dumps(out, indent=1))

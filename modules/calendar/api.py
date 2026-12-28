@@ -29,8 +29,8 @@ def get_organization_events(org_prefix):
     try:
         org = service.find_organization(db, org_prefix)
         return _answer(service.list_events(db, org))
-    except service.CalendarError as e:
-        return _calendar_error(e.message, e.status)
+    except service.CalendarError as error:
+        return _calendar_error(error.message, error.status)
     finally:
         db.close()
 
@@ -49,8 +49,8 @@ def sync_organization_calendar(org_prefix):
     db = db_connect.SessionLocal()
     try:
         return _answer(service.sync_organization(db, _active_org(db, org_prefix)))
-    except service.CalendarError as e:
-        return _calendar_error(e.message, e.status)
+    except service.CalendarError as error:
+        return _calendar_error(error.message, error.status)
     finally:
         db.close()
 
@@ -63,8 +63,8 @@ def setup_organization_calendar(org_prefix):
     try:
         org = _active_org(db, org_prefix)
         calendar_id = service.setup_calendar(db, org)
-    except service.CalendarError as e:
-        return _calendar_error(e.message, e.status)
+    except service.CalendarError as error:
+        return _calendar_error(error.message, error.status)
     finally:
         db.close()
     if not calendar_id:

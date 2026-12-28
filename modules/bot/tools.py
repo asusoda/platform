@@ -40,8 +40,8 @@ def _guild(org) -> str:
 def _run(func):
     try:
         return func()
-    except DiscordUnavailable as e:
-        raise ToolError(f"Discord: {e}", 502) from e
+    except DiscordUnavailable as error:
+        raise ToolError(f"Discord: {error}", 502) from error
 
 
 # a discord id is not random, the first part of it is the time. so "messages from the last 7 days" can be asked as
@@ -91,8 +91,8 @@ def _message_row(message: dict, guild_id: str) -> dict:
         "bot": bool(author.get("bot")),
         "at": message.get("timestamp"),
         "content": (message.get("content") or "")[:MAX_CONTENT],
-        "attachments": [a.get("filename") for a in message.get("attachments") or []],
-        "embeds": [e.get("title") for e in message.get("embeds") or [] if e.get("title")],
+        "attachments": [attachment.get("filename") for attachment in message.get("attachments") or []],
+        "embeds": [embed.get("title") for embed in message.get("embeds") or [] if embed.get("title")],
         "reply_to": str((message.get("message_reference") or {}).get("message_id") or "") or None,
         "url": f"https://discord.com/channels/{guild_id}/{message['channel_id']}/{message['id']}",
     }
@@ -106,8 +106,8 @@ def _history(directory, channel_id: str, limit: int, before: str | None, since: 
         page = directory.messages(channel_id, limit=min(100, limit - len(found)), before=before)
         if not page:
             break
-        page = sorted(page, key=lambda m: int(m["id"]), reverse=True)
-        fresh = [m for m in page if since is None or int(m["id"]) > int(since)]
+        page = sorted(page, key=lambda message: int(message["id"]), reverse=True)
+        fresh = [message for message in page if since is None or int(message["id"]) > int(since)]
         found += fresh
         if len(fresh) < len(page) or len(page) < 100:
             break
@@ -131,7 +131,7 @@ def discord_server(db, org, caller):
         for channel in channels:
             kind = KINDS.get(int(channel.get("type", 0)), "other")
             counts[kind] = counts.get(kind, 0) + 1
-        roles = [{"id": r["id"], "name": r["name"]} for r in directory.get_guild_roles(guild_id)]
+        roles = [{"id": role["id"], "name": role["name"]} for role in directory.get_guild_roles(guild_id)]
         return {"id": guild_id, "name": guild.get("name"), "channels": counts, "roles": roles}
 
     return _run(read)
@@ -155,17 +155,17 @@ def discord_channels(db, org, caller, query: str | None = None):
     guild_id = _guild(org)
 
     def read():
-        rows = [_channel_row(c, guild_id) for c in directory.get_channels(guild_id)]
-        threads = [_channel_row(t, guild_id) for t in directory.active_threads(guild_id)]
-        names = {c["id"]: c["name"] for c in rows if c["kind"] == "category"}
-        channels = [c for c in rows if c["kind"] != "category"]
+        rows = [_channel_row(channel, guild_id) for channel in directory.get_channels(guild_id)]
+        threads = [_channel_row(thread, guild_id) for thread in directory.active_threads(guild_id)]
+        names = {thread["id"]: thread["name"] for thread in rows if thread["kind"] == "category"}
+        channels = [thread for thread in rows if thread["kind"] != "category"]
         if query:
             text = query.lower().lstrip("#")
-            channels = [c for c in channels if text in (c["name"] or "").lower()]
-            threads = [t for t in threads if text in (t["name"] or "").lower()]
+            channels = [channel for channel in channels if text in (channel["name"] or "").lower()]
+            threads = [thread for thread in threads if text in (thread["name"] or "").lower()]
         for row in channels + threads:
             row["category"] = names.get(row["parent_id"] or "")
-        channels.sort(key=lambda c: (c["category"] or "", c["name"] or ""))
+        channels.sort(key=lambda channel: (channel["category"] or "", channel["name"] or ""))
         return {"channels": channels, "threads": threads}
 
     return _run(read)
@@ -198,7 +198,7 @@ def discord_messages(db, org, caller, channel_id: str, limit: int = 50, days: in
         channel = _own_channel(directory, guild_id, channel_id)
         since = _snowflake(datetime.now(UTC) - timedelta(days=days)) if days else None
         found = _history(directory, channel_id, limit, before, since)
-        rows = [_message_row(m, guild_id) for m in found]
+        rows = [_message_row(member, guild_id) for member in found]
         return {
             "channel": {"id": channel_id, "name": channel.get("name")},
             "messages": rows,
@@ -231,14 +231,16 @@ def discord_messages(db, org, caller, channel_id: str, limit: int = 50, days: in
 def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None, days: int = 30, limit: int = 25):
     directory = _directory()
     guild_id = _guild(org)
-    words = [w for w in query.lower().split() if w]
+    words = [word for word in query.lower().split() if word]
 
     def read():
         if channel_ids:
-            targets = [str(_own_channel(directory, guild_id, c)["id"]) for c in channel_ids]
+            targets = [str(_own_channel(directory, guild_id, channel_id)["id"]) for channel_id in channel_ids]
         else:
-            readable = [c for c in directory.get_channels(guild_id) if int(c.get("type", 0)) in (0, 5)]
-            targets = [str(c["id"]) for c in readable]
+            readable = [
+                channel for channel in directory.get_channels(guild_id) if int(channel.get("type", 0)) in (0, 5)
+            ]
+            targets = [str(channel["id"]) for channel in readable]
         since = _snowflake(datetime.now(UTC) - timedelta(days=days))
         # theres no search for us here, so we really read messages and look at them. thats slow, so there is a
         # budget of 2000 and every channel gets its share.
@@ -257,7 +259,7 @@ def discord_search(db, org, caller, query: str, channel_ids=None, author_id=None
             scanned += len(history)
             for message in history:
                 text = (message.get("content") or "").lower()
-                if all(w in text for w in words) and (
+                if all(word in text for word in words) and (
                     author_id is None or str((message.get("author") or {}).get("id")) == author_id
                 ):
                     found.append(_message_row(message, guild_id))
@@ -284,7 +286,7 @@ def discord_pins(db, org, caller, channel_id: str):
 
     def read():
         _own_channel(directory, guild_id, channel_id)
-        return {"pins": [_message_row(m, guild_id) for m in directory.pins(channel_id)]}
+        return {"pins": [_message_row(pin, guild_id) for pin in directory.pins(channel_id)]}
 
     return _run(read)
 

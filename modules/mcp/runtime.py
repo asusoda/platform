@@ -164,7 +164,7 @@ def available(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolS
     """
     org = _org(db, caller)
     local = [spec for spec in TOOLS.values() if _usable(db, spec, org, caller, any_scope=step_up)]
-    return sorted(local + _remote(db, org, caller), key=lambda s: s.name)
+    return sorted(local + _remote(db, org, caller), key=lambda spec: spec.name)
 
 
 def listed(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec]:
@@ -174,7 +174,7 @@ def listed(db, caller: MachineCaller, *, step_up: bool = False) -> list[ToolSpec
         return []
     top = [spec for spec in found if layers.layer(spec) != "module"]
     gates = list(GATEWAYS.values()) if len(top) < len(found) else []
-    return sorted([*top, *gates, BATCH_SPEC, GUIDE_SPEC], key=lambda s: s.name)
+    return sorted([*top, *gates, BATCH_SPEC, GUIDE_SPEC], key=lambda spec: spec.name)
 
 
 def missing_scope(db, caller: MachineCaller, name: str) -> str | None:
@@ -235,8 +235,8 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
         args = dict(arguments or {})
         try:
             jsonschema.validate(args, spec.input_schema)
-        except jsonschema.ValidationError as e:
-            raise ToolError(f"Invalid arguments: {e.message}", 400) from e
+        except jsonschema.ValidationError as error:
+            raise ToolError(f"Invalid arguments: {error.message}", 400) from error
         if name in TOOLS and "additionalProperties" not in spec.input_schema:
             # A module tool takes only the arguments its schema names
             unknown = sorted(set(args) - set(spec.input_schema.get("properties") or {}))
@@ -260,14 +260,14 @@ def call(db, caller: MachineCaller, name: str, arguments: dict | None, *, source
             # Drops the cached org reads of every process, as an HTTP write does
             publish("org")
         return result
-    except ToolError as e:
-        status = e.status
+    except ToolError as error:
+        status = error.status
         db.rollback()
         raise
-    except ServiceError as e:
-        status = e.status
+    except ServiceError as error:
+        status = error.status
         db.rollback()
-        raise ToolError(e.message, e.status) from e
+        raise ToolError(error.message, error.status) from error
     except Exception:
         status = 500
         db.rollback()
@@ -293,8 +293,8 @@ def _batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> di
     args = dict(arguments or {})
     try:
         jsonschema.validate(args, BATCH_SPEC.input_schema)
-    except jsonschema.ValidationError as e:
-        raise ToolError(f"Invalid arguments: {e.message}", 400) from e
+    except jsonschema.ValidationError as error:
+        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
     results = []
     for item in args["calls"]:
         name = item["tool"]
@@ -303,8 +303,8 @@ def _batch(db, caller: MachineCaller, arguments: dict | None, source: str) -> di
                 raise ToolError("A batch cannot hold a batch", 400)
             result = call(db, caller, name, item.get("arguments"), source=source)
             results.append({"tool": name, "ok": True, "result": result, "status": 200})
-        except ToolError as e:
-            results.append({"tool": name, "ok": False, "error": e.message, "status": e.status})
+        except ToolError as error:
+            results.append({"tool": name, "ok": False, "error": error.message, "status": error.status})
             if args.get("stop_on_error") is True:
                 break
     return {"results": results}
@@ -315,8 +315,8 @@ def _guide(arguments: dict | None) -> dict:
     args = dict(arguments or {})
     try:
         jsonschema.validate(args, GUIDE_SPEC.input_schema)
-    except jsonschema.ValidationError as e:
-        raise ToolError(f"Invalid arguments: {e.message}", 400) from e
+    except jsonschema.ValidationError as error:
+        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
     name = args.get("name")
     if name is None:
         return {"skills": layers.guides(), "next": "Call guide with a name, such as platform-mcp."}
@@ -331,8 +331,8 @@ def _gate(db, caller: MachineCaller, spec: ToolSpec, arguments: dict | None, sou
     args = dict(arguments or {})
     try:
         jsonschema.validate(args, spec.input_schema)
-    except jsonschema.ValidationError as e:
-        raise ToolError(f"Invalid arguments: {e.message}", 400) from e
+    except jsonschema.ValidationError as error:
+        raise ToolError(f"Invalid arguments: {error.message}", 400) from error
     action = spec.name.split(".", 1)[1]
     if action == "call":
         tool = args["tool"]

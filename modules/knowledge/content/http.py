@@ -34,8 +34,8 @@ def get_json(url: str, headers: dict[str, str] | None = None) -> Any:
     body = fetch_http(url, headers).body
     try:
         return json.loads(body)
-    except ValueError as e:
-        raise QueryError(f"{url} did not return JSON") from e
+    except ValueError as error:
+        raise QueryError(f"{url} did not return JSON") from error
 
 
 def get_xml(url: str) -> ET.Element:
@@ -43,8 +43,8 @@ def get_xml(url: str) -> ET.Element:
     body = fetch_http(url).body
     try:
         return SafeET.fromstring(body)
-    except (ET.ParseError, DefusedXmlException) as e:
-        raise QueryError(f"{url} did not return a feed") from e
+    except (ET.ParseError, DefusedXmlException) as error:
+        raise QueryError(f"{url} did not return a feed") from error
 
 
 def plain(text: str | None, limit: int) -> str:

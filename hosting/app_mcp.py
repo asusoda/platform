@@ -67,16 +67,16 @@ def _run(db, org_id: int | None, name: str, work) -> Any:
     url = endpoint(app)
     try:
         net.check_public(url)
-    except net.NotPublic as e:
-        raise AppError(str(e)) from e
+    except net.NotPublic as error:
+        raise AppError(str(error)) from error
     token = _token(db, org_id, app)
     try:
         return anyio.run(_session, url, token, work)
-    except TimeoutError as e:
-        raise AppError(f"The MCP server of {name} did not answer within {TIMEOUT_SECONDS} seconds", 504) from e
-    except Exception as e:  # The SDK raises its own and httpx2 errors; each one means the server failed
-        logger.warning("MCP server of app %s failed: %s", name, type(e).__name__)
-        raise AppError(f"The MCP server of {name} failed: {_reason(e)}", 502) from e
+    except TimeoutError as error:
+        raise AppError(f"The MCP server of {name} did not answer within {TIMEOUT_SECONDS} seconds", 504) from error
+    except Exception as error:  # The SDK raises its own and httpx2 errors; each one means the server failed
+        logger.warning("MCP server of app %s failed: %s", name, type(error).__name__)
+        raise AppError(f"The MCP server of {name} failed: {_reason(error)}", 502) from error
 
 
 def _reason(error: BaseException) -> str:
@@ -93,7 +93,8 @@ def list_tools(db, org_id: int | None, name: str) -> list[dict]:
     async def work(session: ClientSession):
         listed = await session.list_tools()
         return [
-            {"name": t.name, "description": t.description or "", "input_schema": t.input_schema} for t in listed.tools
+            {"name": tool.name, "description": tool.description or "", "input_schema": tool.input_schema}
+            for tool in listed.tools
         ]
 
     return _run(db, org_id, name, work)
@@ -104,7 +105,7 @@ def call_tool(db, org_id: int | None, name: str, tool: str, arguments: dict | No
 
     async def work(session: ClientSession):
         result = await session.call_tool(tool, arguments or {})
-        parts = [getattr(c, "text", None) or json.dumps(c.model_dump(mode="json")) for c in result.content]
+        parts = [getattr(block, "text", None) or json.dumps(block.model_dump(mode="json")) for block in result.content]
         text = "\n".join(parts)
         if len(text) > MAX_RESULT_CHARS:
             text = text[:MAX_RESULT_CHARS] + "\n[result cut]"

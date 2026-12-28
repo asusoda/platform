@@ -114,14 +114,18 @@ def _inspect(name: str) -> dict | None:
 
 def managed() -> list[dict]:
     """Every container the runner made, as podman inspect shows it."""
-    names = [n for n in podman("ps", "-a", "--filter", f"label={LABEL}=1", "--format", "{{.Names}}").split() if n]
-    return [info for info in (_inspect(n) for n in names) if info]
+    names = [
+        name for name in podman("ps", "-a", "--filter", f"label={LABEL}=1", "--format", "{{.Names}}").split() if name
+    ]
+    return [info for info in (_inspect(name) for name in names) if info]
 
 
 def _network_members(network: str) -> list[dict]:
     """The containers on a network, running or stopped, as podman inspect shows them."""
-    names = [n for n in podman("ps", "-a", "--filter", f"network={network}", "--format", "{{.Names}}").split() if n]
-    return [info for info in (_inspect(n) for n in names) if info]
+    names = [
+        name for name in podman("ps", "-a", "--filter", f"network={network}", "--format", "{{.Names}}").split() if name
+    ]
+    return [info for info in (_inspect(name) for name in names) if info]
 
 
 def _output(*args: str) -> str:
@@ -251,10 +255,10 @@ def _published(info: dict) -> list[tuple[int, int]]:
     bindings = (info.get("HostConfig") or {}).get("PortBindings") or {}
     return sorted(
         {
-            (int(key.split("/")[0]), int(b["HostPort"]))
+            (int(key.split("/")[0]), int(bind["HostPort"]))
             for key, binds in bindings.items()
-            for b in binds or []
-            if b.get("HostPort")
+            for bind in binds or []
+            if bind.get("HostPort")
         }
     )
 
@@ -275,7 +279,7 @@ def describe(info: dict) -> dict:
         "group": labels.get("platform.group"),
         "memory_mb": _memory_mb(info),
         "cpus": round(int((info.get("HostConfig") or {}).get("NanoCpus") or 0) / 1e9, 2),
-        "ports": [{"container": c, "host": h} for c, h in ports],
+        "ports": [{"container": container, "host": host} for container, host in ports],
     }
 
 
@@ -295,8 +299,8 @@ def check(policy: dict, org: str | None, app: str, body: dict) -> dict:
 
     env = body.get("env") or {}
     if not isinstance(env, dict) or not all(
-        isinstance(k, str) and ENV_KEY.match(k) and isinstance(v, str) and len(v) <= MAX_ENV_VALUE
-        for k, v in env.items()
+        isinstance(name, str) and ENV_KEY.match(name) and isinstance(value, str) and len(value) <= MAX_ENV_VALUE
+        for name, value in env.items()
     ):
         raise Refused("env must map variable names to text")
 
@@ -344,7 +348,7 @@ def check(policy: dict, org: str | None, app: str, body: dict) -> dict:
     if (
         not isinstance(command, list)
         or len(command) > 32
-        or not all(isinstance(a, str) and len(a) <= 500 for a in command)
+        or not all(isinstance(argument, str) and len(argument) <= 500 for argument in command)
     ):
         raise Refused("command must be a list of up to 32 arguments")
     workdir = body.get("workdir")
@@ -374,7 +378,7 @@ def check(policy: dict, org: str | None, app: str, body: dict) -> dict:
 
 def _within_memory(policy: dict, org: str | None, app: str, memory: int) -> None:
     """Raise Refused when the app would put the server over memory_mb_total. The app's own container does not count."""
-    others = sum(_memory_mb(i) for i in managed() if not owns(i, org, app))
+    others = sum(_memory_mb(info) for info in managed() if not owns(info, org, app))
     if others + memory > policy["memory_mb_total"]:
         raise Refused(
             f"This server has {policy['memory_mb_total'] - others} MB left for apps; the app asks for {memory} MB",
@@ -385,7 +389,7 @@ def _within_memory(policy: dict, org: str | None, app: str, memory: int) -> None
 # a stopped container counts too. it wants its port back the moment it starts again.
 def _ports_free(org: str | None, ports: list[dict]) -> None:
     """Raise Refused when a container of another org, running or stopped, publishes one of the host ports."""
-    wanted = {p["host"] for p in ports if p["host"] is not None}
+    wanted = {port["host"] for port in ports if port["host"] is not None}
     for info in managed():
         if _owner(_labels(info)) == (org or ""):
             continue
@@ -443,9 +447,9 @@ def _join_legacy_network(org: str | None, group: str | None, network: str, name:
     if not exists("network", "exists", old):
         return
     members = [m for m in _network_members(old) if m["Name"].lstrip("/") != name]
-    if not all(_in_group(m, org, group) for m in members):
+    if not all(_in_group(other, org, group) for other in members):
         return
-    if any(network not in ((m.get("NetworkSettings") or {}).get("Networks") or {}) for m in members):
+    if any(network not in ((other.get("NetworkSettings") or {}).get("Networks") or {}) for other in members):
         podman("network", "connect", *(["--alias", alias] if alias else []), old, name, check=False)
         return
     for member in members:
@@ -549,14 +553,14 @@ def app_logs(info: dict, query: dict) -> dict:
 def _controlled(policy: dict, kind: str, name: str) -> bool:
     """Whether the policy lets the superadmin control this container (names may use * patterns) or unit."""
     patterns = (policy.get("host_control") or {}).get(kind) or []
-    return bool(HOST_NAME.match(name)) and any(fnmatch.fnmatchcase(name, p) for p in patterns)
+    return bool(HOST_NAME.match(name)) and any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
 
 
 # small trick: we never put the text from the request on the command line, not even after checking it. we find the
 # same name in the policy and use THAT string.
 def _policy_unit(policy: dict, name: str) -> str | None:
     """The unit as the policy writes it. Units are exact names, so the command line takes the policy's text."""
-    return next((u for u in (policy.get("host_control") or {}).get("units") or [] if u == name), None)
+    return next((unit for unit in (policy.get("host_control") or {}).get("units") or [] if unit == name), None)
 
 
 def host_control(policy: dict, kind: str, name: str, action: str, query: dict) -> dict:
@@ -594,7 +598,7 @@ def _command(policy: dict, name: str) -> dict:
     entry = (policy.get("commands") or {}).get(name) if HOST_NAME.match(name) else None
     if not isinstance(entry, dict) or not isinstance(entry.get("argv"), list) or not entry["argv"]:
         raise Refused(f"{name} is not in the commands of the policy", 403)
-    if not all(isinstance(a, str) for a in entry["argv"]):
+    if not all(isinstance(argument, str) for argument in entry["argv"]):
         raise Refused(f"The argv of {name} must be a list of strings", 500)
     return entry
 
@@ -615,7 +619,7 @@ def list_commands(policy: dict) -> dict:
 def run_command(policy: dict, name: str) -> dict:
     """Run one command of the policy with its fixed argv. Nothing from the request reaches the command line."""
     entry = _command(policy, name)
-    argv = [str(a) for a in entry["argv"]]
+    argv = [str(argument) for argument in entry["argv"]]
     path = shutil.which(argv[0])
     if path is None:
         raise Refused(f"{argv[0]} is not installed on this server", 500)
@@ -627,8 +631,8 @@ def run_command(policy: dict, name: str) -> dict:
             [path, *argv[1:]], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
         )
         output, code, timed_out = (result.stdout or "") + (result.stderr or ""), result.returncode, False
-    except subprocess.TimeoutExpired as e:
-        raw = e.output or b""
+    except subprocess.TimeoutExpired as error:
+        raw = error.output or b""
         output = raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
         code, timed_out = None, True
     return {
@@ -653,8 +657,8 @@ def shell_user(policy: dict) -> pwd.struct_passwd:
         raise Refused("The shell of the policy names no user", 500)
     try:
         account = pwd.getpwnam(name)
-    except KeyError as e:
-        raise Refused(f"The shell user {name} does not exist on this server", 500) from e
+    except KeyError as error:
+        raise Refused(f"The shell user {name} does not exist on this server", 500) from error
     if account.pw_uid == 0 or account.pw_gid == 0:
         raise Refused("The shell user must not be root", 500)
     return account
@@ -716,9 +720,11 @@ def health(org: str | None, app: str, port: int, path: str | None) -> dict:
         return {"ok": False, "error": "No container"}
     if path is not None and not CONTAINER_PATH.match(path):
         return {"ok": False, "error": "The path is not valid"}
-    published = next((p["host"] for p in describe(info)["ports"] if p["container"] == int(port)), None)
+    published = next(
+        (binding["host"] for binding in describe(info)["ports"] if binding["container"] == int(port)), None
+    )
     networks = ((info.get("NetworkSettings") or {}).get("Networks") or {}).values()
-    ip = next((n.get("IPAddress") for n in networks if n.get("IPAddress")), None)
+    ip = next((network.get("IPAddress") for network in networks if network.get("IPAddress")), None)
     targets = ([("127.0.0.1", published)] if published else []) + ([(ip, int(port))] if ip else [])
     if not targets:
         return {"ok": False, "error": "The container has no address"}
@@ -766,15 +772,15 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b"{}"
         try:
             body = json.loads(raw)
-        except ValueError as e:
-            raise Refused("The body must be JSON") from e
+        except ValueError as error:
+            raise Refused("The body must be JSON") from error
         if not isinstance(body, dict):
             raise Refused("The body must be a JSON object")
         return body
 
     def _route(self, method: str) -> None:
         url = urlparse(self.path)
-        parts = [p for p in url.path.split("/") if p]
+        parts = [part for part in url.path.split("/") if part]
         try:
             if method == "GET" and parts == ["health"]:
                 used = sum(_memory_mb(i) for i in managed())
@@ -829,10 +835,10 @@ class Handler(BaseHTTPRequestHandler):
                 podman("rm", "--force", container)
                 return self._answer(200, {"deleted": describe(info)["id"]})
             return self._answer(404, {"error": "Not found"})
-        except Refused as e:
-            return self._answer(e.status, {"error": e.message})
-        except (ValueError, subprocess.SubprocessError) as e:
-            return self._answer(400, {"error": f"Bad request: {type(e).__name__}"})
+        except Refused as error:
+            return self._answer(error.status, {"error": error.message})
+        except (ValueError, subprocess.SubprocessError) as error:
+            return self._answer(400, {"error": f"Bad request: {type(error).__name__}"})
 
     def do_GET(self):
         self._route("GET")

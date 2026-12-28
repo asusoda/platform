@@ -98,7 +98,7 @@ ACCESS_KEY = "access"
 
 def env_publishers() -> set[str]:
     """The org prefixes listed in KNOWLEDGE_PUBLISHERS."""
-    return {p.strip() for p in os.environ.get("KNOWLEDGE_PUBLISHERS", "").split(",") if p.strip()}
+    return {part.strip() for part in os.environ.get("KNOWLEDGE_PUBLISHERS", "").split(",") if part.strip()}
 
 
 # a public source shows up in the search of EVERY org, so one bad writer would be everyones problem. thats why its a
@@ -131,7 +131,7 @@ def set_publisher(db, org_id: int, on: object) -> list[dict]:
     if org is None:
         raise KnowledgeError("No such organization", 404)
     config = dict(cast(dict, org.config) or {})
-    access = {k: v for k, v in (config.get(ACCESS_KEY) or {}).items() if k != "knowledge_publisher"}
+    access = {key: value for key, value in (config.get(ACCESS_KEY) or {}).items() if key != "knowledge_publisher"}
     config[ACCESS_KEY] = access | ({"knowledge_publisher": True} if on else {})
     org.config = config
     flag_modified(org, "config")
@@ -143,10 +143,10 @@ def _vector(value: Any, field: str) -> list[float]:
     if not isinstance(value, list) or len(value) != DIMENSIONS:
         raise KnowledgeError(f"{field} must be a list of {DIMENSIONS} numbers")
     try:
-        vector = [float(x) for x in value]
+        vector = [float(number) for number in value]
     except (TypeError, ValueError):
         raise KnowledgeError(f"{field} must be a list of {DIMENSIONS} numbers") from None
-    if not all(math.isfinite(x) for x in vector):
+    if not all(math.isfinite(number) for number in vector):
         raise KnowledgeError(f"{field} must hold finite numbers")
     return vector
 
@@ -192,18 +192,18 @@ def _validate_chunks(chunks: Any) -> list[dict]:
         raise KnowledgeError(f"chunks must be a list of 1 to {MAX_CHUNKS} items")
     rows: list[dict] = []
     ordinals: set[int] = set()
-    for i, chunk in enumerate(chunks):
+    for index, chunk in enumerate(chunks):
         if not isinstance(chunk, dict):
-            raise KnowledgeError(f"chunks[{i}] must be an object")
-        ordinal = chunk.get("ordinal", i)
+            raise KnowledgeError(f"chunks[{index}] must be an object")
+        ordinal = chunk.get("ordinal", index)
         level = chunk.get("level", 0)
         parent = chunk.get("parent_ordinal")
         if not isinstance(ordinal, int) or isinstance(ordinal, bool) or ordinal < 0 or ordinal in ordinals:
-            raise KnowledgeError(f"chunks[{i}].ordinal must be a unique non-negative integer")
+            raise KnowledgeError(f"chunks[{index}].ordinal must be a unique non-negative integer")
         if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= MAX_LEVEL:
-            raise KnowledgeError(f"chunks[{i}].level must be an integer from 0 to {MAX_LEVEL}")
+            raise KnowledgeError(f"chunks[{index}].level must be an integer from 0 to {MAX_LEVEL}")
         if parent is not None and (not isinstance(parent, int) or isinstance(parent, bool)):
-            raise KnowledgeError(f"chunks[{i}].parent_ordinal must be an integer")
+            raise KnowledgeError(f"chunks[{index}].parent_ordinal must be an integer")
         ordinals.add(ordinal)
         embedding = chunk.get("embedding")
         rows.append(
@@ -211,13 +211,13 @@ def _validate_chunks(chunks: Any) -> list[dict]:
                 "ordinal": ordinal,
                 "level": level,
                 "parent_ordinal": parent,
-                "content": _text(chunk.get("content"), f"chunks[{i}].content", MAX_CHUNK_CHARS),
-                "embedding": None if embedding is None else _vector(embedding, f"chunks[{i}].embedding"),
+                "content": _text(chunk.get("content"), f"chunks[{index}].content", MAX_CHUNK_CHARS),
+                "embedding": None if embedding is None else _vector(embedding, f"chunks[{index}].embedding"),
             }
         )
-    for i, row in enumerate(rows):
+    for index, row in enumerate(rows):
         if row["parent_ordinal"] is not None and row["parent_ordinal"] not in ordinals:
-            raise KnowledgeError(f"chunks[{i}].parent_ordinal names no chunk")
+            raise KnowledgeError(f"chunks[{index}].parent_ordinal names no chunk")
     # half with vectors, half without? then vector search would only ever find half of the text and nobody would
     # notice. so all or nothing.
     with_vectors = sum(row["embedding"] is not None for row in rows)
@@ -230,7 +230,7 @@ def _validate_chunks(chunks: Any) -> list[dict]:
 # part (and often costs money).
 def _content_hash(rows: list[dict]) -> str:
     digest = hashlib.sha256()
-    for row in sorted(rows, key=lambda r: r["ordinal"]):
+    for row in sorted(rows, key=lambda found: found["ordinal"]):
         digest.update(f"{row['ordinal']}:{row['level']}:{row['parent_ordinal']}:".encode())
         digest.update(row["content"].encode())
         digest.update(b"\0")
@@ -297,8 +297,8 @@ def _embed(rows: list[dict], embedder: Embedder | None) -> str | None:
         return None
     try:
         vectors = embedder.embed([row["content"] for row in rows])
-    except EmbeddingError as e:
-        raise KnowledgeError(str(e), 502) from e
+    except EmbeddingError as error:
+        raise KnowledgeError(str(error), 502) from error
     for row, vector in zip(rows, vectors, strict=True):
         row["embedding"] = _vector(vector, "embedding from the embedding service")
     return embedder.model
@@ -361,7 +361,7 @@ def list_sources(db, org_id: int, category: str | None = None) -> list[dict]:
     query = query.filter(KnowledgeSource.organization_id == org_id)
     if category:
         query = query.filter(KnowledgeSource.category == category)
-    return [_source_dict(s, v) for s, v in query.order_by(KnowledgeSource.key).all()]
+    return [_source_dict(source, vector) for source, vector in query.order_by(KnowledgeSource.key).all()]
 
 
 def delete_source(db, org_id: int, key: str) -> None:
@@ -503,7 +503,7 @@ def read_source(db, org_id: int, key: str, *, chunk_id: Any = None, offset: Any 
 
     if offset is None:
         offset = 0
-        first = min((ids.index(i) for i in focus if i in ids), default=0)
+        first = min((ids.index(source_id) for source_id in focus if source_id in ids), default=0)
         # the hit is not on the first page, so start there instead. two chunks earlier, so you still see what came
         # before it.
         if first >= page(0):

@@ -107,15 +107,15 @@ def set_org_resolver(resolver: Callable[[str | None], str | None]) -> None:
 
 
 def _fingerprint(*parts: str | None) -> str:
-    return hashlib.sha256("\x1f".join(p or "" for p in parts).encode()).hexdigest()
+    return hashlib.sha256("\x1f".join(part or "" for part in parts).encode()).hexdigest()
 
 
 # a stack trace often ends deep inside some library. "KeyError in requests/models.py" helps nobody. so take the last
 # line that is OUR code, thats where i would start to look.
-def _repo_frame(tb: list[traceback.FrameSummary]) -> str | None:
+def _repo_frame(frames: list[traceback.FrameSummary]) -> str | None:
     """file:function of the innermost frame in this repo, outside .venv, else of the innermost frame."""
-    inside = [f for f in tb if f.filename.startswith(REPO_ROOT) and "/.venv/" not in f.filename]
-    frame = (inside or tb or [None])[-1]
+    inside = [f for f in frames if f.filename.startswith(REPO_ROOT) and "/.venv/" not in f.filename]
+    frame = (inside or frames or [None])[-1]
     if frame is None:
         return None
     return f"{os.path.relpath(frame.filename, REPO_ROOT)}:{frame.name}"
@@ -132,7 +132,11 @@ def _context(extra: dict | None) -> dict:
         "release": (os.environ.get("GIT_COMMIT_HASH") or "")[:12],
         "python": platform.python_version(),
     } | (extra or {})
-    return {k: v if isinstance(v, int) else str(v)[:255] for k, v in values.items() if v not in (None, "")}
+    return {
+        key: value if isinstance(value, int) else str(value)[:255]
+        for key, value in values.items()
+        if value not in (None, "")
+    }
 
 
 def capture(
@@ -212,9 +216,9 @@ class ErrorLogHandler(logging.Handler):
             exc_info = record.exc_info if record.exc_info and record.exc_info[1] is not None else sys.exc_info()
             if exc_info[1] is not None:
                 error = exc_info[1]
-                tb = traceback.extract_tb(exc_info[2])
+                frames = traceback.extract_tb(exc_info[2])
                 kind = type(error).__name__
-                location = _repo_frame(tb)
+                location = _repo_frame(frames)
                 stack = "".join(traceback.format_exception(*exc_info))
                 text = f"{message}: {error}" if message else str(error)
                 group_key = None if location else text
@@ -247,7 +251,7 @@ class ErrorLogHandler(logging.Handler):
 def install(source: str) -> None:
     """Add the handler to the root logger once per process."""
     root = logging.getLogger()
-    if not any(isinstance(h, ErrorLogHandler) for h in root.handlers):
+    if not any(isinstance(handler, ErrorLogHandler) for handler in root.handlers):
         root.addHandler(ErrorLogHandler(source))
 
 
@@ -269,7 +273,7 @@ def list_groups(db, *, org: str | None = None, everything: bool = False, status:
 def counts(db, *, org: str | None) -> dict:
     """Open groups and their events for one org."""
     rows = db.query(ErrorGroup).filter(ErrorGroup.org == org, ErrorGroup.resolved_at.is_(None)).all()
-    return {"open": len(rows), "events": sum(cast(int, r.count or 0) for r in rows)}
+    return {"open": len(rows), "events": sum(cast(int, row.count or 0) for row in rows)}
 
 
 def set_resolved(db, ids: list[int], *, resolved: bool, actor: str | None, org: str | None = None) -> int:

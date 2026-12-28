@@ -81,7 +81,7 @@ def parse(markdown: str) -> list[dict]:
             break
         if SEPARATOR.match(line):
             continue
-        cells = [c.strip() for c in line.split("|")]
+        cells = [cell.strip() for cell in line.split("|")]
         if len(cells) < 6:
             continue
         name = clean(cells[1])
@@ -141,7 +141,7 @@ def posted_within(date_posted: str, days: int, today: datetime.date) -> bool:
 def without_tracking(url: str) -> str:
     """The URL without utm and ref query parameters."""
     parsed = urlparse(url)
-    query = [(k, v) for k, v in parse_qsl(parsed.query) if k not in TRACKING_PARAMS]
+    query = [(name, value) for name, value in parse_qsl(parsed.query) if name not in TRACKING_PARAMS]
     return urlunparse(parsed._replace(query=urlencode(query)))
 
 
