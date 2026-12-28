@@ -17,7 +17,7 @@ def _issue(prefix, *scopes):
     db = db_connect.SessionLocal()
     try:
         org_id = db.query(Organization.id).filter_by(prefix=prefix).scalar()
-        value, _ = machine_tokens.issue(db, organization_id=org_id, name="scraper", kind="app", scopes=list(scopes))
+        value, _ = machine_tokens.issue(db, org_id=org_id, name="scraper", kind="app", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
     finally:
         db.close()

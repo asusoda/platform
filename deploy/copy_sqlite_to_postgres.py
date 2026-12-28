@@ -44,18 +44,18 @@ def skipped(name: str) -> bool:
 
 
 def revision(engine) -> str | None:
-    with engine.connect() as conn:
-        if not inspect(conn).has_table("alembic_version"):
+    with engine.connect() as connection:
+        if not inspect(connection).has_table("alembic_version"):
             return None
-        return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        return connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
 
 # sqlite lets you delete an org and keep its points around, pointing at nothing. postgres doesnt. so list those rows
 # before copying and let a person decide.
 def orphans(source, left: set[str]) -> list[tuple[str, int, str]]:
     """The SQLite rows whose foreign key names a missing row, as (table, rowid, parent table)."""
-    with source.connect() as conn:
-        rows = conn.exec_driver_sql("PRAGMA foreign_key_check").all()
+    with source.connect() as connection:
+        rows = connection.exec_driver_sql("PRAGMA foreign_key_check").all()
     return [
         (str(table), int(rowid), str(parent))
         for table, rowid, parent, _ in rows
@@ -64,16 +64,18 @@ def orphans(source, left: set[str]) -> list[tuple[str, int, str]]:
 
 
 def counts(engine, tables) -> dict[str, int]:
-    with engine.connect() as conn:
-        return {table.name: conn.execute(select(func.count()).select_from(table)).scalar_one() for table in tables}
+    with engine.connect() as connection:
+        return {
+            table.name: connection.execute(select(func.count()).select_from(table)).scalar_one() for table in tables
+        }
 
 
 def points_by_org(engine, metadata) -> dict:
     if "points" not in metadata.tables:
         return {}
     points = metadata.tables["points"]
-    with engine.connect() as conn:
-        rows = conn.execute(
+    with engine.connect() as connection:
+        rows = connection.execute(
             select(points.c.organization_id, func.coalesce(func.sum(points.c.points), 0)).group_by(
                 points.c.organization_id
             )

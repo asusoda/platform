@@ -62,11 +62,11 @@ def add_points_to_org(org_prefix):
 @officer_route(points_blueprint, "/users", ["GET"])
 def get_org_users(db, org):
     """The org's active members with their points."""
-    organization_id = org.id
+    org_id = org.id
     organization_json = {"name": org.name, "prefix": org.prefix, "description": org.description}
 
     def build():
-        users_data = service.members_with_points(db, organization_id)
+        users_data = service.members_with_points(db, org_id)
         return {"organization": organization_json, "total_users": len(users_data), "users": users_data}
 
     return cached_json(org_key(org.prefix, "points", "users"), OFFICER_LIST_TTL, build)
@@ -75,9 +75,9 @@ def get_org_users(db, org):
 @officer_route(points_blueprint, "/get_points", ["GET"])
 def get_org_points(db, org):
     """Every point entry in the org."""
-    organization_id = org.id
+    org_id = org.id
     return cached_json(
-        org_key(org.prefix, "points", "entries"), OFFICER_LIST_TTL, lambda: service.all_entries(db, organization_id)
+        org_key(org.prefix, "points", "entries"), OFFICER_LIST_TTL, lambda: service.all_entries(db, org_id)
     )
 
 

@@ -471,7 +471,7 @@ def issue_token(
     """
     value, row = machine_tokens.issue(
         db,
-        organization_id=org_id,
+        org_id=org_id,
         name=data.get("name"),
         kind=data.get("kind"),
         scopes=data.get("scopes"),

@@ -238,15 +238,15 @@ def _log_failure(db, target: Target, today: datetime.date, title: str, error: st
 
 # leetcode gives a timestamp, and "today" depends on where you are. so turn it into our timezone first.
 def _solved_on(submissions: list[dict], slugs: set[str], day: datetime.date, zone: ZoneInfo) -> str | None:
-    for sub in submissions:
-        if sub.get("titleSlug") not in slugs:
+    for submission in submissions:
+        if submission.get("titleSlug") not in slugs:
             continue
         try:
-            ts = int(sub.get("timestamp", ""))
+            ts = int(submission.get("timestamp", ""))
         except (TypeError, ValueError):
             continue
         if datetime.datetime.fromtimestamp(ts, tz=zone).date() == day:
-            return str(sub["titleSlug"])
+            return str(submission["titleSlug"])
     return None
 
 
@@ -268,7 +268,7 @@ def verify(
     """
     zone = _zone()
     today = (now or datetime.datetime.now(datetime.UTC)).astimezone(zone).date()
-    posts = [p for p in db.query(LeetCodeDaily).filter_by(post_date=today) if p.message_id is not None]
+    posts = [daily for daily in db.query(LeetCodeDaily).filter_by(post_date=today) if daily.message_id is not None]
     if not posts:
         return {"checked": 0, "verified": 0}
     slugs = {str(daily.title_slug) for daily in posts}

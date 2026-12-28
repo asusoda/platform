@@ -279,9 +279,7 @@ def test_uptime_list_tool(client, uptime):
     _create_direct()
     db = db_connect.SessionLocal()
     try:
-        value, _ = machine_tokens.issue(
-            db, organization_id=_soda_id(), name="uptime", kind="agent", scopes=["uptime:read"]
-        )
+        value, _ = machine_tokens.issue(db, org_id=_soda_id(), name="uptime", kind="agent", scopes=["uptime:read"])
     finally:
         db.close()
     headers = {"Authorization": f"Bearer {value}"}

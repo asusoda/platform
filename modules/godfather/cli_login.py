@@ -51,7 +51,7 @@ def issue(db, org_id: int, discord_id: str) -> str:
     ).update({"revoked_at": now}, synchronize_session=False)
     value, _ = machine_tokens.issue(
         db,
-        organization_id=org_id,
+        org_id=org_id,
         name="godfather cli",
         kind=KIND,
         scopes=[SCOPE],

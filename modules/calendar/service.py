@@ -124,13 +124,13 @@ class MultiOrgCalendarService:
             info = {}
         return GoogleCalendarClient(self.logger, service_account_info=info)
 
-    def ensure_organization_calendar(self, organization_id: int, organization_name: str) -> str | None:
+    def ensure_organization_calendar(self, org_id: int, organization_name: str) -> str | None:
         """The org's Google Calendar id, made now when the org has none. None when Google fails."""
         db = db_connect.SessionLocal()
         try:
-            org = db.get(Organization, organization_id)
+            org = db.get(Organization, org_id)
             if not org:
-                self.logger.error("calendar setup org=%s: no such org", organization_id)
+                self.logger.error("calendar setup org=%s: no such org", org_id)
                 return None
             if org.google_calendar_id:
                 return org.google_calendar_id
@@ -143,23 +143,23 @@ class MultiOrgCalendarService:
                 return None
             org.google_calendar_id = created["id"]
             db.commit()
-            self.logger.info("calendar setup org=%s calendar=%s", organization_id, created["id"])
+            self.logger.info("calendar setup org=%s calendar=%s", org_id, created["id"])
             return created["id"]
         finally:
             db.close()
 
-    def sync_organization_notion_to_google(self, organization_id: int) -> dict[str, Any]:
+    def sync_organization_notion_to_google(self, org_id: int) -> dict[str, Any]:
         """Sync Notion events to Google Calendar for one org, and save the time, error and missing properties."""
         db = db_connect.SessionLocal()
         try:
-            org = db.get(Organization, organization_id)
+            org = db.get(Organization, org_id)
             if not org:
-                return {"status": "error", "message": f"Organization {organization_id} not found"}
+                return {"status": "error", "message": f"Organization {org_id} not found"}
             missing: list[Property] = []
             try:
                 result = self._sync(db, org, missing)
             except Exception:
-                self.logger.exception("calendar sync crashed org=%s", organization_id)
+                self.logger.exception("calendar sync crashed org=%s", org_id)
                 db.rollback()
                 result = {"status": "error", "message": "The sync crashed. The server log has the error."}
             _finish(db, org, result, missing)
@@ -247,7 +247,7 @@ class MultiOrgCalendarService:
 
     def parse_notion_events(self, notion_events_raw: list[dict]) -> list[CalendarEventDTO]:
         """The Notion pages that parse as events. A page without a name or date is left out."""
-        parsed = [dto for dto in (CalendarEventDTO.from_notion(raw) for raw in notion_events_raw or []) if dto]
+        parsed = [event for event in (CalendarEventDTO.from_notion(raw) for raw in notion_events_raw or []) if event]
         if len(parsed) < len(notion_events_raw or []):
             self.logger.info(
                 "calendar notion pages skipped=%s of %s", len(notion_events_raw) - len(parsed), len(notion_events_raw)

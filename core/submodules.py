@@ -162,13 +162,13 @@ limits.declare(
 )
 
 
-def row_for(db, sub: Submodule) -> SharedContent:
+def row_for(db, submodule: Submodule) -> SharedContent:
     """The shared sub-module's row, made or brought up to date from its declaration. Flushes."""
-    row = db.query(SharedContent).filter_by(key=sub.key).first()
+    row = db.query(SharedContent).filter_by(key=submodule.key).first()
     if row is None:
-        row = SharedContent(key=sub.key, origin="code", status="shared")
+        row = SharedContent(key=submodule.key, origin="code", status="shared")
         db.add(row)
-    row.title, row.description = sub.title, sub.description
+    row.title, row.description = submodule.title, submodule.description
     db.flush()
     return row
 
@@ -184,13 +184,13 @@ def subscribed_keys(db, org_id: int) -> set[str]:
     return {str(row[0]) for row in rows}
 
 
-def set_subscription(db, org_id: int, sub: Submodule, enabled: bool, actor: str | None = None) -> None:
+def set_subscription(db, org_id: int, submodule: Submodule, enabled: bool, actor: str | None = None) -> None:
     """Add or delete the org's subscription row of a shared sub-module. Checks the limit on add. Does not commit."""
-    row = row_for(db, sub)
+    row = row_for(db, submodule)
     current = db.query(SubmoduleSubscription).filter_by(organization_id=org_id, submodule_id=row.id).first()
     if enabled and current is None:
         if row.status != "shared":
-            raise SharedError(f"{sub.key} is not shared content", 409)
+            raise SharedError(f"{submodule.key} is not shared content", 409)
         limits.check(db, org_id, SUBSCRIPTIONS_LIMIT)
         db.add(SubmoduleSubscription(organization_id=org_id, submodule_id=row.id, created_by=actor))
     elif not enabled and current is not None:

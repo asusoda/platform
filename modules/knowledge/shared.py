@@ -55,25 +55,25 @@ def resolve(name: object) -> list[Submodule]:
 def _content(name: object) -> Content:
     """The knowledge content by its name (asu) or the key of its sub-module (knowledge.asu)."""
     content = catalog.get(name)
-    if content is None and isinstance(name, str) and (sub := submodules.get(name)) is not None:
-        content = catalog.of(sub)
+    if content is None and isinstance(name, str) and (submodule := submodules.get(name)) is not None:
+        content = catalog.of(submodule)
     if content is None:
         raise KnowledgeError(f"No shared content named {name}", 404)
     return content
 
 
-def _parts(sub: Submodule, content: Content | None) -> list[dict]:
+def _parts(submodule: Submodule, content: Content | None) -> list[dict]:
     """What the sub-module brings to a subscribed org, and who pays for each part (see core.limits.PAID_BY)."""
     parts = []
     if content is not None and content.sources:
-        parts.append({"kind": "pages", "count": len(content.sources), "paid_by": "shared", "module": sub.module})
+        parts.append({"kind": "pages", "count": len(content.sources), "paid_by": "shared", "module": submodule.module})
     if content is not None and content.queries:
         # A live result is indexed as a source of the org, so it counts against the org's knowledge limits
-        parts.append({"kind": "queries", "count": len(content.queries), "paid_by": "org", "module": sub.module})
-    feeds = submodules.attribute(sub.key, "FEEDS", ())
+        parts.append({"kind": "queries", "count": len(content.queries), "paid_by": "org", "module": submodule.module})
+    feeds = submodules.attribute(submodule.key, "FEEDS", ())
     if feeds:
         # A feed made from a preset is the org's own feed and webhook
-        parts.append({"kind": "feeds", "count": len(feeds), "paid_by": "org", "module": sub.module})
+        parts.append({"kind": "feeds", "count": len(feeds), "paid_by": "org", "module": submodule.module})
     return parts
 
 
@@ -82,9 +82,9 @@ def list_submodules(db, org_id: int) -> list[dict]:
     rows = {r.key: r for r in db.query(SharedContent).all()}
     mine = subscribed_keys(db, org_id)
     result = []
-    for sub in submodules.shared():
-        content = catalog.of(sub)
-        row = rows.get(sub.key)
+    for submodule in submodules.shared():
+        content = catalog.of(submodule)
+        row = rows.get(submodule.key)
         stats = (0, None)
         subscribers = 0
         if row is not None:
@@ -96,20 +96,20 @@ def list_submodules(db, org_id: int) -> list[dict]:
             subscribers = db.query(SubmoduleSubscription).filter_by(submodule_id=row.id).count()
         result.append(
             {
-                "name": sub.name,
-                "key": sub.key,
-                "title": sub.title,
-                "description": sub.description,
+                "name": submodule.name,
+                "key": submodule.key,
+                "title": submodule.title,
+                "description": submodule.description,
                 "key_prefix": content.key_prefix if content else None,
                 "pages": len(content.sources) if content else 0,
                 "queries": [query.key for query in content.queries] if content else [],
-                "feeds": [feed.key for feed in submodules.attribute(sub.key, "FEEDS", ())],
+                "feeds": [feed.key for feed in submodules.attribute(submodule.key, "FEEDS", ())],
                 "sources": int(stats[0] or 0),
                 "last_crawl": stats[1].isoformat() if stats[1] else None,
-                "subscribed": sub.key in mine,
+                "subscribed": submodule.key in mine,
                 "subscribers": subscribers,
-                "modules": [sub.module],
-                "parts": _parts(sub, content),
+                "modules": [submodule.module],
+                "parts": _parts(submodule, content),
             }
         )
     return result
@@ -117,9 +117,9 @@ def list_submodules(db, org_id: int) -> list[dict]:
 
 # the page list lives in the code, the sources live in the database. this makes the second match the first: new ones
 # get added, changed ones updated. and the ones no longer on the list are switched off, not deleted.
-def sync_shared(db, sub: Submodule, content: Content) -> dict:
+def sync_shared(db, submodule: Submodule, content: Content) -> dict:
     """Make the sub-module's shared crawled sources match its page list. Retired ones are disabled. Flushes."""
-    row = row_for(db, sub)
+    row = row_for(db, submodule)
     existing = {known.key: known for known in db.query(KnowledgeSource).filter(KnowledgeSource.submodule_id == row.id)}
     counts = {"added": 0, "updated": 0, "retired": 0}
     for spec in content.sources:
@@ -154,10 +154,10 @@ def subscribe(db, org: Organization, name: object, actor: str | None = None) -> 
     """
     found = resolve(name)
     counts = {"added": 0, "updated": 0, "retired": 0}
-    for sub in found:
-        content = catalog.of(sub)
+    for submodule in found:
+        content = catalog.of(submodule)
         if content is not None:
-            counts = sync_shared(db, sub, content)
+            counts = sync_shared(db, submodule, content)
     organizations.set_modules(db, org, dict.fromkeys((source.key for source in found), True), actor=actor)
     logger.info("shared sub-module on org=%s name=%s %s", org.id, name, counts)
     return counts | {"subscribed": True}

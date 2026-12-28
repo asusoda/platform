@@ -14,7 +14,7 @@ def _issue(*scopes, name="officer-agent"):
 
     db = db_connect.SessionLocal()
     try:
-        value, _ = machine_tokens.issue(db, organization_id=1, name=name, kind="agent", scopes=list(scopes))
+        value, _ = machine_tokens.issue(db, org_id=1, name=name, kind="agent", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
     finally:
         db.close()
@@ -267,7 +267,7 @@ def test_child_token_expires_with_its_parent(client):
     try:
         value, row = machine_tokens.issue_oauth(
             db,
-            organization_id=1,
+            org_id=1,
             name="oauth-client",
             scopes=["tokens:manage", "org:read"],
             created_by="officer",

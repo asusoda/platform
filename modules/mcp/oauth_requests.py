@@ -96,13 +96,13 @@ def signed_in(db, row: OAuthRequest, discord_id: str, org_ids: list[int]) -> str
     return key
 
 
-def approve(db, row: OAuthRequest, organization_id: int, scopes: list[str], limits: dict | None = None) -> str:
+def approve(db, row: OAuthRequest, org_id: int, scopes: list[str], limits: dict | None = None) -> str:
     """Make the authorization code for an approved request. Returns the code. Raises OAuthError. Commits.
 
     limits is {integration: {name: [items]}}, as on the Connections page.
     """
     # the org comes from a form, and a form can be edited. so check it against the list we wrote down ourselves.
-    if organization_id not in (row.officer_org_ids or []):
+    if org_id not in (row.officer_org_ids or []):
         raise OAuthError("Choose an org where you are an officer")
     chosen = sorted(set(scopes) & set(SCOPES))
     if not chosen:
@@ -112,7 +112,7 @@ def approve(db, row: OAuthRequest, organization_id: int, scopes: list[str], limi
     except machine_tokens.TokenError as error:
         raise OAuthError(str(error)) from error
     code = secrets.token_urlsafe(32)
-    row.organization_id = organization_id
+    row.organization_id = org_id
     row.scopes = chosen
     row.limits = cleaned
     row.code_hash = hash_value(code)

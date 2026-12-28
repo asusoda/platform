@@ -215,8 +215,8 @@ def _check_database(report) -> None:
     from core import jobs
 
     try:
-        with db_connect.engine.connect() as conn:
-            current = MigrationContext.configure(conn).get_current_revision()
+        with db_connect.engine.connect() as connection:
+            current = MigrationContext.configure(connection).get_current_revision()
     except Exception as error:
         report("FAIL", f"database unreachable: {error}")
         return
@@ -226,9 +226,9 @@ def _check_database(report) -> None:
         report("ok", f"migrations at head ({head})")
     else:
         report("FAIL", f"migrations at {current}, head is {head}: run `alembic upgrade head`")
-    with db_connect.engine.connect() as conn:
-        vector = conn.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).first()
-        queue = conn.execute(text("SELECT to_regclass('procrastinate_jobs')")).scalar()
+    with db_connect.engine.connect() as connection:
+        vector = connection.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).first()
+        queue = connection.execute(text("SELECT to_regclass('procrastinate_jobs')")).scalar()
     if vector:
         report("ok", "pgvector extension installed")
     else:

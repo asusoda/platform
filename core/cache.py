@@ -112,8 +112,8 @@ def _notify(prefix: tuple[str, ...]) -> None:
     from core.db import db_connect
 
     try:
-        with db_connect.engine.begin() as conn:
-            conn.execute(
+        with db_connect.engine.begin() as connection:
+            connection.execute(
                 text("SELECT pg_notify(:channel, :payload)"), {"channel": CHANNEL, "payload": json.dumps(prefix)}
             )
     except Exception:
@@ -152,19 +152,19 @@ def _listen_once() -> None:
     # take this connection out of the pool for good. it will sit here listening forever, and the pool shouldnt wait
     # to get it back.
     raw.detach()
-    conn: Any = raw.dbapi_connection
+    connection: Any = raw.dbapi_connection
     try:
-        conn.autocommit = True
-        with conn.cursor() as cursor:
+        connection.autocommit = True
+        with connection.cursor() as cursor:
             cursor.execute("LISTEN platform_cache")
         # Messages sent while no connection listened are lost, so every org read is dropped once
         cache.invalidate("org")
         logger.info("cache listener connected channel=%s", CHANNEL)
         while True:
-            for notify in conn.notifies(timeout=LISTEN_POLL_SECONDS):
+            for notify in connection.notifies(timeout=LISTEN_POLL_SECONDS):
                 apply_message(notify.payload)
     finally:
-        conn.close()
+        connection.close()
 
 
 def _listen_forever() -> None:

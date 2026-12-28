@@ -24,8 +24,8 @@ def load() -> None:
     if CONTENT:
         return
     load_submodules()
-    for sub in submodules.of("knowledge"):
-        package = f"modules.knowledge.submodules.{sub.name}.content"
+    for submodule in submodules.of("knowledge"):
+        package = f"modules.knowledge.submodules.{submodule.name}.content"
         if importlib.util.find_spec(package) is None:
             continue
         content = getattr(importlib.import_module(package), "CONTENT", None)
@@ -34,7 +34,7 @@ def load() -> None:
         if not isinstance(content, Content):
             raise ValueError(f"{package} must set CONTENT to a Content")
         CONTENT[content.name] = content
-        OWNER[content.name] = sub
+        OWNER[content.name] = submodule
         for source in content.sources:
             name = content.extractor_name(source)
             if name is not None and source.extractor is not None:
@@ -45,9 +45,9 @@ def get(name: object) -> Content | None:
     return CONTENT.get(name) if isinstance(name, str) else None
 
 
-def of(sub: Submodule) -> Content | None:
+def of(submodule: Submodule) -> Content | None:
     """The content a sub-module holds, or None."""
-    return next((CONTENT[name] for name, owner in OWNER.items() if owner.key == sub.key), None)
+    return next((CONTENT[name] for name, owner in OWNER.items() if owner.key == submodule.key), None)
 
 
 load()

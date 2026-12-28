@@ -34,7 +34,7 @@ def test_layered_listing_is_smaller(app, client):
 
     db = db_connect.SessionLocal()
     try:
-        value, _ = machine_tokens.issue(db, organization_id=1, name="listing", kind="agent", scopes=sorted(SCOPES))
+        value, _ = machine_tokens.issue(db, org_id=1, name="listing", kind="agent", scopes=sorted(SCOPES))
     finally:
         db.close()
     headers = {"Authorization": f"Bearer {value}"}

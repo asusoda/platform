@@ -82,10 +82,10 @@ def hosting_error(e: hosting.HostingError) -> GodfatherError:
     return GodfatherError(e.message, status)
 
 
-def call(fn, *args):
+def call(func, *args):
     """Call a provider client method. A HostingError becomes a GodfatherError."""
     try:
-        return fn(*args)
+        return func(*args)
     except hosting.HostingError as error:
         raise hosting_error(error) from error
 

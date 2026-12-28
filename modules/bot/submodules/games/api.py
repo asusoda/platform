@@ -102,15 +102,15 @@ def _ready_bot() -> BotFork | None:
 
 # the bot and the website run on two different event loops. discord objects only work on the bots loop, so we hand
 # the work over there and wait for the answer.
-async def _on_bot(bot: BotFork, coro: Coroutine[Any, Any, Any]) -> Any:
+async def _on_bot(bot: BotFork, coroutine: Coroutine[Any, Any, Any]) -> Any:
     """Run coro on the bot's event loop and wait for its result. Discord objects work only on that loop."""
     try:
         loop = bot.loop
     except AttributeError:
         loop = None
     if loop is None or loop is asyncio.get_running_loop() or not loop.is_running():
-        return await coro
-    return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coro, loop))
+        return await coroutine
+    return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coroutine, loop))
 
 
 def _game_cog(bot: BotFork) -> GameCog | None:

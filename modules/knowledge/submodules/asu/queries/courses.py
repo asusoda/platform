@@ -67,20 +67,24 @@ def filters(params: dict[str, str]) -> list[tuple[str, str]]:
 
 def section_line(row: dict[str, Any]) -> str:
     """One section: code, title, class number, days and times, place, instructors, and seats."""
-    clas = row.get("CLAS") or {}
+    section = row.get("CLAS") or {}
     seats = row.get("seatInfo") or {}
-    cap, taken = seats.get("ENRL_CAP", clas.get("ENRLCAP")), seats.get("ENRL_TOT", clas.get("ENRLTOT"))
+    capacity, taken = seats.get("ENRL_CAP", section.get("ENRLCAP")), seats.get("ENRL_TOT", section.get("ENRLTOT"))
     days = " ".join(day for day in row.get("DAYLIST") or [] if day)
-    when = f"{days} {clas.get('STARTTIME') or ''}-{clas.get('ENDTIME') or ''}".strip(" -") if days else "no set times"
+    when = (
+        f"{days} {section.get('STARTTIME') or ''}-{section.get('ENDTIME') or ''}".strip(" -")
+        if days
+        else "no set times"
+    )
     places = ", ".join(place.get("ADDRESS") or place.get("NAME") or "" for place in row.get("LOCATIONBUILDING") or [])
-    people = ", ".join(clas.get("INSTRUCTORSLIST") or []) or "staff"
+    people = ", ".join(section.get("INSTRUCTORSLIST") or []) or "staff"
     try:
-        left = f"{int(cap) - int(taken)} of {int(cap)} seats open"
+        left = f"{int(capacity) - int(taken)} of {int(capacity)} seats open"
     except (TypeError, ValueError):
         left = "seats unknown"
     parts = [
-        f"{clas.get('SUBJECT', '')} {clas.get('CATALOGNBR', '')}: {clas.get('TITLE', '')}".strip(),
-        f"class {clas.get('CLASSNBR', '?')}",
+        f"{section.get('SUBJECT', '')} {section.get('CATALOGNBR', '')}: {section.get('TITLE', '')}".strip(),
+        f"class {section.get('CLASSNBR', '?')}",
         when,
         places,
         people,

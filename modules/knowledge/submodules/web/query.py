@@ -16,21 +16,21 @@ _TIME_RANGES = ("day", "week", "month", "year")
 
 def answer(params: dict[str, str]) -> tuple[str, str]:
     """Asks SearXNG and lists the results. The citation is the Google search for the query."""
-    cfg = settings().search
+    config = settings().search
     query = text(params, "query")
     search = {
         "q": query,
         "format": "json",
-        "engines": cfg.engines,
-        "language": cfg.language,
-        "safesearch": str(cfg.safesearch),
+        "engines": config.engines,
+        "language": config.language,
+        "safesearch": str(config.safesearch),
     }
     time_range = text(params, "time_range").lower()
     if time_range:
         search["time_range"] = time_range
-    found = search_json(f"{cfg.base_url.rstrip('/')}/search?{urllib.parse.urlencode(search)}", cfg.public_only)
+    found = search_json(f"{config.base_url.rstrip('/')}/search?{urllib.parse.urlencode(search)}", config.public_only)
     citation = "https://www.google.com/search?" + urllib.parse.urlencode({"q": query})
-    return citation, render(query, found, cfg.max_results, cfg.snippet_chars)
+    return citation, render(query, found, config.max_results, config.snippet_chars)
 
 
 def render(query: str, found: dict[str, Any], limit: int, snippet_chars: int) -> str:

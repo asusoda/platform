@@ -29,17 +29,17 @@ class PointsError(ServiceError):
     pass
 
 
-def total_points(db, user_id, organization_id):
+def total_points(db, user_id, org_id):
     """The sum of the user's points in the org, or None when there are none."""
-    return db.query(func.sum(Points.points)).filter_by(user_id=user_id, organization_id=organization_id).scalar()
+    return db.query(func.sum(Points.points)).filter_by(user_id=user_id, organization_id=org_id).scalar()
 
 
 # one query for everybody and not one for each member.
-def totals_by_user(db, organization_id) -> dict[int, float]:
+def totals_by_user(db, org_id) -> dict[int, float]:
     """The sum of each user's points in the org, by user id. Users with no entries are not in it. One query."""
     rows = (
         db.query(Points.user_id, func.sum(Points.points))
-        .filter(Points.organization_id == organization_id)
+        .filter(Points.organization_id == org_id)
         .group_by(Points.user_id)
         .all()
     )
@@ -107,23 +107,21 @@ def history_json(point: Points) -> dict:
     }
 
 
-def add_entry(db, organization_id, user: User, points, event, awarded_by) -> Points:
+def add_entry(db, org_id, user: User, points, event, awarded_by) -> Points:
     """Add one point entry for the user in the org. Commits."""
-    point = Points(
-        points=points, user_id=user.id, organization_id=organization_id, event=event, awarded_by_officer=awarded_by
-    )
+    point = Points(points=points, user_id=user.id, organization_id=org_id, event=event, awarded_by_officer=awarded_by)
     db.add(point)
     db.commit()
     db.refresh(point)
     return point
 
 
-def delete_event_entry(db, organization_id, user_email, event) -> Points:
+def delete_event_entry(db, org_id, user_email, event) -> Points:
     """Delete the first entry of the user with this email for this event in the org. Commits."""
     user = db.query(User).filter_by(email=user_email).first()
     if not user:
         raise PointsError("User not found", 404)
-    entry = db.query(Points).filter_by(user_id=user.id, organization_id=organization_id, event=event).first()
+    entry = db.query(Points).filter_by(user_id=user.id, organization_id=org_id, event=event).first()
     if not entry:
         raise PointsError("Points entry not found", 404)
     db.delete(entry)
@@ -131,9 +129,9 @@ def delete_event_entry(db, organization_id, user_email, event) -> Points:
     return entry
 
 
-def delete_entry(db, organization_id, entry_id: int) -> dict:
+def delete_entry(db, org_id, entry_id: int) -> dict:
     """Delete the point entry with this id in the org and return it. Commits."""
-    entry = db.query(Points).filter_by(id=entry_id, organization_id=organization_id).first()
+    entry = db.query(Points).filter_by(id=entry_id, organization_id=org_id).first()
     if entry is None:
         raise PointsError("Points entry not found", 404)
     deleted = point_json(entry)
@@ -142,9 +140,9 @@ def delete_entry(db, organization_id, entry_id: int) -> dict:
     return deleted
 
 
-def members_with_points(db, organization_id) -> list[dict]:
+def members_with_points(db, org_id) -> list[dict]:
     """The org's active members with their contact fields and total points, in membership order."""
-    totals = totals_by_user(db, organization_id)
+    totals = totals_by_user(db, org_id)
     return [
         {
             "id": user.id,
@@ -159,55 +157,53 @@ def members_with_points(db, organization_id) -> list[dict]:
             "joined_at": membership.joined_at.isoformat() if membership.joined_at else None,
             "created_at": user.created_at.isoformat() if user.created_at else None,
         }
-        for membership, user in users.active_members(db, organization_id)
+        for membership, user in users.active_members(db, org_id)
     ]
 
 
-def entries(db, organization_id, event: str | None = None, limit: int = MAX_ENTRIES) -> list[dict]:
+def entries(db, org_id, event: str | None = None, limit: int = MAX_ENTRIES) -> list[dict]:
     """The org's point entries, newest first. event keeps the entries of one event."""
-    query = db.query(Points).filter_by(organization_id=organization_id)
+    query = db.query(Points).filter_by(organization_id=org_id)
     if event is not None:
         query = query.filter_by(event=event)
     return [point_json(point) for point in query.order_by(Points.id.desc()).limit(limit).all()]
 
 
-def member(db, organization_id, key: str) -> User:
+def member(db, org_id, key: str) -> User:
     """The active member whose email, uuid, username or Discord id is key."""
     user = users.find_by_identifier(db, key)
     if user is None and key.isdigit():
         user = db.query(User).filter_by(discord_id=key).first()
-    if user is None or users.active_membership(db, user.id, organization_id) is None:
+    if user is None or users.active_membership(db, user.id, org_id) is None:
         raise PointsError(f"No member of this org is {key}", 404)
     return user
 
 
-def member_history(db, organization_id, key: str) -> dict:
+def member_history(db, org_id, key: str) -> dict:
     """One member's total and point entries in the org, last updated first."""
-    user = member(db, organization_id, key)
+    user = member(db, org_id, key)
     return {
         "user": {"id": user.id, "name": user.name, "email": user.email, "username": user.username},
-        "total_points": total_points(db, user.id, organization_id) or 0,
-        "points_history": [history_json(record) for record in history(db, user.id, organization_id)],
+        "total_points": total_points(db, user.id, org_id) or 0,
+        "points_history": [history_json(record) for record in history(db, user.id, org_id)],
     }
 
 
 # all or nothing. if 1 of 30 names is wrong and we give points to the other 29, you fix the name, run it again, and
 # now 29 people have double points.
-def award(db, organization_id, members: list[str], points: float, event: str | None, awarded_by: str) -> list[dict]:
+def award(db, org_id, members: list[str], points: float, event: str | None, awarded_by: str) -> list[dict]:
     """Give each member the same points in one commit. If one key is not a member, nothing changes."""
     found: dict[str, User] = {}
     missing = []
     for key in members:
         try:
-            found[key] = member(db, organization_id, key)
+            found[key] = member(db, org_id, key)
         except PointsError:
             missing.append(key)
     if missing:
         raise PointsError(f"Not members of this org: {', '.join(missing)}", 404)
     rows = [
-        Points(
-            points=points, user_id=user.id, organization_id=organization_id, event=event, awarded_by_officer=awarded_by
-        )
+        Points(points=points, user_id=user.id, organization_id=org_id, event=event, awarded_by_officer=awarded_by)
         for user in found.values()
     ]
     db.add_all(rows)
@@ -216,10 +212,10 @@ def award(db, organization_id, members: list[str], points: float, event: str | N
 
 
 # preview and delete both use this, so what you see in the preview is exactly what gets deleted.
-def _matching(db, organization_id, ids: list[int] | None, event: str | None) -> list[Points]:
+def _matching(db, org_id, ids: list[int] | None, event: str | None) -> list[Points]:
     if not ids and event is None:
         raise PointsError("Send ids or event")
-    query = db.query(Points).filter_by(organization_id=organization_id)
+    query = db.query(Points).filter_by(organization_id=org_id)
     if ids:
         query = query.filter(Points.id.in_(ids))
     if event is not None:
@@ -233,9 +229,9 @@ def _matching(db, organization_id, ids: list[int] | None, event: str | None) -> 
     return rows
 
 
-def delete_entries(db, organization_id, ids: list[int] | None = None, event: str | None = None) -> dict:
+def delete_entries(db, org_id, ids: list[int] | None = None, event: str | None = None) -> dict:
     """Delete point entries by id, or every entry of an event, in one commit."""
-    rows = _matching(db, organization_id, ids, event)
+    rows = _matching(db, org_id, ids, event)
     deleted = [row.id for row in rows]
     for row in rows:
         db.delete(row)
@@ -243,9 +239,9 @@ def delete_entries(db, organization_id, ids: list[int] | None = None, event: str
     return {"deleted": deleted}
 
 
-def delete_preview(db, organization_id, ids: list[int] | None = None, event: str | None = None) -> dict:
+def delete_preview(db, org_id, ids: list[int] | None = None, event: str | None = None) -> dict:
     """The entries that delete_entries would delete. Changes nothing."""
-    rows = _matching(db, organization_id, ids, event)
+    rows = _matching(db, org_id, ids, event)
     return {
         "count": len(rows),
         "points": sum(cast(float, row.points) or 0.0 for row in rows),
@@ -253,19 +249,16 @@ def delete_preview(db, organization_id, ids: list[int] | None = None, event: str
     }
 
 
-def history(db, user_id, organization_id) -> list[Points]:
+def history(db, user_id, org_id) -> list[Points]:
     """The user's point entries in the org, last updated first."""
     return (
-        db.query(Points)
-        .filter_by(user_id=user_id, organization_id=organization_id)
-        .order_by(Points.last_updated.desc())
-        .all()
+        db.query(Points).filter_by(user_id=user_id, organization_id=org_id).order_by(Points.last_updated.desc()).all()
     )
 
 
-def all_entries(db, organization_id) -> list[dict]:
+def all_entries(db, org_id) -> list[dict]:
     """Every point entry of the org, oldest first."""
-    rows = db.query(Points).filter_by(organization_id=organization_id).order_by(Points.id).all()
+    rows = db.query(Points).filter_by(organization_id=org_id).order_by(Points.id).all()
     return [point_json(point) for point in rows]
 
 
@@ -303,7 +296,7 @@ def save_member(db, organization: Organization, data: Mapping[str, Any]) -> tupl
     return body, "created" in message
 
 
-def add_points(db, organization_id, data: Mapping[str, Any], awarded_by) -> dict:
+def add_points(db, org_id, data: Mapping[str, Any], awarded_by) -> dict:
     """Add points to the user with this Discord id, else this email, uuid or username. Commits."""
     discord_id = data.get("user_discord_id")
     user_identifier = data.get("user_identifier")
@@ -316,7 +309,7 @@ def add_points(db, organization_id, data: Mapping[str, Any], awarded_by) -> dict
         user = users.find_by_identifier(db, user_identifier)
     if not user:
         raise PointsError("User does not exist", 404)
-    return point_json(add_entry(db, organization_id, user, data["points"], data.get("event"), awarded_by))
+    return point_json(add_entry(db, org_id, user, data["points"], data.get("event"), awarded_by))
 
 
 def _points_value(value: Any) -> float:
@@ -347,11 +340,11 @@ def assign(db, organization: Organization, data: Mapping[str, Any], awarded_by) 
     }
 
 
-def delete_event_points(db, organization_id, data: Mapping[str, Any]) -> dict:
+def delete_event_points(db, org_id, data: Mapping[str, Any]) -> dict:
     """Delete a member's first entry for an event, by the member's email. Commits."""
     if "user_email" not in data or "event" not in data:
         raise PointsError("user_email and event are required")
-    entry = delete_event_entry(db, organization_id, data["user_email"], data["event"])
+    entry = delete_event_entry(db, org_id, data["user_email"], data["event"])
     return {
         "message": "Points deleted successfully",
         "deleted_points": {
@@ -365,12 +358,12 @@ def delete_event_points(db, organization_id, data: Mapping[str, Any]) -> dict:
     }
 
 
-def update_member_fields(db, organization_id, user_identifier: str, data: Mapping[str, Any]) -> dict:
+def update_member_fields(db, org_id, user_identifier: str, data: Mapping[str, Any]) -> dict:
     """Update the fields sent for an active member. Commits.
 
     The body has "details" when a field failed. Raises MemberError when the member is not found.
     """
-    result = users.update_member(db, organization_id, user_identifier, data)
+    result = users.update_member(db, org_id, user_identifier, data)
     updated_fields, errors = result["updated_fields"], result["errors"]
     if errors:
         return {"error": "Some fields failed to update", "details": errors}

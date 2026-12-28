@@ -104,9 +104,9 @@ class PodFiles:
             except Exception:  # noqa: BLE001
                 logger.debug("close failed", exc_info=True)
 
-    def _sftp_call(self, fn: Callable, *args) -> Any:
+    def _sftp_call(self, func: Callable, *args) -> Any:
         try:
-            return fn(*args)
+            return func(*args)
         except FileNotFoundError as error:
             raise FilesError("No such file or directory", 404) from error
         except PermissionError as error:

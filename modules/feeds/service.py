@@ -160,10 +160,10 @@ def presets(db, org_id: int) -> list[dict]:
     have = {key for (key,) in db.query(Feed.key).filter_by(organization_id=org_id)}
     return [
         {
-            "module": sub.module,
-            "submodule": sub.name,
-            "submodule_key": sub.key,
-            "submodule_title": sub.title,
+            "module": submodule.module,
+            "submodule": submodule.name,
+            "submodule_key": submodule.key,
+            "submodule_title": submodule.title,
             "key": feed.key,
             "title": feed.title,
             "description": feed.description,
@@ -172,9 +172,9 @@ def presets(db, org_id: int) -> list[dict]:
             "every_hours": feed.every_hours,
             "added": feed.key in have,
         }
-        for sub in submodules.of("feeds")
-        if organizations.module_enabled(org, sub.key)
-        for feed in submodules.attribute(sub.key, "FEEDS", ())
+        for submodule in submodules.of("feeds")
+        if organizations.module_enabled(org, submodule.key)
+        for feed in submodules.attribute(submodule.key, "FEEDS", ())
         if feed.kind in on
     ]
 

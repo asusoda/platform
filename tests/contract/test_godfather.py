@@ -1316,9 +1316,7 @@ def godfather_agent(app, restore_soda_config, clear_tool_rates):
     db = db_connect.SessionLocal()
     try:
         org_id = _soda_id(db)
-        value, _ = machine_tokens.issue(
-            db, organization_id=org_id, name="gf-agent", kind="agent", scopes=["godfather:manage"]
-        )
+        value, _ = machine_tokens.issue(db, org_id=org_id, name="gf-agent", kind="agent", scopes=["godfather:manage"])
     finally:
         db.close()
     return {"Authorization": f"Bearer {value}"}

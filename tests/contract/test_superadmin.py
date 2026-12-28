@@ -103,7 +103,7 @@ def _org_with_data(prefix):
         db.flush()
         db.add(OrderItem(organization_id=org.id, order_id=order.id, product_id=product.id, quantity=1, price_at_time=5))
         db.add(AppDeployment(app_id=app.id, tag="v1", status="failed"))
-        machine_tokens.issue(db, organization_id=org.id, name="ci", kind="app", scopes=["apps:read"])
+        machine_tokens.issue(db, org_id=org.id, name="ci", kind="app", scopes=["apps:read"])
         db.commit()
         return org.id, user.id
     finally:

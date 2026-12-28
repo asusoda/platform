@@ -57,8 +57,8 @@ def setup_logger():
     root_logger.setLevel(logging.INFO)
 
     # Remove existing handlers to avoid duplicates
-    for hdlr in root_logger.handlers:
-        root_logger.removeHandler(hdlr)
+    for existing in root_logger.handlers:
+        root_logger.removeHandler(existing)
 
     root_logger.addHandler(handler)
     return root_logger

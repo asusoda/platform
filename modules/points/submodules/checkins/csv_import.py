@@ -123,11 +123,11 @@ def queue_upload(
     return queue(db, org, content, event, points, created_by)
 
 
-def runs(db, organization_id, limit: int = 20) -> list[dict]:
+def runs(db, org_id, limit: int = 20) -> list[dict]:
     """The org's newest import runs."""
     rows = (
         db.query(PointsImport)
-        .filter(PointsImport.organization_id == organization_id)
+        .filter(PointsImport.organization_id == org_id)
         .order_by(PointsImport.id.desc())
         .limit(limit)
         .all()
@@ -135,27 +135,27 @@ def runs(db, organization_id, limit: int = 20) -> list[dict]:
     return [run_json(row) for row in rows]
 
 
-def run(db, organization_id, import_id: int) -> PointsImport | None:
+def run(db, org_id, import_id: int) -> PointsImport | None:
     """The org's import run with this id, or None. A run of another org is None."""
-    return db.query(PointsImport).filter_by(id=import_id, organization_id=organization_id).first()
+    return db.query(PointsImport).filter_by(id=import_id, organization_id=org_id).first()
 
 
-def _has_membership(db, user_id, organization_id) -> bool:
+def _has_membership(db, user_id, org_id) -> bool:
     """True if the user has a membership row in the org, active or not."""
-    query = db.query(UserOrganizationMembership.id).filter_by(user_id=user_id, organization_id=organization_id)
+    query = db.query(UserOrganizationMembership.id).filter_by(user_id=user_id, organization_id=org_id)
     return query.first() is not None
 
 
-def _member(db, organization_id, email: str, name: str) -> tuple[User | None, str | None]:
+def _member(db, org_id, email: str, name: str) -> tuple[User | None, str | None]:
     """The user with this email, made a member of the org when needed, or (None, the reason it failed)."""
     user = db.query(User).filter_by(email=email).first()
     if not user:
         user_data = {"email": email, "name": name, "student_id": None, "class_standing": "N/A", "major": "N/A"}
-        user, success, message = manage_user_in_organization(db, organization_id, user_data)
+        user, success, message = manage_user_in_organization(db, org_id, user_data)
         if not success or user is None:
             return None, f"Could not add the member: {message}"
-    elif not _has_membership(db, user.id, organization_id):
-        joined, success, message = manage_user_in_organization(db, organization_id, {"email": email})
+    elif not _has_membership(db, user.id, org_id):
+        joined, success, message = manage_user_in_organization(db, org_id, {"email": email})
         if not success or joined is None:
             return None, f"Could not add the user to the org: {message}"
         user = joined

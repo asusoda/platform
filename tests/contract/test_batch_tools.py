@@ -9,7 +9,7 @@ def _issue(*scopes):
 
     db = db_connect.SessionLocal()
     try:
-        value, _ = machine_tokens.issue(db, organization_id=1, name="batcher", kind="agent", scopes=list(scopes))
+        value, _ = machine_tokens.issue(db, org_id=1, name="batcher", kind="agent", scopes=list(scopes))
         return {"Authorization": f"Bearer {value}"}
     finally:
         db.close()

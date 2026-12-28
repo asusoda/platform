@@ -111,7 +111,7 @@ def _set_value(row: MachineToken) -> str:
 def issue(
     db,
     *,
-    organization_id: int,
+    org_id: int,
     name: object,
     kind: object,
     scopes: object,
@@ -141,7 +141,7 @@ def issue(
     if not_after is not None and (expires_at is None or expires_at > not_after):
         expires_at = not_after
     row = MachineToken(
-        organization_id=organization_id,
+        organization_id=org_id,
         name=name.strip(),
         kind=kind,
         scopes=sorted(set(scopes)),
@@ -158,7 +158,7 @@ def issue(
 def issue_oauth(
     db,
     *,
-    organization_id: int,
+    org_id: int,
     name: str,
     scopes: list[str],
     created_by: str,
@@ -170,7 +170,7 @@ def issue_oauth(
     limits must be cleaned by check_limits.
     """
     row = MachineToken(
-        organization_id=organization_id,
+        organization_id=org_id,
         name=name[:255],
         kind=OAUTH_KIND,
         scopes=sorted(set(scopes) & set(SCOPES)),
@@ -248,7 +248,7 @@ def verify(db, token: str | None) -> MachineCaller | None:
 
 # same chain, but walking down: first the direct children, then their children, and so on. created_by.like("%#%") is
 # only a cheap first filter, parent_id does the real check.
-def revoke_children(db, organization_id: int, token_ids: list[int]) -> list[int]:
+def revoke_children(db, org_id: int, token_ids: list[int]) -> list[int]:
     """Revoke the active tokens of the org that these tokens issued, and theirs, MAX_DEPTH levels down. No commit.
 
     Returns the ids it revoked.
@@ -262,7 +262,7 @@ def revoke_children(db, organization_id: int, token_ids: list[int]) -> list[int]
         rows = (
             db.query(MachineToken)
             .filter(
-                MachineToken.organization_id == organization_id,
+                MachineToken.organization_id == org_id,
                 MachineToken.revoked_at.is_(None),
                 MachineToken.created_by.like("%#%"),
             )
@@ -276,13 +276,13 @@ def revoke_children(db, organization_id: int, token_ids: list[int]) -> list[int]
     return revoked
 
 
-def revoke(db, organization_id: int, token_id: int) -> bool:
+def revoke(db, org_id: int, token_id: int) -> bool:
     """Revoke a token and the tokens it issued. False when it is not an active token of the org."""
-    row = db.query(MachineToken).filter_by(id=token_id, organization_id=organization_id).first()
+    row = db.query(MachineToken).filter_by(id=token_id, organization_id=org_id).first()
     if row is None or row.revoked_at is not None:
         return False
     row.revoked_at = utcnow()
-    revoke_children(db, organization_id, [token_id])
+    revoke_children(db, org_id, [token_id])
     db.commit()
     return True
 
@@ -302,10 +302,10 @@ def to_dict(row: MachineToken) -> dict:
     }
 
 
-def list_active(db, organization_id: int) -> list[dict]:
+def list_active(db, org_id: int) -> list[dict]:
     rows = (
         db.query(MachineToken)
-        .filter(MachineToken.organization_id == organization_id, MachineToken.revoked_at.is_(None))
+        .filter(MachineToken.organization_id == org_id, MachineToken.revoked_at.is_(None))
         .order_by(MachineToken.id.desc())
         .all()
     )

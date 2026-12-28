@@ -26,10 +26,10 @@ class LeetCodeCog(commands.Cog):
 
     # --- DB helpers: open a session and call the service ---
 
-    def _with_db(self, fn, *args, **kwargs):
+    def _with_db(self, func, *args, **kwargs):
         db = next(self.db_connect.get_db())
         try:
-            return fn(db, *args, **kwargs)
+            return func(db, *args, **kwargs)
         finally:
             db.close()
 

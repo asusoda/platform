@@ -218,16 +218,16 @@ def subscribe(db, org_id: int, name: str, emails: Any, actor: str | None) -> dic
         raise SharedAppError("Orgs do not subscribe to this shared app", 409)
     chosen = _emails(emails) if access else []
     results = ACCESS[access](db, app, chosen) if access else {}
-    sub = db.query(SharedAppSubscription).filter_by(app_id=app.id, organization_id=org_id).first()
-    if sub is None:
-        sub = SharedAppSubscription(app_id=app.id, organization_id=org_id, invited=[], created_by=actor)
-        db.add(sub)
+    subscription = db.query(SharedAppSubscription).filter_by(app_id=app.id, organization_id=org_id).first()
+    if subscription is None:
+        subscription = SharedAppSubscription(app_id=app.id, organization_id=org_id, invited=[], created_by=actor)
+        db.add(subscription)
     # only remember the ones that worked. the person can try the failed ones again.
     done = [email for email, result in results.items() if not result.startswith("not ")]
-    sub.invited = sorted({*(sub.invited or []), *done})
+    subscription.invited = sorted({*(subscription.invited or []), *done})
     db.commit()
     logger.info("shared app subscribed app=%s org=%s invited=%s", name, org_id, len(done))
-    return {"name": name, "subscribed": True, "results": results, "invited": sub.invited}
+    return {"name": name, "subscribed": True, "results": results, "invited": subscription.invited}
 
 
 def unsubscribe(db, org_id: int, name: str) -> dict:

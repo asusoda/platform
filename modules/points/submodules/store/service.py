@@ -69,7 +69,7 @@ def parse_total(value) -> float:
     return total
 
 
-def price_items(db, organization_id, items) -> tuple[list[OrderItem], list[tuple[Product, int, float]]]:
+def price_items(db, org_id, items) -> tuple[list[OrderItem], list[tuple[Product, int, float]]]:
     """Order items at catalog prices, and the (product, quantity, client unit price) of each. Changes no stock.
 
     Raises StoreError for a bad item, a product that is not in the org, or too little stock.
@@ -90,7 +90,7 @@ def price_items(db, organization_id, items) -> tuple[list[OrderItem], list[tuple
             raise StoreError("Each item must have a numeric product_id, quantity, and price") from None
         if quantity < 1:
             raise StoreError("Quantity must be at least 1")
-        found = product(db, product_id, organization_id, for_update=True)
+        found = product(db, product_id, org_id, for_update=True)
         if not found:
             raise StoreError(f"Product {product_id} not found", 404)
         # the same product can be in the cart twice. 3 in stock, two lines with 2 each -> each line alone looks
@@ -133,41 +133,37 @@ def refund_event(order_id) -> str:
 
 # the classic one: you have 100 points and press buy twice, very fast. both requests read 100, both say ok, and you
 # spent 200. so lock the persons row first, and the second one has to wait and then reads the real number.
-def locked_balance(db, user_id, organization_id):
+def locked_balance(db, user_id, org_id):
     """The user's points in the org, read after a lock on the user's row that holds until the commit.
 
     Two checkouts of one member thus run one after the other, so both cannot spend the same points.
     """
     db.query(User.id).filter(User.id == user_id).with_for_update().one()
     return (
-        db.query(func.sum(Points.points))
-        .filter(Points.user_id == user_id, Points.organization_id == organization_id)
-        .scalar()
+        db.query(func.sum(Points.points)).filter(Points.user_id == user_id, Points.organization_id == org_id).scalar()
         or 0
     )
 
 
-def place_order(db, organization_id, user: User, order_items, priced, *, status: str, discord_user_id=None) -> Order:
+def place_order(db, org_id, user: User, order_items, priced, *, status: str, discord_user_id=None) -> Order:
     """Write the order, the stock change and the points it holds in one commit, at the catalog total.
 
     The hold is the negative purchase entry; a cancel or a delete gives it back. Raises StoreError 400 with
     nothing written when the member has fewer points than the total.
     """
     charge = catalog_total(priced)
-    balance = locked_balance(db, user.id, organization_id)
+    balance = locked_balance(db, user.id, org_id)
     if balance < charge:
         db.rollback()
-        logger.info(
-            "order refused org_id=%s user_id=%s balance=%s charge=%s", organization_id, user.id, balance, charge
-        )
+        logger.info("order refused org_id=%s user_id=%s balance=%s charge=%s", org_id, user.id, balance, charge)
         raise StoreError(f"Insufficient points. You have {balance} points but need {points_number(charge)}")
     take_stock(priced)
     order = Order(user_id=user.id, discord_user_id=discord_user_id, total_amount=charge, status=status)
-    return create_order(db, order, order_items, organization_id, charge=charge)
+    return create_order(db, order, order_items, org_id, charge=charge)
 
 
 # what does an order still hold? what it took minus what we gave back.
-def held_points(db, organization_id, order_ids) -> dict[int, float]:
+def held_points(db, org_id, order_ids) -> dict[int, float]:
     """The points each order holds: its purchase entry less its refunds. An order with no purchase entry holds 0."""
     ids = list(order_ids)
     if not ids:
@@ -177,7 +173,7 @@ def held_points(db, organization_id, order_ids) -> dict[int, float]:
     }
     rows = (
         db.query(Points.event, func.sum(Points.points))
-        .filter(Points.organization_id == organization_id, Points.event.in_(list(keyed)))
+        .filter(Points.organization_id == org_id, Points.event.in_(list(keyed)))
         .group_by(Points.event)
         .all()
     )
@@ -187,35 +183,35 @@ def held_points(db, organization_id, order_ids) -> dict[int, float]:
     return {order_id: points_number(max(value, 0.0)) for order_id, value in held.items()}
 
 
-def create_product(db, product, organization_id):
+def create_product(db, product, org_id):
     """Add the product to the org and commit. Rolls back and raises on an error."""
     try:
-        product.organization_id = organization_id
+        product.organization_id = org_id
         db.add(product)
         db.commit()
         db.refresh(product)
     except Exception:
-        logger.exception("product create failed org_id=%s name=%r", organization_id, product.name)
+        logger.exception("product create failed org_id=%s name=%r", org_id, product.name)
         db.rollback()
         raise
-    logger.info("product created org_id=%s product_id=%s name=%r", organization_id, product.id, product.name)
+    logger.info("product created org_id=%s product_id=%s name=%r", org_id, product.id, product.name)
     return product
 
 
-def create_order(db, order, order_items, organization_id, charge: float | None = None):
+def create_order(db, order, order_items, org_id, charge: float | None = None):
     """Add the order and its items to the org and commit. Rolls back and raises on an error.
 
     With charge, a negative points entry of that amount pays for the order in the same commit.
     """
     try:
-        order.organization_id = organization_id
+        order.organization_id = org_id
         db.add(order)
         # flush sends the order to the database so it gets an id, but its not saved yet. we need that id for the
         # items and for the points entry, and they all get saved together at the end.
         db.flush()
 
         for item in order_items:
-            item.organization_id = organization_id
+            item.organization_id = org_id
             item.order_id = order.id
             db.add(item)
 
@@ -223,7 +219,7 @@ def create_order(db, order, order_items, organization_id, charge: float | None =
             db.add(
                 Points(
                     user_id=order.user_id,
-                    organization_id=organization_id,
+                    organization_id=org_id,
                     points=-charge,
                     event=purchase_event(order.id),
                     timestamp=datetime.now(UTC),
@@ -234,50 +230,50 @@ def create_order(db, order, order_items, organization_id, charge: float | None =
         db.commit()
         db.refresh(order)
     except Exception:
-        logger.exception("order create failed org_id=%s user_id=%s", organization_id, order.user_id)
+        logger.exception("order create failed org_id=%s user_id=%s", org_id, order.user_id)
         db.rollback()
         raise
     logger.info(
         "order created org_id=%s order_id=%s user_id=%s status=%s charge=%s",
-        organization_id,
+        org_id,
         order.id,
         order.user_id,
         order.status,
         charge,
     )
-    _announce(order, len(order_items), organization_id)
+    _announce(order, len(order_items), org_id)
     return order
 
 
-def _announce(order, items: int, organization_id) -> None:
+def _announce(order, items: int, org_id) -> None:
     """Send the order.created event."""
     message = events.Message(
         title=f"New store order #{order.id}",
         fields=(("Items", str(items)), ("Total", f"{float(order.total_amount or 0):g} points")),
         color=events.GREEN,
     )
-    events.emit(int(organization_id), "order.created", message)
+    events.emit(int(org_id), "order.created", message)
 
 
-def products(db, organization_id):
+def products(db, org_id):
     """The org's products."""
-    return db.query(Product).filter(Product.organization_id == organization_id).all()
+    return db.query(Product).filter(Product.organization_id == org_id).all()
 
 
-def product(db, product_id, organization_id, for_update=False):
+def product(db, product_id, org_id, for_update=False):
     """The org's product with this id, or None. for_update locks the row until the caller commits."""
-    query = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id)
+    query = db.query(Product).filter(Product.id == product_id, Product.organization_id == org_id)
     return (query.with_for_update() if for_update else query).first()
 
 
-def orders(db, organization_id):
+def orders(db, org_id):
     """The org's orders."""
-    return db.query(Order).filter(Order.organization_id == organization_id).all()
+    return db.query(Order).filter(Order.organization_id == org_id).all()
 
 
-def order(db, order_id, organization_id, for_update: bool = False):
+def order(db, order_id, org_id, for_update: bool = False):
     """The org's order with this id, or None. With for_update, the row stays locked until the commit."""
-    query = db.query(Order).filter(Order.id == order_id, Order.organization_id == organization_id)
+    query = db.query(Order).filter(Order.id == order_id, Order.organization_id == org_id)
     return (query.with_for_update() if for_update else query).first()
 
 
@@ -288,18 +284,18 @@ def _check_no_orders(db, product_ids) -> None:
         raise StoreError("Product has orders. Set its stock to 0 to hide it from the store.", 409)
 
 
-def delete_product(db, product_id, organization_id) -> bool:
+def delete_product(db, product_id, org_id) -> bool:
     """Delete the org's product and commit. False if it is missing.
 
     Raises StoreError 409 if an order has the product.
     """
-    found = product(db, product_id, organization_id)
+    found = product(db, product_id, org_id)
     if not found:
         return False
     _check_no_orders(db, [found.id])
     db.delete(found)
     db.commit()
-    logger.info("product deleted org_id=%s product_id=%s", organization_id, product_id)
+    logger.info("product deleted org_id=%s product_id=%s", org_id, product_id)
     return True
 
 
@@ -359,15 +355,15 @@ def change_product(product: Product, data: dict) -> None:
         product.category = normalize_category(data["category"])
 
 
-def _restock(db, order: Order, organization_id) -> None:
+def _restock(db, order: Order, org_id) -> None:
     """Put the items of the order back in stock. The caller commits."""
     for item in order.items:
-        found = product(db, item.product_id, organization_id, for_update=True)
+        found = product(db, item.product_id, org_id, for_update=True)
         if found:
             found.stock += item.quantity
 
 
-def _refund(db, order: Order, organization_id) -> None:
+def _refund(db, order: Order, org_id) -> None:
     """Add a points entry that gives back what the order took, less refunds already given. The caller commits.
 
     An order with no purchase entry, such as a pending member order, gets no refund.
@@ -375,7 +371,7 @@ def _refund(db, order: Order, organization_id) -> None:
     rows = (
         db.query(Points.points)
         .filter(
-            Points.organization_id == organization_id,
+            Points.organization_id == org_id,
             Points.user_id == order.user_id,
             Points.event.in_([purchase_event(order.id), refund_event(order.id)]),
         )
@@ -388,7 +384,7 @@ def _refund(db, order: Order, organization_id) -> None:
         db.add(
             Points(
                 user_id=order.user_id,
-                organization_id=organization_id,
+                organization_id=org_id,
                 points=owed,
                 event=refund_event(order.id),
                 timestamp=datetime.now(UTC),
@@ -419,7 +415,7 @@ def change_order(db, order: Order, data: dict) -> None:
         order.message = data["message"]
 
 
-def remove_order(db, order: Order, organization_id) -> None:
+def remove_order(db, order: Order, org_id) -> None:
     """Delete an order. The caller commits.
 
     Unless the order is cancelled or delivered, its items go back in stock and its points are refunded.
@@ -427,13 +423,13 @@ def remove_order(db, order: Order, organization_id) -> None:
     # cancelled -> we already gave everything back. delivered -> the person has the thing, nothing comes back. every
     # other status still holds stock and points.
     if order.status not in ["cancelled", "delivered"]:
-        _restock(db, order, organization_id)
-        _refund(db, order, organization_id)
+        _restock(db, order, org_id)
+        _refund(db, order, org_id)
     db.delete(order)
 
 
-def _all(db, model, ids: list[int], organization_id, label: str, for_update: bool = False) -> list:
-    query = db.query(model).filter(model.id.in_(ids), model.organization_id == organization_id)
+def _all(db, model, ids: list[int], org_id, label: str, for_update: bool = False) -> list:
+    query = db.query(model).filter(model.id.in_(ids), model.organization_id == org_id)
     rows = (query.with_for_update() if for_update else query).all()
     missing = sorted(set(ids) - {row.id for row in rows})
     if missing:
@@ -441,7 +437,7 @@ def _all(db, model, ids: list[int], organization_id, label: str, for_update: boo
     return rows
 
 
-def save_product(db, organization_id, data: dict, product_id: int | None = None) -> dict:
+def save_product(db, org_id, data: dict, product_id: int | None = None) -> dict:
     """Add a product, or change the product with product_id. Commits."""
     if product_id is None:
         for key in ("name", "price", "stock"):
@@ -455,8 +451,8 @@ def save_product(db, organization_id, data: dict, product_id: int | None = None)
             image_url=data.get("image_url", ""),
             category=normalize_category(data.get("category")),
         )
-        return product_dict(create_product(db, row, organization_id))
-    found = product(db, product_id, organization_id)
+        return product_dict(create_product(db, row, org_id))
+    found = product(db, product_id, org_id)
     if found is None:
         raise StoreError("Product not found", 404)
     change_product(found, data)
@@ -464,9 +460,9 @@ def save_product(db, organization_id, data: dict, product_id: int | None = None)
     return product_dict(found)
 
 
-def delete_products(db, organization_id, ids: list[int]) -> dict:
+def delete_products(db, org_id, ids: list[int]) -> dict:
     """Delete products by id in one commit. If one id is missing or has orders, nothing changes."""
-    rows = _all(db, Product, ids, organization_id, "products")
+    rows = _all(db, Product, ids, org_id, "products")
     _check_no_orders(db, [row.id for row in rows])
     for row in rows:
         db.delete(row)
@@ -474,27 +470,27 @@ def delete_products(db, organization_id, ids: list[int]) -> dict:
     return {"deleted": sorted(ids)}
 
 
-def order_list(db, organization_id, status: str | None = None) -> list[dict]:
+def order_list(db, org_id, status: str | None = None) -> list[dict]:
     """The org's orders, newest first. status keeps the orders with that status."""
-    rows = [order for order in orders(db, organization_id) if status is None or order.status == status]
-    held = held_points(db, organization_id, [order.id for order in rows])
+    rows = [order for order in orders(db, org_id) if status is None or order.status == status]
+    held = held_points(db, org_id, [order.id for order in rows])
     return [order_dict(order, held[order.id]) for order in sorted(rows, key=lambda order: order.id, reverse=True)]
 
 
-def update_orders(db, organization_id, ids: list[int], data: dict) -> list[dict]:
+def update_orders(db, org_id, ids: list[int], data: dict) -> list[dict]:
     """Set the status or message of orders in one commit. If one id is missing, nothing changes."""
-    rows = _all(db, Order, ids, organization_id, "orders", for_update=True)
+    rows = _all(db, Order, ids, org_id, "orders", for_update=True)
     for row in rows:
         change_order(db, row, data)
     db.commit()
-    held = held_points(db, organization_id, [row.id for row in rows])
+    held = held_points(db, org_id, [row.id for row in rows])
     return [order_dict(row, held[row.id]) for row in rows]
 
 
-def delete_orders(db, organization_id, ids: list[int]) -> dict:
+def delete_orders(db, org_id, ids: list[int]) -> dict:
     """Delete orders in one commit. Stock and points go back as remove_order does."""
-    for row in _all(db, Order, ids, organization_id, "orders", for_update=True):
-        remove_order(db, row, organization_id)
+    for row in _all(db, Order, ids, org_id, "orders", for_update=True):
+        remove_order(db, row, org_id)
     db.commit()
     return {"deleted": sorted(ids)}
 
@@ -513,14 +509,14 @@ def catalog_json(found: Product) -> dict:
     return {**product_dict(found), "created_at": _iso(found.created_at), "updated_at": _iso(found.updated_at)}
 
 
-def product_list(db, organization_id) -> list[dict]:
+def product_list(db, org_id) -> list[dict]:
     """Every product of the org."""
-    return [catalog_json(product) for product in products(db, organization_id)]
+    return [catalog_json(product) for product in products(db, org_id)]
 
 
-def product_detail(db, product_id, organization_id) -> dict:
+def product_detail(db, product_id, org_id) -> dict:
     """One product of the org. Raises StoreError 404 when it is missing."""
-    found = product(db, product_id, organization_id)
+    found = product(db, product_id, org_id)
     if not found:
         raise StoreError("Product not found", 404)
     return catalog_json(found)
@@ -541,15 +537,15 @@ def new_product(data: dict) -> Product:
     )
 
 
-def add_product(db, organization_id, row: Product) -> dict:
+def add_product(db, org_id, row: Product) -> dict:
     """Add the product to the org. Commits."""
-    created = create_product(db, row, organization_id)
+    created = create_product(db, row, org_id)
     return {"message": "Product created successfully", "id": created.id, "product": product_dict(created)}
 
 
-def update_product(db, organization_id, product_id, data: dict) -> dict:
+def update_product(db, org_id, product_id, data: dict) -> dict:
     """Set the product fields that data has. Commits. Raises StoreError 404 when the product is missing."""
-    found = product(db, product_id, organization_id)
+    found = product(db, product_id, org_id)
     if not found:
         raise StoreError("Product not found", 404)
     change_product(found, data)
@@ -557,16 +553,16 @@ def update_product(db, organization_id, product_id, data: dict) -> dict:
     return {"message": "Product updated successfully", "product": product_dict(found)}
 
 
-def remove_product(db, organization_id, product_id) -> dict:
+def remove_product(db, org_id, product_id) -> dict:
     """Delete the product. Commits. Raises StoreError 404 when it is missing and 409 when an order has it."""
-    if not delete_product(db, product_id, organization_id):
+    if not delete_product(db, product_id, org_id):
         raise StoreError("Product not found", 404)
     return {"message": "Product deleted successfully"}
 
 
-def order_detail(db, order_id, organization_id) -> dict:
+def order_detail(db, order_id, org_id) -> dict:
     """One order of the org with its items. Raises StoreError 404 when it is missing."""
-    found = order(db, order_id, organization_id)
+    found = order(db, order_id, org_id)
     if not found:
         raise StoreError("Order not found", 404)
     return {
@@ -589,12 +585,12 @@ def order_detail(db, order_id, organization_id) -> dict:
     }
 
 
-def update_order(db, organization_id, order_id, data: dict) -> dict:
+def update_order(db, org_id, order_id, data: dict) -> dict:
     """Set the status and message of the order, with the row locked. Commits.
 
     Raises StoreError 404 when the order is missing, and the errors of change_order.
     """
-    found = order(db, order_id, organization_id, for_update=True)
+    found = order(db, order_id, org_id, for_update=True)
     if not found:
         raise StoreError("Order not found", 404)
     change_order(db, found, data)
@@ -612,12 +608,12 @@ def update_order(db, organization_id, order_id, data: dict) -> dict:
     }
 
 
-def delete_order(db, organization_id, order_id) -> dict:
+def delete_order(db, org_id, order_id) -> dict:
     """Delete the order, with the row locked, as remove_order does. Commits. Raises StoreError 404 when missing."""
-    found = order(db, order_id, organization_id, for_update=True)
+    found = order(db, order_id, org_id, for_update=True)
     if not found:
         raise StoreError("Order not found", 404)
-    remove_order(db, found, organization_id)
+    remove_order(db, found, org_id)
     db.commit()
     return {"message": "Order deleted successfully"}
 
@@ -653,18 +649,18 @@ def order_totals(data: dict) -> float:
     return parse_total(data["total_amount"])
 
 
-def active_buyer(db, organization_id, user: User | None) -> User:
+def active_buyer(db, org_id, user: User | None) -> User:
     """The user, who must be an active member of the org. Raises StoreError 404 or 403."""
     if not user:
         raise StoreError("User not found", 404)
-    if not members.active_membership(db, user.id, organization_id):
+    if not members.active_membership(db, user.id, org_id):
         raise StoreError("User is not a member of this organization", 403)
     return user
 
 
 def checkout(
     db,
-    organization_id,
+    org_id,
     user: User,
     total_amount: float,
     items,
@@ -678,10 +674,10 @@ def checkout(
     The charge is the catalog total, not the client's total. When the client's prices differ from the catalog,
     refuse_price_change() says whether to refuse the order with StoreError 409.
     """
-    order_items, priced = price_items(db, organization_id, items)
+    order_items, priced = price_items(db, org_id, items)
     if prices_mismatch(total_amount, priced) and refuse_price_change():
         raise StoreError(PRICES_CHANGED, 409)
-    return place_order(db, organization_id, user, order_items, priced, status=status, discord_user_id=discord_user_id)
+    return place_order(db, org_id, user, order_items, priced, status=status, discord_user_id=discord_user_id)
 
 
 def placed_json(placed: Order, message: str, points_key: str) -> dict:
@@ -713,15 +709,15 @@ def _member_items(found: Order) -> list[dict]:
     ]
 
 
-def member_orders(db, organization_id, user_id) -> list[dict]:
+def member_orders(db, org_id, user_id) -> list[dict]:
     """The member's orders in the org, newest first, with the items and the points each order holds."""
     rows = (
         db.query(Order)
-        .filter(Order.organization_id == organization_id, Order.user_id == user_id)
+        .filter(Order.organization_id == org_id, Order.user_id == user_id)
         .order_by(Order.created_at.desc())
         .all()
     )
-    held = held_points(db, organization_id, [order.id for order in rows])
+    held = held_points(db, org_id, [order.id for order in rows])
     return [
         {
             "id": order.id,
@@ -737,13 +733,11 @@ def member_orders(db, organization_id, user_id) -> list[dict]:
     ]
 
 
-def member_order(db, organization_id, discord_id, order_id) -> dict:
+def member_order(db, org_id, discord_id, order_id) -> dict:
     """One order of the member with this Discord id. Raises StoreError 404 when either is missing."""
     user = db.query(User).filter_by(discord_id=discord_id).first() if discord_id else None
     found = (
-        db.query(Order)
-        .filter(Order.id == order_id, Order.organization_id == organization_id, Order.user_id == user.id)
-        .first()
+        db.query(Order).filter(Order.id == order_id, Order.organization_id == org_id, Order.user_id == user.id).first()
         if user
         else None
     )
@@ -759,17 +753,15 @@ def member_order(db, organization_id, discord_id, order_id) -> dict:
     }
 
 
-def wallet(db, organization_id, user: User) -> dict:
+def wallet(db, org_id, user: User) -> dict:
     """The user's points in the org and the newest 20 entries."""
     total = (
-        db.query(func.sum(Points.points))
-        .filter(Points.user_id == user.id, Points.organization_id == organization_id)
-        .scalar()
+        db.query(func.sum(Points.points)).filter(Points.user_id == user.id, Points.organization_id == org_id).scalar()
         or 0
     )
     rows = (
         db.query(Points)
-        .filter_by(user_id=user.id, organization_id=organization_id)
+        .filter_by(user_id=user.id, organization_id=org_id)
         .order_by(Points.timestamp.desc())
         .limit(20)
         .all()
@@ -789,15 +781,15 @@ def wallet(db, organization_id, user: User) -> dict:
     }
 
 
-def member_wallet(db, organization_id, discord_id) -> dict:
+def member_wallet(db, org_id, discord_id) -> dict:
     """The wallet of the active member with this Discord id. Raises StoreError 404 or 403."""
     user = db.query(User).filter_by(discord_id=discord_id).first() if discord_id else None
-    return wallet(db, organization_id, active_buyer(db, organization_id, user))
+    return wallet(db, org_id, active_buyer(db, org_id, user))
 
 
-def clerk_buyer(db, organization_id, email: str | None, clerk_user) -> User | None:
+def clerk_buyer(db, org_id, email: str | None, clerk_user) -> User | None:
     """The user with this email. With a Clerk user, a missing user is created as a member of the org."""
     user = db.query(User).filter(User.email == email).first()
     if not user and clerk_user:
-        user = members.get_or_create_user_from_clerk(db, organization_id, clerk_user, email)
+        user = members.get_or_create_user_from_clerk(db, org_id, clerk_user, email)
     return user

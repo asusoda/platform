@@ -38,10 +38,10 @@ async def fetch_daily_question() -> dict:
     }
     """
     async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
-        async with session.post(LEETCODE_GRAPHQL, json={"query": query}, headers=HEADERS) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"LeetCode API error: {resp.status}")
-            data = await resp.json()
+        async with session.post(LEETCODE_GRAPHQL, json={"query": query}, headers=HEADERS) as response:
+            if response.status != 200:
+                raise RuntimeError(f"LeetCode API error: {response.status}")
+            data = await response.json()
     if "errors" in data:
         raise RuntimeError(f"LeetCode GraphQL errors: {data['errors']}")
     try:
@@ -94,10 +94,10 @@ async def fetch_random_question(difficulty: str | None = None) -> dict:
                 },
             },
             headers=HEADERS,
-        ) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"LeetCode API error: {resp.status}")
-            count_data = await resp.json()
+        ) as response:
+            if response.status != 200:
+                raise RuntimeError(f"LeetCode API error: {response.status}")
+            count_data = await response.json()
 
         if "errors" in count_data:
             raise RuntimeError(f"LeetCode GraphQL errors: {count_data['errors']}")
@@ -122,10 +122,10 @@ async def fetch_random_question(difficulty: str | None = None) -> dict:
                 },
             },
             headers=HEADERS,
-        ) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"LeetCode API error: {resp.status}")
-            data = await resp.json()
+        ) as response:
+            if response.status != 200:
+                raise RuntimeError(f"LeetCode API error: {response.status}")
+            data = await response.json()
 
     if "errors" in data:
         raise RuntimeError(f"LeetCode GraphQL errors: {data['errors']}")
@@ -155,10 +155,10 @@ async def fetch_recent_ac_submissions(username: str, limit: int = 20) -> list[di
             LEETCODE_GRAPHQL,
             json={"query": query, "variables": {"username": username, "limit": limit}},
             headers=HEADERS,
-        ) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"LeetCode API error: {resp.status}")
-            data = await resp.json()
+        ) as response:
+            if response.status != 200:
+                raise RuntimeError(f"LeetCode API error: {response.status}")
+            data = await response.json()
 
     if "errors" in data:
         raise RuntimeError(f"LeetCode GraphQL errors: {data['errors']}")

@@ -50,7 +50,7 @@ def exchange_code(db, client_id: str, code: str) -> dict:
     name = client_name(dict(client.info)) if client is not None else "MCP client"
     access, token_row = machine_tokens.issue_oauth(
         db,
-        organization_id=cast(int, row.organization_id),
+        org_id=cast(int, row.organization_id),
         name=name,
         scopes=strings(row.scopes),
         created_by=str(row.discord_id),
