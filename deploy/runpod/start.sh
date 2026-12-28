@@ -13,36 +13,71 @@ REPO="${PLATFORM_REPO:-https://github.com/theaisocietyasu/bedrock.git}"
 BRANCH="${PLATFORM_BRANCH:-main}"
 ROOT=/workspace/platform
 DATA=/workspace/data
-mkdir -p "$DATA"
-
-# there is no deploy step for this one. restart the pod -> it pulls the newest main -> thats the deploy
-if [ -d "$ROOT/.git" ]; then
-  git -C "$ROOT" fetch --depth 1 origin "$BRANCH"
-  git -C "$ROOT" checkout -q -B "$BRANCH" FETCH_HEAD
-else
-  git clone --depth 1 --branch "$BRANCH" "$REPO" "$ROOT"
-fi
-cd "$ROOT"
-
-# Keys generated once and kept on the volume, so sessions and encrypted secrets survive restarts
-if [ ! -f "$DATA/keys.env" ]; then
-  python3 -c 'import base64, os, secrets; print(f"SECRET_KEY={secrets.token_urlsafe(48)}"); print("SECRETS_KEY=" + base64.urlsafe_b64encode(os.urandom(32)).decode())' > "$DATA/keys.env"
-  chmod 600 "$DATA/keys.env"
-fi
-# The Postgres password: letters and digits only, so the URL needs no escaping
-if ! grep -q '^POSTGRES_PASSWORD=' "$DATA/keys.env"; then
-  python3 -c 'import secrets; print(f"POSTGRES_PASSWORD={secrets.token_hex(24)}")' >> "$DATA/keys.env"
-fi
-set -a
-# shellcheck disable=SC1091
-. "$DATA/keys.env"
-set +a
+BACKUPS=/workspace/backups
 
 PG_BIN=/usr/lib/postgresql/16/bin
 PG_ROOT=/workspace/postgres
-export PGDATA="$PG_ROOT/16"
 PG_SOCKET=/var/run/postgresql
-BACKUPS=/workspace/backups
+export PGDATA="$PG_ROOT/16"
+
+# The commit of the searxng image in docker-compose.yml
+SEARXNG_COMMIT=d4f00d15d
+
+main() {
+  mkdir -p "$DATA"
+  update_code
+  cd "$ROOT"
+  load_keys
+
+  install_postgres
+  start_postgres
+  export_settings
+  install_packages
+  copy_sqlite_once
+  backup_postgres
+  uv run alembic upgrade head
+  # Logs the Discord app of BOT_TOKEN and any setting that is missing. A failure does not stop the start.
+  uv run flask --app main config check || true
+  create_first_org
+
+  if [ "${RUN_BROWSER:-false}" = "true" ] && [ -z "${BROWSER_URL:-}" ]; then
+    start_browser || echo "the browser did not start; pages are read without JavaScript" >&2
+  fi
+  if [ "${RUN_SEARCH:-false}" = "true" ] && [ -z "${SEARXNG_URL:-}" ]; then
+    start_searxng || echo "SearXNG did not start; web search answers 503" >&2
+  fi
+  backup_on_schedule &
+
+  trap on_stop_signal TERM INT
+  start_services
+  wait_for_api
+}
+
+# there is no deploy step for this one. restart the pod -> it pulls the newest main -> thats the deploy
+update_code() {
+  if [ -d "$ROOT/.git" ]; then
+    git -C "$ROOT" fetch --depth 1 origin "$BRANCH"
+    git -C "$ROOT" checkout -q -B "$BRANCH" FETCH_HEAD
+  else
+    git clone --depth 1 --branch "$BRANCH" "$REPO" "$ROOT"
+  fi
+}
+
+# The keys are generated once and kept on the volume, so sessions and encrypted secrets survive restarts
+load_keys() {
+  if [ ! -f "$DATA/keys.env" ]; then
+    python3 -c 'import base64, os, secrets; print(f"SECRET_KEY={secrets.token_urlsafe(48)}"); print("SECRETS_KEY=" + base64.urlsafe_b64encode(os.urandom(32)).decode())' > "$DATA/keys.env"
+    chmod 600 "$DATA/keys.env"
+  fi
+  # The Postgres password: letters and digits only, so the URL needs no escaping
+  if ! grep -q '^POSTGRES_PASSWORD=' "$DATA/keys.env"; then
+    python3 -c 'import secrets; print(f"POSTGRES_PASSWORD={secrets.token_hex(24)}")' >> "$DATA/keys.env"
+  fi
+  set -a
+  # shellcheck disable=SC1091
+  . "$DATA/keys.env"
+  set +a
+}
 
 install_postgres() {
   if [ -x "$PG_BIN/postgres" ] && [ -f /usr/share/postgresql/16/extension/vector.control ]; then
@@ -59,14 +94,6 @@ install_postgres() {
   echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf
   apt-get update -qq
   apt-get install -y -qq postgresql-16 postgresql-16-pgvector
-}
-
-as_postgres() {
-  runuser -u postgres -- "$@"
-}
-
-psql_admin() {
-  as_postgres "$PG_BIN/psql" -h "$PG_SOCKET" -v ON_ERROR_STOP=1 -qAt "$@"
 }
 
 start_postgres() {
@@ -95,10 +122,6 @@ start_postgres() {
   psql_admin -d platform -c "CREATE EXTENSION IF NOT EXISTS vector"
 }
 
-stop_postgres() {
-  as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -m fast -w stop || true
-}
-
 # One pg_dump -Fc file, then the oldest ones past PG_BACKUP_KEEP (default 14) go
 # write to .tmp first and rename when its done. so a dump that died in the middle never looks like a real backup
 backup_postgres() {
@@ -117,32 +140,44 @@ backup_postgres() {
     tail -n +"$((${PG_BACKUP_KEEP:-14} + 1))" | cut -d' ' -f2- | xargs -r rm -f
 }
 
-install_postgres
-start_postgres
+# Every PG_BACKUP_HOURS (default 24)
+backup_on_schedule() {
+  while sleep "$((${PG_BACKUP_HOURS:-24} * 3600))"; do
+    backup_postgres || true
+  done
+}
 
-API_URL="${API_URL:-https://${RUNPOD_POD_ID}-8000.proxy.runpod.net}"
-WEB_URL="${WEB_URL:-https://${RUNPOD_POD_ID}-5000.proxy.runpod.net}"
-export DATABASE_URL="${DATABASE_URL:-postgresql://platform:$POSTGRES_PASSWORD@127.0.0.1:5432/platform}"
-export REDIRECT_URI="${REDIRECT_URI:-$API_URL/api/auth/callback}"
-export ACCOUNTS_BASE_URL="${ACCOUNTS_BASE_URL:-$API_URL}"
-# The MCP server has its own proxy host on the pod, so OAuth cannot use <API_URL>/mcp
-export MCP_PUBLIC_URL="${MCP_PUBLIC_URL:-https://${RUNPOD_POD_ID}-8001.proxy.runpod.net/mcp}"
-export CLIENT_URL="${CLIENT_URL:-$WEB_URL}"
-export DASHBOARD_URL="${DASHBOARD_URL:-$WEB_URL}"
-export CORS_EXTRA_ORIGINS="${CORS_EXTRA_ORIGINS:-$WEB_URL}"
-export IS_PROD=true FLASK_ENV=production FLASK_DEBUG=0 RUN_BOT_IN_API=false LOG_FORMAT=json
+# The settings that follow from the address of the pod. A setting in the pod's environment wins
+export_settings() {
+  API_URL="${API_URL:-https://${RUNPOD_POD_ID}-8000.proxy.runpod.net}"
+  WEB_URL="${WEB_URL:-https://${RUNPOD_POD_ID}-5000.proxy.runpod.net}"
+  export DATABASE_URL="${DATABASE_URL:-postgresql://platform:$POSTGRES_PASSWORD@127.0.0.1:5432/platform}"
+  export REDIRECT_URI="${REDIRECT_URI:-$API_URL/api/auth/callback}"
+  export ACCOUNTS_BASE_URL="${ACCOUNTS_BASE_URL:-$API_URL}"
+  # The MCP server has its own proxy host on the pod, so OAuth cannot use <API_URL>/mcp
+  export MCP_PUBLIC_URL="${MCP_PUBLIC_URL:-https://${RUNPOD_POD_ID}-8001.proxy.runpod.net/mcp}"
+  export CLIENT_URL="${CLIENT_URL:-$WEB_URL}"
+  export DASHBOARD_URL="${DASHBOARD_URL:-$WEB_URL}"
+  export CORS_EXTRA_ORIGINS="${CORS_EXTRA_ORIGINS:-$WEB_URL}"
+  export IS_PROD=true FLASK_ENV=production FLASK_DEBUG=0 RUN_BOT_IN_API=false LOG_FORMAT=json
+}
 
-python3 -m pip install -q uv
-if [ "${RUN_BROWSER:-false}" = "true" ]; then
-  uv sync --frozen --no-dev --extra browser
-else
-  uv sync --frozen --no-dev
-fi
-(cd dashboard && npm ci --no-audit --no-fund && VITE_API_URL="$API_URL" npm run build)
+install_packages() {
+  python3 -m pip install -q uv
+  if [ "${RUN_BROWSER:-false}" = "true" ]; then
+    uv sync --frozen --no-dev --extra browser
+  else
+    uv sync --frozen --no-dev
+  fi
+  (cd dashboard && npm ci --no-audit --no-fund && VITE_API_URL="$API_URL" npm run build)
+}
 
 # One time: copy the SQLite database of the releases before Postgres. The SQLite file stays; the marker stops a
 # second copy. A failed copy stops the start, and Postgres keeps no rows of it.
-if [ -f "$DATA/user.db" ] && [ ! -f "$DATA/user.db.copied" ]; then
+copy_sqlite_once() {
+  if [ ! -f "$DATA/user.db" ] || [ -f "$DATA/user.db.copied" ]; then
+    return
+  fi
   uv run alembic upgrade head
   if ! uv run python deploy/copy_sqlite_to_postgres.py "sqlite:///$DATA/user.db" "$DATABASE_URL"; then
     echo "The copy of $DATA/user.db to Postgres failed; see the lines above. The start stops here." >&2
@@ -150,20 +185,20 @@ if [ -f "$DATA/user.db" ] && [ ! -f "$DATA/user.db.copied" ]; then
     exit 1
   fi
   date -u +%FT%TZ > "$DATA/user.db.copied"
-fi
-backup_postgres
-uv run alembic upgrade head
-# Logs the Discord app of BOT_TOKEN and any setting that is missing. A failure does not stop the start.
-uv run flask --app main config check || true
+}
 
 # First boot: create the org named by ORG_PREFIX, ORG_NAME and ORG_GUILD_ID if it does not exist yet
-if [ -n "${ORG_PREFIX:-}" ] && [ -n "${ORG_GUILD_ID:-}" ]; then
-  if ! uv run flask --app main org list | cut -f2 | grep -qx "$ORG_PREFIX"; then
-    uv run flask --app main org create --name "${ORG_NAME:-$ORG_PREFIX}" --prefix "$ORG_PREFIX" \
-      --guild-id "$ORG_GUILD_ID" ${ORG_OFFICER_ROLE_ID:+--officer-role-id "$ORG_OFFICER_ROLE_ID"} \
-      ${ORG_MODULES_OFF:+--off "$ORG_MODULES_OFF"}
+create_first_org() {
+  if [ -z "${ORG_PREFIX:-}" ] || [ -z "${ORG_GUILD_ID:-}" ]; then
+    return
   fi
-fi
+  if uv run flask --app main org list | cut -f2 | grep -qx "$ORG_PREFIX"; then
+    return
+  fi
+  uv run flask --app main org create --name "${ORG_NAME:-$ORG_PREFIX}" --prefix "$ORG_PREFIX" \
+    --guild-id "$ORG_GUILD_ID" ${ORG_OFFICER_ROLE_ID:+--officer-role-id "$ORG_OFFICER_ROLE_ID"} \
+    ${ORG_MODULES_OFF:+--off "$ORG_MODULES_OFF"}
+}
 
 # The shared browser, a Playwright server for pages that need JavaScript and the ASU sign-in.
 # Chromium is kept on the volume. A failure does not stop the start; pages are then read without it.
@@ -177,13 +212,9 @@ start_browser() {
     --max-clients "${BROWSER_MAX_CLIENTS:-2}" &
   export BROWSER_URL="ws://127.0.0.1:3000/$secret"
 }
-if [ "${RUN_BROWSER:-false}" = "true" ] && [ -z "${BROWSER_URL:-}" ]; then
-  start_browser || echo "the browser did not start; pages are read without JavaScript" >&2
-fi
 
-# SearXNG, the deployment default for web search, at the commit of the searxng image in docker-compose.yml.
+# SearXNG, the deployment default for web search.
 # The code and its virtualenv are kept on the volume. A failure does not stop the start; web search then answers 503.
-SEARXNG_COMMIT=d4f00d15d
 start_searxng() {
   local dir="$DATA/searxng"
   if [ ! -f "$dir/.ready-$SEARXNG_COMMIT" ]; then
@@ -209,43 +240,52 @@ start_searxng() {
   ) &
   export SEARXNG_URL="http://127.0.0.1:8888"
 }
-if [ "${RUN_SEARCH:-false}" = "true" ] && [ -z "${SEARXNG_URL:-}" ]; then
-  start_searxng || echo "SearXNG did not start; web search answers 503" >&2
-fi
 
-# A pg_dump every PG_BACKUP_HOURS (default 24)
-(
-  while sleep "$((${PG_BACKUP_HOURS:-24} * 3600))"; do
-    backup_postgres || true
-  done
-) &
+start_services() {
+  npx --yes serve@14 -s dashboard/dist -l 5000 &
+  uv run python mcp_main.py &
+  uv run python worker_main.py &
+  if [ -n "${BOT_TOKEN:-}" ] && [ "${RUN_BOT:-true}" != "false" ]; then
+    uv run python bot_main.py &
+  fi
+  uv run gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:8000 main:app &
+  API_PID=$!
+}
 
-stop_all() {
-  trap - TERM INT
+# The pod stops when the API stops. A stop signal runs on_stop_signal first
+wait_for_api() {
+  local status=0
+  wait "$API_PID" || status=$?
+  echo "the API stopped with status $status" >&2
+  stop_everything
+  exit "$status"
+}
+
+on_stop_signal() {
   echo "stopping the services and Postgres"
+  stop_everything
+  exit 0
+}
+
+# Postgres goes last, because the services still write to it while they stop
+stop_everything() {
+  trap - TERM INT
   # shellcheck disable=SC2046
   kill $(jobs -p) 2>/dev/null || true
   wait || true
   stop_postgres
-  exit 0
 }
-trap stop_all TERM INT
 
-npx --yes serve@14 -s dashboard/dist -l 5000 &
-uv run python mcp_main.py &
-uv run python worker_main.py &
-if [ -n "${BOT_TOKEN:-}" ] && [ "${RUN_BOT:-true}" != "false" ]; then
-  uv run python bot_main.py &
-fi
-uv run gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:8000 main:app &
-API_PID=$!
-# The pod stops when the API stops, as before; a TERM runs stop_all first
-status=0
-wait "$API_PID" || status=$?
-echo "the API stopped with status $status" >&2
-trap - TERM INT
-# shellcheck disable=SC2046
-kill $(jobs -p) 2>/dev/null || true
-wait || true
-stop_postgres
-exit "$status"
+stop_postgres() {
+  as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -m fast -w stop || true
+}
+
+as_postgres() {
+  runuser -u postgres -- "$@"
+}
+
+psql_admin() {
+  as_postgres "$PG_BIN/psql" -h "$PG_SOCKET" -v ON_ERROR_STOP=1 -qAt "$@"
+}
+
+main
