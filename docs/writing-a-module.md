@@ -204,7 +204,12 @@ The same rules hold in the API, the modules, the scripts and the dashboard, so a
 | The arguments of a tool | `object_schema(properties, required=[...])` from `core/tools.py` |
 | The settings of a module in an org | `org.section(name)` and `org.set_section(name, values)` |
 
-**Dashboard:** one component per file. `fetchX` reads from the API and `saveX` or `removeX` changes it, state is in a `useX.ts` hook, and a page puts them on the screen.
+**In the dashboard** a file holds one part of a page: the component it is named after first, then the small ones that only it uses. A large page is a folder, and its `index.tsx` shows the parts in order.
+
+- A request that two files need is a `useX` hook in a `use-x.ts` file of the page, or in `src/lib/queries.ts` when two pages need it. A request that only one form sends can stay in that form.
+- A form keeps its values in `useDraft()` from `src/lib/draft.ts`. `toDraft()` makes them from the API response and `buildX()` makes the request body from them.
+- A list goes in `ListBody`, which shows the loading, error and empty states. `CardError` and `ErrorAbove` show an error next to what failed, and `BusyIcon` turns while a button waits. They are in `src/components/ui/feedback.tsx`.
+- Handlers are `onX`, and a yes or no value is `isX`, `hasX` or `canX`.
 
 ## Rules that `make ci` checks
 
