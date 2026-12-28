@@ -30,35 +30,42 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const last = useRef({ title, description, children });
-  const [closing, setClosing] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  // Counts the times the dialog opened. As a key it gives each opening a new form.
+  const [opening, setOpening] = useState(0);
   if (open) last.current = { title, description, children };
+  // why not in the effect below? an effect runs after the content is gone already. then the form is built again only
+  // for the fade out, and you see it empty for a moment.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setIsClosing(!open);
+    if (open) setOpening(opening + 1);
+  }
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      setClosing(false);
-      dialog.showModal();
+    if (open) {
+      if (!dialog.open) dialog.showModal();
+      return;
     }
-    if (!open && dialog.open) {
-      setClosing(true);
-      dialog.close();
-      const timer = window.setTimeout(() => setClosing(false), DIALOG_OUT_MS);
-      return () => window.clearTimeout(timer);
-    }
+    if (dialog.open) dialog.close();
+    const timer = window.setTimeout(() => setIsClosing(false), DIALOG_OUT_MS);
+    return () => window.clearTimeout(timer);
   }, [open]);
   const shown = open ? { title, description, children } : last.current;
   return (
     <dialog
       ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
+      onCancel={(event) => {
+        event.preventDefault();
         onClose();
       }}
       onClose={() => {
         if (open) onClose();
       }}
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
+      onClick={(event) => {
+        if (event.target === ref.current) onClose();
       }}
       className={cx(
         'ui-dialog border border-line bg-panel p-0 text-fg shadow-2xl shadow-black/20',
@@ -67,7 +74,7 @@ export function Dialog({
           : cx('m-auto w-[calc(100%-2rem)] rounded-xl', wide ? 'max-w-3xl' : 'max-w-lg'),
       )}
     >
-      {open || closing ? (
+      {open || isClosing ? (
         <div className={cx('overflow-y-auto overscroll-contain', side ? 'h-full' : 'max-h-[85vh]')}>
           <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-panel px-5 py-4">
             <div className="min-w-0">
@@ -78,7 +85,9 @@ export function Dialog({
               <X className="size-4" />
             </Button>
           </div>
-          <div className="p-5">{shown.children}</div>
+          <div key={opening} className="p-5">
+            {shown.children}
+          </div>
         </div>
       ) : null}
     </dialog>
